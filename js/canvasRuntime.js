@@ -28,12 +28,16 @@ export function resizeCanvasBackingStore(surface, width, height, ratio) {
 }
 
 export function initCanvas() {
-    dpr = Math.min(window.devicePixelRatio || 1, 2);
-    resizeCanvasBackingStore(canvas, LOGICAL_W, LOGICAL_H, dpr);
     canvas.style.width = `${LOGICAL_W}px`;
     canvas.style.height = `${LOGICAL_H}px`;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    resizeBoardCanvas(1);
     HEX_WIDTH = Math.sqrt(3) * HEX_SIZE;
+}
+
+export function resizeBoardCanvas(pixelRatio) {
+    dpr = pixelRatio;
+    resizeCanvasBackingStore(canvas, LOGICAL_W, LOGICAL_H, dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
 
 export let boardDirty = true;

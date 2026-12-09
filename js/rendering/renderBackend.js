@@ -200,10 +200,14 @@ export function normalizeViewport(viewport = {}, policy = resolveRenderPolicy())
         viewport.pixelRatio ?? viewport.devicePixelRatio,
         policy.pixelRatio
     ));
+    const displayPixelRatio = viewport.displayPixelRatio;
     return Object.freeze({
         width,
         height,
-        pixelRatio: Math.min(requestedPixelRatio, policy.maxPixelRatio)
+        // A fitted board can provide the actual screen density in logical coordinates.
+        pixelRatio: Number.isFinite(displayPixelRatio)
+            ? Math.max(1, displayPixelRatio)
+            : Math.min(requestedPixelRatio, policy.maxPixelRatio)
     });
 }
 

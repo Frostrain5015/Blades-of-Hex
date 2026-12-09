@@ -1,4 +1,5 @@
 import { loadSettings, saveSettings, settings, initCanvas, canvas, LOGICAL_W, LOGICAL_H, invalidateBoard } from './config.js';
+import { getCanvasPixelRatio, resizeBoardCanvas } from './canvasRuntime.js';
 import { allCommanders as COMMANDER_CONFIG, shuffleAndSplitPool } from '../commander/index.js';
 import { gameState, updateUI, setOnUIUpdate, logMessage, applyRemoteState, notify, dismissToast, resetGameState, serializeState, updateButtonColors, getViewingCamp, configureSkirmishState } from './state.js';
 import { setGameStateRef as setHexTileGameStateRef } from './HexTile.js';
@@ -193,6 +194,7 @@ setSpawnHealingChainRef(spawnHealingChain);
 
 // 战场渲染边界保持后端中立；当前注册 PixiJS，Canvas 只承担混合模式
 // 的辅助图层与离屏纹理，不再作为可独立运行的完整战场后端。
+const _canvasWrapper = document.getElementById('canvasWrapper');
 const _battlefieldStage = document.getElementById('canvasStage');
 let _battlefieldRenderer = null;
 let _battlefieldRendererGeneration = 0;
@@ -209,6 +211,8 @@ let _terrainFrontIndex = 0;
 let _terrainTextureDirty = true;
 // 非空时：下一次贴图同步渲染渐变终态并启动 GPU 交叉淡化，而非全量重画。
 let _terrainPendingFade = null;
+let _boardDisplayScale = 1;
+let _boardResolutionRenderer = null;
 
 const DEFAULT_BATTLEFIELD_BACKEND = RENDERER_BACKEND.PIXI_WEBGL;
 const BATTLEFIELD_BACKEND_INTEGRATIONS = new Map([
@@ -386,11 +390,12 @@ function _syncBackendTerrainTexture(now) {
     if (!integration?.syncTerrain || !battlefieldDelegation.terrain || !renderer) return;
     const pendingFade = _terrainPendingFade;
     _terrainPendingFade = null;
-    if (!_terrainTextureDirty && !pendingFade) return;
+    const redraw = _terrainTextureDirty;
+    if (!redraw && !pendingFade) return;
     _terrainTextureDirty = false;
     try {
-        const ratio = Math.min(window.devicePixelRatio || 1, 2);
-        if (pendingFade && integration.crossfadeTerrain) {
+        const ratio = getCanvasPixelRatio();
+        if (!redraw && pendingFade && integration.crossfadeTerrain) {
             // 渐变终态画进背面画布 → 一次上传 → GPU alpha 淡入。正面画布
             // 支撑的旧纹理在渐变期间原样保留，淡化结束后由渲染器接管为新基底。
             const backIndex = 1 - _terrainFrontIndex;
@@ -434,20 +439,37 @@ setSpawnGongxinRippleRef(spawnGongxinRipple);
 
 // ==== 自适应布局 ====
 function fitCanvas() {
-    const wrapper = document.getElementById('canvasWrapper');
-    const cw = wrapper.clientWidth;
-    const ch = wrapper.clientHeight;
+    const cw = _canvasWrapper.clientWidth;
+    const ch = _canvasWrapper.clientHeight;
+    if (cw <= 0 || ch <= 0) return;
     const scale = Math.min(cw / LOGICAL_W, ch / LOGICAL_H);
-    canvas.style.width  = Math.floor(LOGICAL_W * scale) + 'px';
-    canvas.style.height = Math.floor(LOGICAL_H * scale) + 'px';
+    const width = Math.floor(LOGICAL_W * scale);
+    const height = Math.floor(LOGICAL_H * scale);
+    _boardDisplayScale = Math.max(width / LOGICAL_W, height / LOGICAL_H);
+    canvas.style.width = `${width}px`;
+    canvas.style.height = `${height}px`;
     if (_battlefieldStage) {
         _battlefieldStage.style.width = canvas.style.width;
         _battlefieldStage.style.height = canvas.style.height;
     }
 }
 
-window.addEventListener('resize', fitCanvas);
-window.addEventListener('orientationchange', () => setTimeout(fitCanvas, 200));
+function syncBoardResolution(renderer) {
+    // Browser zoom changes DPR and can change the CSS fit at the same time.
+    const pixelRatio = Math.max(1, _boardDisplayScale * (window.devicePixelRatio || 1));
+    const densityChanged = pixelRatio !== getCanvasPixelRatio();
+    if (!densityChanged && _boardResolutionRenderer === renderer) return;
+
+    renderer.resize({ width: LOGICAL_W, height: LOGICAL_H, displayPixelRatio: pixelRatio });
+    _boardResolutionRenderer = renderer;
+    if (densityChanged) {
+        resizeBoardCanvas(pixelRatio);
+        _terrainTextureDirty = true;
+        _terrainPendingFade = null;
+    }
+}
+
+new ResizeObserver(fitCanvas).observe(_canvasWrapper);
 
 // 刷新保护：游戏进行中误触 F5 / Ctrl+R 时弹出浏览器确认对话框
 window.addEventListener('beforeunload', (e) => {
@@ -492,6 +514,7 @@ function gameLoop() {
             }
             const renderer = _battlefieldRenderer;
             if (renderer) {
+                syncBoardResolution(renderer);
                 // 混合渲染：Canvas 保留辅助图层，已注册后端承担委托给它的图层。
                 renderGame();
                 _syncBattlefieldScene(now);
@@ -3168,15 +3191,7 @@ function registerNetworkCallbacks() {
                 document.getElementById('networkIndicator').style.display = 'flex';
                 document.getElementById('networkRoleText').textContent = roleToCamp(role)?.name || role;
                 updateChatAvailability();
-                setTimeout(() => {
-                    const wrapper = document.getElementById('canvasWrapper');
-                    const cw = wrapper.clientWidth;
-                    const ch = wrapper.clientHeight;
-                    const scale = Math.min(cw / 1000, ch / 750);
-                    const canvas = document.getElementById('gameCanvas');
-                    canvas.style.width  = Math.floor(1000 * scale) + 'px';
-                    canvas.style.height = Math.floor(750 * scale) + 'px';
-                }, 100);
+                setTimeout(fitCanvas, 100);
             } else {
                 listRooms();
             }

@@ -12,7 +12,8 @@ export interface JsonObject { readonly [key: string]: JsonValue; }
 export interface BattlefieldViewport {
     readonly width: number;
     readonly height: number;
-    readonly pixelRatio: number;
+    readonly pixelRatio?: number;
+    readonly displayPixelRatio?: number;
 }
 
 export interface RenderPolicy {

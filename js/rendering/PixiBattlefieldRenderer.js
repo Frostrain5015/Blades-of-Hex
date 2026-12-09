@@ -606,6 +606,7 @@ export class PixiBattlefieldRenderer {
             this._viewport.height,
             this._viewport.pixelRatio
         );
+        this._sceneDirty = true;
         return this._viewport;
     }
 

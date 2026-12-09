@@ -318,6 +318,9 @@ assert.equal(staticPixi.applications[0].renderCount, 1);
 staticRenderer.enqueue({ type: 'forced-refresh' });
 assert.equal(staticRenderer.render({ nowMs: 132 }).rendered, true);
 assert.equal(staticPixi.applications[0].renderCount, 2);
+staticRenderer.resize({ width: 100, height: 60, displayPixelRatio: 2.25 });
+assert.deepEqual(staticPixi.applications[0].renderer.resizeCalls[0], [100, 60, 2.25]);
+assert.equal(staticRenderer.render({ nowMs: 148 }).rendered, true);
 staticRenderer.destroy();
 
 // Partial async initialization is safely destroyed and can be rejected by the boundary.
