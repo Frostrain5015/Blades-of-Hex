@@ -545,6 +545,7 @@ export async function run(browser) {
     const flagBatchContract = await page.evaluate(async () => {
         const { gameState } = await import('/js/state.js');
         const { ctx } = await import('/js/config.js');
+        const { getCanvasPixelRatio, resizeBoardCanvas } = await import('/js/canvasRuntime.js');
         const flags = await import('/js/flagRenderer.js');
         const faction = gameState.factions.player1;
         const tiles = Array.from({ length: 50 }, (_, index) => {
@@ -564,20 +565,36 @@ export async function run(browser) {
         const original = prototype.drawElementsInstanced;
         let drawCalls = 0;
         let instances = 0;
+        let drawnContext;
         prototype.drawElementsInstanced = function (...args) {
             drawCalls++;
             instances += Number(args[4]) || 0;
+            drawnContext = this;
             return original.apply(this, args);
         };
+        const ratio = getCanvasPixelRatio();
         try {
             flags.drawBattlefieldFlags(ctx, state, performance.now());
+            const initial = { drawCalls, instances, gl: drawnContext };
+            resizeBoardCanvas(ratio * 1.5);
+            flags.drawBattlefieldFlags(ctx, state, performance.now());
+            const [x, y, width, height] = drawnContext?.getParameter(drawnContext.VIEWPORT) ?? [];
+            return {
+                drawCalls: initial.drawCalls,
+                instances: initial.instances,
+                collected: flags.collectBattlefieldFlags(state, performance.now()).length,
+                resizedInPlace: drawCalls === initial.drawCalls + 1 && initial.gl === drawnContext
+                    && x === 0 && y === 0 && width === ctx.canvas.width && height === ctx.canvas.height
+                    && drawnContext.drawingBufferWidth === width && drawnContext.drawingBufferHeight === height
+            };
         } finally {
             prototype.drawElementsInstanced = original;
+            resizeBoardCanvas(ratio);
         }
-        return { drawCalls, instances, collected: flags.collectBattlefieldFlags(state, performance.now()).length };
     });
     R.assert(flagBatchContract.collected === 50 && flagBatchContract.instances === 50 && flagBatchContract.drawCalls === 1,
         `50 面部队旗保持单次 WebGL 实例化绘制（draw=${flagBatchContract.drawCalls}, instances=${flagBatchContract.instances}）`);
+    R.assert(flagBatchContract.resizedInPlace, '棋盘分辨率变化后，旗帜在同一个 WebGL 上下文中按新像素尺寸重绘');
     if (await page.locator('.campaign-level-card').count() === 0) {
         R.ok('正式关卡尚未录入，按当前开发阶段改测战役编辑器基础设施');
         await page.click('#campaignBackBtn');

@@ -1,6 +1,6 @@
 // WebGL2 batched cloth flags. One context and one instanced draw call render every
 // battlefield flag; SVG artwork and the cloth mesh deform together in the vertex shader.
-import { LOGICAL_W, LOGICAL_H, getCanvasPixelRatio } from './canvasRuntime.js';
+import { LOGICAL_W, LOGICAL_H, getCanvasPixelRatio, resizeCanvasBackingStore } from './canvasRuntime.js';
 import { getFlagColors } from '../rules/camps.js';
 import { campToKey } from '../rules/camps.js';
 import { getUnitVisualPos, resolveViewerCamp } from './unitRenderer.js';
@@ -168,8 +168,7 @@ export class BatchedFlagRenderer {
         this.logicalHeight = height;
         this.pixelRatio = Math.max(1, pixelRatio || 1);
         this.canvas = canvas || document.createElement('canvas');
-        this.canvas.width = Math.round(width * this.pixelRatio);
-        this.canvas.height = Math.round(height * this.pixelRatio);
+        resizeCanvasBackingStore(this.canvas, width, height, this.pixelRatio);
         this.gl = this.canvas.getContext('webgl2', {
             alpha: true,
             antialias: true,
@@ -346,6 +345,15 @@ export class BatchedFlagRenderer {
         this._gravitySag = value;
     }
 
+    setPixelRatio(pixelRatio) {
+        const ratio = Math.max(1, pixelRatio || 1);
+        if (ratio === this.pixelRatio) return;
+        this.pixelRatio = ratio;
+        if (resizeCanvasBackingStore(this.canvas, this.logicalWidth, this.logicalHeight, ratio)) {
+            this.gl.viewport(0, 0, this.gl.drawingBufferWidth, this.gl.drawingBufferHeight);
+        }
+    }
+
     render(timeSeconds, wind = FLAG_WIND_STRENGTH.normal) {
         const gl = this.gl;
         gl.clear(gl.COLOR_BUFFER_BIT);
@@ -432,8 +440,11 @@ export function drawBattlefieldFlags(ctx, gameState, now) {
     try {
         const flags = collectBattlefieldFlags(gameState, now);
         if (!flags.length) return;
+        const pixelRatio = getCanvasPixelRatio();
         if (!battlefieldRenderer) {
-            battlefieldRenderer = new BatchedFlagRenderer(LOGICAL_W, LOGICAL_H, null, getCanvasPixelRatio());
+            battlefieldRenderer = new BatchedFlagRenderer(LOGICAL_W, LOGICAL_H, null, pixelRatio);
+        } else {
+            battlefieldRenderer.setPixelRatio(pixelRatio);
         }
         const surface = battlefieldRenderer.canvas;
         const { x, y, width, height, scaleX, scaleY } = flagCompositeBounds(flags, surface);
