@@ -57,7 +57,8 @@ import { canAttack, getRoleCamp } from '../rules/diplomacy.js';
 import { drawFxLayer, updateFxFns } from './fxRegistry.js';
 import { drawBattlefieldFlags } from './flagRenderer.js';
 import { drawCommanderNameBadge, drawUnitBadgeAboveFog, drawUnitFlagFinial, getUnitVisualPos, UNIT_BADGE_RADIUS, UNIT_HUD_OUTER_RADIUS } from './unitRenderer.js';
-import { resolveActiveObjectiveHighlightTiles } from '../campaign/runtime/objectiveHighlights.js';
+import { drawMapPlaceNames } from '../campaign/runtime/mapPlaceNames.js';
+import { currentMainObjective, resolveActiveObjectiveHighlightTiles } from '../campaign/runtime/objectiveHighlights.js';
 import {
     drawOperationOrigin,
     drawOperationPreview,
@@ -170,52 +171,55 @@ function _drawBorderGlow(ctx, color, bw, w, h) {
     ctx.fillStyle = gR; ctx.fillRect(w - bw, 0, bw, h);
 }
 
-// EasyTech 式任务信标：低饱和金色内环负责定位，两道外扩波纹负责吸引余光。
-// 它独立于对白教学高亮，只由“进行中”的目标状态驱动。
-function drawCampaignObjectiveHighlights(now) {
+// 只为当前主线绘制静态光圈，独立于对白教学高亮。
+function drawCampaignObjectiveHighlights() {
     if (!gameState.campaignMode || gameState.gameOver) return;
     const config = gameState._campaignFactionConfig;
-    const focus = gameState._campaignObjectiveFocus;
-    const focusId = focus?.until > performance.now() && gameState.objectiveStates?.[focus.id] === 'active' ? focus.id : null;
+    const focusId = currentMainObjective(config, gameState.objectiveStates);
+    if (!focusId) return;
+    const objective = config.objectives[focusId];
+    const guide = objective.guide;
     const targets = resolveActiveObjectiveHighlightTiles(config, gameState.objectiveStates, gameState.tileMap,
         config?.chronicleId === 'blood-iris' ? gameState.interactionStates : undefined, focusId);
     if (!targets.length) return;
 
-    const baseRadius = HEX_SIZE * 0.78;
-    const cycle = 1700;
-    for (let index = 0; index < targets.length; index++) {
-        const tile = targets[index];
-        const breathe = (Math.sin(now / 430 + index * 0.7) + 1) / 2;
+    // 把集结区连成一圈，避免在区域的每一格上叠加动画。
+    if (guide?.zone) {
+        const points = new Set(objective.highlight.tiles.map(({ q, r }) => q + ',' + r));
         ctx.save();
-
-        const glow = ctx.createRadialGradient(tile.x, tile.y, baseRadius * 0.35, tile.x, tile.y, baseRadius * 1.12);
-        glow.addColorStop(0, 'rgba(255,214,100,0)');
-        glow.addColorStop(0.72, `rgba(255,196,64,${0.025 + breathe * 0.025})`);
-        glow.addColorStop(1, 'rgba(255,183,48,0)');
-        ctx.fillStyle = glow;
         ctx.beginPath();
-        ctx.arc(tile.x, tile.y, baseRadius * 1.15, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.beginPath();
-        ctx.arc(tile.x, tile.y, baseRadius + breathe * 1.8, 0, Math.PI * 2);
-        ctx.strokeStyle = `rgba(255,218,118,${0.62 + breathe * 0.2})`;
-        ctx.lineWidth = 2.1 + breathe * 0.7;
-        ctx.shadowColor = 'rgba(255,177,42,0.72)';
-        ctx.shadowBlur = 7 + breathe * 5;
-        ctx.stroke();
-
-        for (const offset of [0, 0.5]) {
-            const wave = ((now / cycle) + offset + index * 0.11) % 1;
-            ctx.beginPath();
-            ctx.arc(tile.x, tile.y, baseRadius + 3 + wave * 15, 0, Math.PI * 2);
-            ctx.strokeStyle = `rgba(255,195,62,${(1 - wave) * 0.48})`;
-            ctx.lineWidth = 2.2 - wave * 1.1;
-            ctx.shadowBlur = 3 + (1 - wave) * 5;
-            ctx.stroke();
+        for (const { q, r } of objective.highlight.tiles) {
+            const tile = gameState.tileMap.get(q + ',' + r);
+            if (!tile) continue;
+            HEX_NEIGHBORS.forEach(([dq, dr], index) => {
+                if (points.has((q + dq) + ',' + (r + dr))) return;
+                const angle = (5.5 - index) * Math.PI / 3;
+                ctx.moveTo(tile.x + HEX_SIZE * Math.cos(angle), tile.y + HEX_SIZE * Math.sin(angle));
+                ctx.lineTo(tile.x + HEX_SIZE * Math.cos(angle + Math.PI / 3), tile.y + HEX_SIZE * Math.sin(angle + Math.PI / 3));
+            });
         }
+        ctx.strokeStyle = '#ffce62';
+        ctx.lineWidth = 3;
+        ctx.lineCap = 'round';
+        ctx.shadowColor = '#c87708';
+        ctx.shadowBlur = 5;
+        ctx.stroke();
         ctx.restore();
     }
+    // 仅为当前主要目标绘制静态细环，任务列表和通知不会改变地图。
+    ctx.save();
+    ctx.lineWidth = 2.5;
+    ctx.shadowBlur = 5;
+    for (const tile of targets) {
+        const actor = guide?.actors?.includes(tile.unit?.id);
+        if (guide?.zone && !actor) continue;
+        ctx.beginPath();
+        ctx.arc(tile.x, tile.y, HEX_SIZE * 0.8, 0, Math.PI * 2);
+        ctx.strokeStyle = actor ? '#8fe7ef' : '#ffdb77';
+        ctx.shadowColor = actor ? '#168caa' : '#b76906';
+        ctx.stroke();
+    }
+    ctx.restore();
 }
 
 function drawOwnedMineMarkers(now) {
@@ -1204,9 +1208,8 @@ function _renderGame() {
         drawFogMovementScout(now, viewingCamp);
     }
 
-    // 任务信标是作者主动公开的导航信息：覆在战争迷雾之上，但只画光圈，
-    // 不穿透显示目标格内的地形或单位。
-    drawCampaignObjectiveHighlights(now);
+    // 任务信标提供公开导航信息，绘制在战争迷雾之上。
+    drawCampaignObjectiveHighlights();
     drawRiverGateMapLabels();
     // 己方布雷信息属于私有战术标记：覆在迷雾之上，但只向所属阵营或显式全知视角显示。
     drawOwnedMineMarkers(now);
@@ -1232,6 +1235,7 @@ function _renderGame() {
 
     // ── 将领特效图层：top（最高图层；魂卒回魂黑烟）──
     drawFxLayer('top', ctx, now);
+    if (gameState.campaignMode) drawMapPlaceNames(ctx, gameState._campaignFactionConfig?.board, gameState.tileMap);
 
     // 不跟随震动的粒子更新
     if (coinParticles.length > 0) updateCoinParticles(dt);

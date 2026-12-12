@@ -2,12 +2,9 @@
 //   建房 → 加入 → 双方准备 → 双方选将 → 部署 → 回合轮转同步 → 远端特效回放 → 断线重连(stateSync)
 import {
     newGamePage, pickCommander, waitGameStart, gameSnapshot, deployCommander,
-    clickEndTurn, installFxProbe, readFxProbe, fetchedFxModules, fxRegistryStats,
+    clickEndTurn, installFxProbe, readFxProbe, FX_MANIFEST, fetchedFxModules, fxRegistryStats,
     waitFor, sleep, Reporter,
 } from './lib/helpers.mjs';
-
-const FX_MANIFEST = ['ironGuard', 'astrologer', 'staller', 'necromancer', 'fallenAngel',
-    'berserker', 'paladin', 'priest', 'diplomat', 'vampire', 'advisor', 'minister'];
 
 async function getMyRole(page) {
     return page.evaluate(async () => (await import('/js/network.js')).getMyRole());
@@ -272,6 +269,29 @@ export async function run(browser) {
     await sleep(1500);
 
     const pageByRole = { [roleA]: A, [roleB]: B };
+    const turnRole = await getCurrentTurnRole(A);
+    const notices = await Promise.all([A, B].map(page => page.evaluate(async () => {
+        const { gameState, notifyRule, dismissToast, notify } = await import('/js/state.js');
+        const { moveUnit } = await import('/js/gameLogic.js');
+        const bar = document.getElementById('notificationBanner');
+        const unit = gameState.tiles.find(tile => tile.unit?.camp === gameState.currentCamp)?.unit;
+        if (!unit) return null;
+        dismissToast();
+        // 用双方同一单位尝试移向原地，接收方执行校验时必须保持安静。
+        moveUnit(unit, unit.tile);
+        const rejected = bar.classList.contains('visible') && bar.textContent.includes('无法移动');
+        dismissToast();
+        notifyRule('行动限制', 'info');
+        const info = bar.classList.contains('visible');
+        dismissToast();
+        notify('公共战报', 'info');
+        const publicNotice = bar.classList.contains('visible');
+        dismissToast();
+        return { rejected, info, publicNotice };
+    })));
+    R.assert(notices.every((notice, index) => notice?.publicNotice &&
+        notice.rejected === ([roleA, roleB][index] === turnRole) && notice.info === notice.rejected),
+        '联机双端只向当前操作者显示规则拒绝，双方仍能收到公共战报');
     // 双人联机回合顺序由开局掷骰决定，随后经过中立 AI 回合形成完整一圈。
     for (let round = 1; round <= 2; round++) {
         const snap0 = await gameSnapshot(pageP1);

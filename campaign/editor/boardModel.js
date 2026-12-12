@@ -26,7 +26,7 @@ import {
 
 const SQRT3 = Math.sqrt(3);
 const COORDINATE_LISTS = Object.freeze([
-    'cities', 'surface', 'terrain', 'villages', 'fortifications', 'installations', 'districts', 'ports'
+    'cities', 'surface', 'terrain', 'villages', 'placeNames', 'fortifications', 'installations', 'districts', 'ports'
 ]);
 
 function asArray(value) { return Array.isArray(value) ? value : []; }
@@ -44,6 +44,18 @@ export function isEditableBoardCoordinate(board, q, r) {
     return Number.isInteger(q)
         && Number.isInteger(r)
         && isBoardCoordinatePlayable(board, q, r);
+}
+
+export function setPlaceName(level, q, r, value) {
+    const board = ensureBoardAuthoringModel(level.board);
+    if (!isEditableBoardCoordinate(board, q, r)) return false;
+    const text = value.trim();
+    const index = board.placeNames.findIndex(name => sameCoordinate(name, q, r));
+    if (text === (board.placeNames[index]?.text || '')) return false;
+    if (!text) board.placeNames.splice(index, 1);
+    else if (index < 0) board.placeNames.push({ q, r, text });
+    else board.placeNames[index].text = text;
+    return true;
 }
 
 export function surfaceKindAt(board, q, r) {
@@ -463,7 +475,7 @@ export function pruneLevelToBoard(level) {
     let removed = 0;
     let remappedCrossings = 0;
 
-    for (const key of ['cities', 'surface', 'terrain', 'villages', 'fortifications', 'installations', 'districts', 'ports']) {
+    for (const key of COORDINATE_LISTS) {
         const before = board[key].length;
         board[key] = board[key].filter(inside);
         removed += before - board[key].length;

@@ -6,6 +6,7 @@
     <title>Blades of Hex</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>⚔️</text></svg>">
     <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="css/campaignObjectives.css">
     <link rel="stylesheet" href="css/auth.css">
     <link rel="stylesheet" href="css/editor.css">
     <script type="importmap">
@@ -393,12 +394,6 @@
                     <div id="selectionHudStats" class="selection-hud-stats"></div>
                     <div id="selectionEffectButtons" class="selection-effect-buttons" role="toolbar" aria-label="当前效果"></div>
                 </section>
-                <aside id="campaignObjectiveHud" class="campaign-objective-hud" aria-live="polite" aria-atomic="true">
-                    <div class="campaign-objective-kicker">任务目标</div>
-                    <div id="campaignObjectiveTitle" class="campaign-objective-title"></div>
-                    <div id="campaignObjectiveDetail" class="campaign-objective-detail"></div>
-                    <div id="campaignOptionalObjectives" class="campaign-optional-objectives"></div>
-                </aside>
                 <div id="canvasPassiveButtons" class="canvas-passive-buttons" role="toolbar" aria-label="被动技能" aria-hidden="true"></div>
                 <div id="canvasActionButtons" class="canvas-action-buttons" role="toolbar" aria-label="单位动作" aria-hidden="true"></div>
                 <section id="boardDetailPopover" class="board-detail-popover" aria-hidden="true">
@@ -408,14 +403,52 @@
                     <div id="boardDetailDesc" class="board-detail-desc"></div>
                     <div id="boardDetailStatus" class="board-detail-status"></div>
                 </section>
-                <div id="opponentTurnBanner" class="top-banner">
-                    <span>⏳</span><span>等待对手行动...</span>
-                </div>
-                <div id="cardTargetingBanner" class="top-banner">
-                    <span>🎯</span><span>请选择目标</span>
-                </div>
-                <div id="notificationBanner" class="top-banner notify-banner">
-                    <span></span><span></span>
+                <dialog id="campaignObjectivePanel" aria-labelledby="missionScenario">
+                    <div class="mission-sheet">
+                        <header class="mission-header">
+                            <div>
+                                <p id="missionScenario"></p>
+                                <div class="mission-tabs" role="tablist" aria-label="关卡信息">
+                                    <button id="missionTasksTab" type="button" role="tab" aria-selected="true" aria-controls="missionGroups">任务目标</button>
+                                    <button id="missionBriefToggle" type="button" role="tab" aria-selected="false" aria-controls="campaignMissionBrief" tabindex="-1" hidden>关卡简报</button>
+                                </div>
+                            </div>
+                            <button id="missionClose" type="button" aria-label="关闭任务面板" autofocus>
+                                <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 4 12 12M16 4 4 16"/></svg>
+                            </button>
+                        </header>
+                        <div class="mission-clock">
+                            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 2h12M4 18h12M6 2v4l8 8v4M14 2v4l-8 8v4"/></svg>
+                            <span id="missionRound"></span>
+                            <span class="mission-clock-rule"></span>
+                            <span id="missionRemaining"></span>
+                        </div>
+                        <div id="missionGroups" class="mission-scroll" role="tabpanel" aria-labelledby="missionTasksTab" tabindex="0"></div>
+                        <div id="campaignMissionBrief" class="mission-scroll" role="tabpanel" aria-labelledby="missionBriefToggle" tabindex="0" hidden></div>
+                    </div>
+                </dialog>
+                <div class="board-notifications">
+                    <button type="button" id="campaignObjectiveHud" aria-haspopup="dialog" aria-controls="campaignObjectivePanel"
+                            aria-expanded="false" hidden>
+                        <span class="mission-seal" aria-hidden="true">
+                            <svg viewBox="0 0 32 32"><path d="M8 27V5m0 3c6-6 11 4 18-1l-3 6 3 5c-7 5-12-5-18 1M5 27h6"/></svg>
+                        </span>
+                        <span class="mission-summary">
+                            <span class="mission-overline">任务目标<span id="campaignObjectiveRound"></span></span>
+                            <strong id="campaignObjectiveTitle"></strong>
+                        </span>
+                        <svg class="mission-expand" viewBox="0 0 16 16" aria-hidden="true"><path d="m5 3 5 5-5 5"/></svg>
+                        <span id="objectiveToast" role="status" aria-live="polite" aria-atomic="true" aria-hidden="true"></span>
+                    </button>
+                    <div id="opponentTurnBanner" class="top-banner">
+                        <span>⏳</span><span>等待对手行动...</span>
+                    </div>
+                    <div id="cardTargetingBanner" class="top-banner">
+                        <span>🎯</span><span>请选择目标</span>
+                    </div>
+                    <div id="notificationBanner" class="top-banner notify-banner">
+                        <span></span><span></span>
+                    </div>
                 </div>
                 <div id="tacticalCardArea"></div>
                 <div id="cardTooltip"></div>
@@ -426,7 +459,6 @@
 
     <!-- 右侧指挥面板 -->
     <div id="rightPanel">
-
         <div id="commandPanel" data-camp="neu">
 
             <!-- 招募区 -->
@@ -502,8 +534,6 @@
         <div id="campaignResultObjectives" class="campaign-result-objectives"></div>
         <div class="campaign-result-actions">
             <button id="campaignMatchStatsBtn" type="button">查看对局统计</button>
-            <button id="campaignExportMatchLogBtn" type="button">导出 AI 复盘索引</button>
-            <button id="campaignExportFullMatchLogBtn" type="button">导出完整日志</button>
             <button id="campaignRetryBtn" type="button">重新挑战</button>
             <button id="campaignReturnBtn" type="button">返回战役</button>
         </div>
@@ -700,12 +730,6 @@
 </div>
 
 
-
-<!-- 任务通知卡片（从右上角弹出，临时显示） -->
-<div id="objectiveToast" class="objective-toast" aria-live="polite">
-    <div class="objective-toast-header">📋 任务更新</div>
-    <div id="objectiveToastBody"></div>
-</div>
 
 <!-- 阵营揭示遮罩 -->
 <div id="factionReveal">

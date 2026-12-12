@@ -1,3 +1,10 @@
+export function currentMainObjective(config, states) {
+    const objectives = config?.objectives;
+    if (!objectives) return null;
+    return Object.keys(objectives).find(id => objectives[id].main !== false &&
+        (states?.[id] ?? (objectives[id].active === false ? 'hidden' : 'active')) === 'active') || null;
+}
+
 // 目标级常驻高亮解析器。配置只保存稳定引用；每一帧从当前棋盘解析单位位置，
 // 因此单位移动后光圈会自然跟随，目标离开 active 状态后也会立即消失。
 export function resolveActiveObjectiveHighlightTiles(config, objectiveStates, tileMap, interactionStates, focusId) {
@@ -34,6 +41,7 @@ export function resolveActiveObjectiveHighlightTiles(config, objectiveStates, ti
         if (!highlight || typeof highlight !== 'object') continue;
 
         addUnit(highlight.unit);
+        if (focusId) for (const actor of objective.guide?.actors || []) addUnit(actor);
         for (const point of (highlight.tiles || [])) {
             if (!completed.has(`${point.q},${point.r}`)) addCoord(point.q, point.r);
         }

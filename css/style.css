@@ -3301,22 +3301,6 @@ body {
 .faction-list-meta { margin-top: 3px; color: rgba(255,255,255,.42); font-size: 10px; line-height: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .faction-list-relation { padding: 4px 8px; color: var(--relation-color); border: 1px solid color-mix(in srgb, var(--relation-color) 38%, transparent); border-radius: 999px; font-size: 10px; }
 
-.objective-toast {
-    position: fixed; top: 120px; right: 20px; z-index: 9999;
-    width: 280px; padding: 14px 18px;
-    background: linear-gradient(135deg, rgba(30,20,16,.96), rgba(17,11,8,.96));
-    border: 1px solid rgba(255,215,0,.2); border-radius: 12px;
-    box-shadow: 0 8px 32px rgba(0,0,0,.6);
-    transform: translateX(calc(100% + 30px)); opacity: 0;
-    transition: transform .4s cubic-bezier(.22,.61,.36,1), opacity .4s ease;
-    pointer-events: none;
-}
-.objective-toast.show { transform: translateX(0); opacity: 1; }
-.objective-toast-header { font-size: 11px; font-weight: 700; letter-spacing: 2px; color: #ffd866; margin-bottom: 6px; }
-.objective-toast-item { font-size: 12px; color: rgba(255,255,255,.78); line-height: 1.5; padding: 3px 0; border-bottom: 1px solid rgba(255,255,255,.05); }
-.objective-toast-item:last-child { border: 0; }
-.objective-toast-item .main-badge { color: #ffd866; margin-right: 4px; }
-
 #settingsPanel {
     background: rgba(14, 7, 3, 0.98);
     border: 1px solid var(--gold-border);
@@ -4726,9 +4710,29 @@ body {
 }
 .campaign-intro-hint {
     font-size: 12px;
-    color: rgba(255, 255, 255, 0.3);
+    color: #d8b78a;
     letter-spacing: 3px;
     animation: turnFadeIn 1.6s ease;
+}
+.campaign-briefing {
+    width: min(580px, 86vw);
+    font: 16px/1.95 'Noto Serif SC', 'Microsoft YaHei', serif;
+    color: #efe5d4;
+    margin-bottom: 22px;
+    text-wrap: pretty;
+}
+.campaign-briefing p { margin: 0; }
+.campaign-briefing p:first-child { padding-bottom: 16px; margin-bottom: 16px; border-bottom: 1px solid #d3ac674a; }
+.campaign-briefing p + p { display: grid; grid-template-columns: 5em 1fr; margin-top: 8px; font-size: 15px; }
+.campaign-briefing strong { color: #e5b876; font-weight: 700; }
+.turn-transition-overlay:has(.campaign-briefing) { overflow-y: auto; justify-content: safe center; padding: 20px 0; box-sizing: border-box; }
+.turn-transition-overlay:has(.campaign-briefing) > * { flex-shrink: 0; }
+@media (max-height: 560px), (max-width: 620px) {
+    .campaign-briefing { font-size: 14px; line-height: 1.65; margin-bottom: 12px; }
+    .campaign-briefing p + p { font-size: 13px; }
+    .campaign-briefing p:first-child { padding-bottom: 9px; margin-bottom: 8px; }
+    .campaign-intro-title { font-size: 26px; letter-spacing: 2px; margin-bottom: 10px; }
+    .campaign-intro-subtitle { letter-spacing: 1px; font-size: 12px; margin-bottom: 4px; }
 }
 
 @keyframes campaignTitleIn {
@@ -5314,38 +5318,6 @@ body {
 .chronicle-nav-btn.disabled { opacity: 0.35; cursor: default; }
 body.campaign-lobby-active .chronicle-nav-btn { display: flex; }
 
-.campaign-objective-hud {
-    position: absolute;
-    z-index: 120;
-    top: 16px;
-    right: 16px;
-    width: min(255px, 32%);
-    padding: 11px 13px 10px;
-    opacity: 0;
-    transform: translateX(14px);
-    pointer-events: none;
-    color: #f4dfc6;
-    border: 1px solid rgba(225, 100, 51, 0.42);
-    border-right: 3px solid #d84b23;
-    border-radius: 9px 2px 2px 2px;
-    background: linear-gradient(110deg, rgba(43, 14, 8, 0.93), rgba(15, 9, 7, 0.87));
-    box-shadow: 0 8px 25px rgba(0,0,0,0.42);
-    transition: opacity 0.25s, transform 0.25s;
-}
-.campaign-objective-hud.show { opacity: 1; transform: translateX(0); }
-.campaign-objective-kicker { color: #dc7d4d; font-size: 8px; letter-spacing: 1.6px; }
-.campaign-objective-title { margin-top: 4px; font: 800 15px 'Noto Serif SC', serif; letter-spacing: 1px; }
-.campaign-objective-detail { margin-top: 4px; color: #f4dec7df; font: 12px/1.5 'Noto Serif SC', serif; }
-.campaign-optional-objectives { display: flex; flex-direction: column; gap: 3px; margin-top: 7px; color: #ecb38a; font-size: 11px; }
-.campaign-optional-objectives button { pointer-events: auto; font: inherit; color: inherit; padding: 2px 0; border: none; background: none; text-align: left; cursor: pointer; }
-.campaign-optional-objectives button:is(:hover, :focus-visible) { color: #ffe5bd; text-decoration: underline; text-underline-offset: 3px; }
-.campaign-objective-hud:not(.show) button { visibility: hidden; }
-.campaign-objective-kicker button { pointer-events: auto; border: 0; background: none; color: #eeb28d; cursor: pointer; font: 12px/1.4 'Noto Serif SC', serif; padding: 0; width: 100%; text-align: left; }
-.campaign-objective-kicker button::after { content: '收起 ︿'; float: right; }
-.campaign-objective-kicker button[aria-expanded="false"]::after { content: '展开 ﹀'; }
-.campaign-objective-hud.is-folded { width: min(188px, 36%); padding: 5px 10px; }
-.campaign-objective-hud.is-folded > :not(.campaign-objective-kicker) { display: none; }
-
 #tutorialCoach[data-campaign] {
     display: flex;
     align-items: stretch;
@@ -5360,6 +5332,24 @@ body.campaign-lobby-active .chronicle-nav-btn { display: flex; }
         repeating-linear-gradient(0deg, transparent 0 5px, rgba(255, 170, 104, 0.025) 6px);
 }
 #tutorialCoach[data-campaign]::before { display: none; }
+#tutorialCoach[data-advance-hint] {
+    left: 40%;
+    width: min(620px, 76vw);
+    padding: 9px 14px;
+    gap: 14px;
+    min-height: 86px;
+}
+#tutorialCoach[data-advance-hint] .campaign-speaker-card { flex-basis: 78px; min-height: 0; height: 87px; }
+#tutorialCoach[data-advance-hint] .campaign-speaker-card img { min-height: 0; }
+#tutorialCoach[data-advance-hint] .tutorial-coach-copy { padding-bottom: 14px; }
+#tutorialCoach[data-advance-hint]::after {
+    content: attr(data-advance-hint);
+    position: absolute;
+    right: 16px;
+    bottom: 8px;
+    color: #f7bd88;
+    font-size: 12px;
+}
 #tutorialCoach[data-campaign] .tutorial-progress,
 #tutorialCoach[data-campaign] h2 { display: none; }
 #tutorialCoach[data-campaign] .tutorial-coach-copy {
@@ -5492,7 +5482,6 @@ body.campaign-lobby-active .chronicle-nav-btn { display: flex; }
     .campaign-chronicle-card { padding: 12px 13px 11px 15px; }
     .campaign-chronicle-card h3 { font-size: 23px; }
     .campaign-chronicle-card p { font-size: 9px; line-height: 1.5; }
-    .campaign-objective-hud { top: 8px; right: 8px; width: min(220px, 45%); }
     .campaign-result-panel { padding: 24px 20px 22px; }
     #tutorialCoach[data-campaign="heart-as-fire"] { gap: 12px; padding: 13px; }
     .campaign-speaker-card { flex-basis: 86px; min-height: 116px; }
@@ -6649,34 +6638,48 @@ body.campaign-lobby-active .chronicle-nav-btn { display: flex; }
     white-space: nowrap;
 }
 
-.top-banner {
-    display: flex;
+.board-notifications {
     position: absolute;
     top: 10px;
     right: 0;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    pointer-events: none;
+    z-index: 10;
+}
+.top-banner {
+    display: flex;
+    max-width: 100%;
+    max-height: 0;
+    overflow: hidden;
     transform: translateX(105%);
     opacity: 0;
     background: rgba(8, 4, 0, 0.85);
     font-size: 15px;
     font-weight: bold;
     line-height: 1.4;
-    padding: 8px 22px 8px 26px;
+    padding: 0 22px 0 26px;
     border-radius: 22px 0 0 22px;
     align-items: center;
     gap: 8px;
-    z-index: 10;
     pointer-events: none;
     letter-spacing: 1px;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
     backdrop-filter: blur(4px);
     transition: transform 0.28s cubic-bezier(0.55, 0, 1, 0.45),
-                opacity 0.20s ease-in;
+                opacity 0.20s ease-in, max-height .22s, padding-block .22s, margin-bottom .22s;
 }
+.board-notifications .top-banner:not(.visible) { border-block-width: 0; }
 .top-banner.visible {
+    padding-block: 8px;
+    max-height: 12em;
+    margin-bottom: 5px;
     transform: translateX(0);
     opacity: 1;
     transition: transform 0.28s cubic-bezier(0.22, 0.61, 0.36, 1),
-                opacity 0.18s ease-out;
+                opacity 0.18s ease-out, max-height .22s, padding-block .22s, margin-bottom .22s;
 }
 
 #opponentTurnBanner {
@@ -6693,7 +6696,6 @@ body.campaign-lobby-active .chronicle-nav-btn { display: flex; }
 
 /* --- 即时通知横幅（位于持续提示下方） --- */
 #notificationBanner {
-    top: 50px;
     border-radius: 22px 0 0 22px;
     border: 1px solid rgba(200, 200, 200, 0.18);
     text-shadow: 0 0 6px rgba(200, 200, 200, 0.25);
@@ -6702,10 +6704,6 @@ body.campaign-lobby-active .chronicle-nav-btn { display: flex; }
 #notificationBanner.notify-success { color: #6fcf7a; border-color: rgba(111, 207, 122, 0.35); text-shadow: 0 0 6px rgba(111, 207, 122, 0.30); }
 #notificationBanner.notify-warn  { color: #e8a840; border-color: rgba(232, 168, 64, 0.35);  text-shadow: 0 0 6px rgba(232, 168, 64, 0.30); }
 #notificationBanner.notify-error { color: #e8a840; border-color: rgba(232, 168, 64, 0.40);  text-shadow: 0 0 6px rgba(232, 168, 64, 0.35); }
-/* 战役模式下下移胶囊提示，避免与任务 HUD 重叠 */
-body.campaign-game-active #notificationBanner {
-    top: 140px;
-}
 /* 战役模式下隐藏阵营卡上的文本名（徽章色已足够标识） */
 body.campaign-game-active .camp-card .camp-label {
     display: none;

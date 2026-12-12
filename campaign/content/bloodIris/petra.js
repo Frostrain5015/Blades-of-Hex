@@ -1,5 +1,11 @@
 // 两关使用同一座城，镜头留在城墙两侧。门、饷房、档案厅和密道口不移动。
 export const petra = {
+    placeNames: [
+        { q: 0, r: 0, text: '佩特拉城' },
+        { q: 6, r: 0, text: '东堡' },
+        { q: 0, r: 4, text: '南市' },
+        { q: 5, r: 3, text: '南渡口' }
+    ],
     cities: [
         [0, 0, 'petra', 2],
         [-8, 0, 'expedition'],

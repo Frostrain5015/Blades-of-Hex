@@ -46,6 +46,8 @@ export async function newGamePage(browser) {
     const page = await ctx.newPage();
     page._errors = [];
     page.on('pageerror', e => page._errors.push(e.message));
+    // 关卡资源和 ES 模块会超过浏览器默认的 250 条请求记录。
+    await page.addInitScript(() => performance.setResourceTimingBufferSize(4096));
     await page.goto(BASE, { waitUntil: 'networkidle', timeout: 30000 });
     return page;
 }
@@ -225,10 +227,10 @@ export function fxRegistryStats(page) {
     return page.evaluate(async () => (await import('/js/fxRegistry.js')).getFxRegistryStats());
 }
 
-const FX_MODULE_IDS = new Set([
+export const FX_MANIFEST = [
     'ironGuard', 'astrologer', 'staller', 'necromancer', 'fallenAngel',
-    'berserker', 'paladin', 'priest', 'diplomat', 'vampire', 'advisor', 'minister'
-]);
+    'berserker', 'paladin', 'priest', 'diplomat', 'vampire', 'advisor', 'minister', 'tianyan'
+];
 
 // 页面已请求的 fx 模块文件（兼容源码目录与 Vite 打包 chunk）
 export function fetchedFxModules(page) {
@@ -244,7 +246,7 @@ export function fetchedFxModules(page) {
                 return m && allow.has(m[1]) ? m[1] : null;
             })
             .filter(Boolean);
-    }, [...FX_MODULE_IDS]);
+    }, FX_MANIFEST);
 }
 
 // ── 断言与报告 ──────────────────────────────────────────

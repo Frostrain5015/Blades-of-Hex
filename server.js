@@ -1086,7 +1086,8 @@ async function handleMessage(ws, rawData) {
             break;
         }
 
-        case 'toast':
+        // 操作被规则拒绝的提示只属于操作端。旧客户端发来的横幅也不转发给房间。
+        case 'toast': break;
         case 'commanderSync': {
             const room = ws._room;
             if (!room) break;

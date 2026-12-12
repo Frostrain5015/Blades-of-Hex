@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import chronicle, { DEEDS, QUORUM } from '../campaign/content/bloodIris/chronicle.js';
 import { normalizeLevel, validateLevel } from '../campaign/runtime/schema.js';
-import { resolveActiveObjectiveHighlightTiles } from '../campaign/runtime/objectiveHighlights.js';
+import { currentMainObjective, resolveActiveObjectiveHighlightTiles } from '../campaign/runtime/objectiveHighlights.js';
+import { createObjectiveProgress } from '../campaign/runtime/objectiveProgress.js';
 
 globalThis.localStorage = { getItem: () => null, setItem: () => {} };
 const { isScenarioUnlocked } = await import('../campaign/progress.js');
@@ -38,6 +39,23 @@ test('四章十五关按目录加载，每关有两项加星条件、独立遗�
     }
 });
 
+test('各关简报和任务进度引用实机数据，佩特拉攻守两关沿用同一套地名', () => {
+    for (const level of levels) {
+        for (const field of ['story', 'mission', 'caution']) assert.ok(level.intro.briefing[field].trim(), level.id);
+        assert.ok(level.board.placeNames.length > 0, level.id);
+        for (const task of Object.values(level.objectives)) {
+            assert.ok(task.detail && task.detail !== task.title, level.id);
+            const guide = task.guide;
+            if (!guide) continue;
+            for (const id of guide.actors || []) assert.ok(level.units.some(unit => unit.id === id), level.id);
+            if (!guide.required) continue;
+            assert.ok(new Set(guide.visits).size >= guide.required, level.id);
+            for (const id of guide.visits) assert.ok(level.interactables.some(point => point.id === id), level.id);
+        }
+    }
+    assert.deepEqual(levels[3].board.placeNames, levels[4].board.placeNames);
+});
+
 test('十五件遗物分属五卷，每卷的全部物证参与一次支援判定', () => {
     assert.equal(dossiers.length, 5);
     assert.deepEqual(dossiers.flatMap(d => d.ids).sort(), collectibles.map(c => c.id).sort());
@@ -64,10 +82,10 @@ test('出庭记录逐项来自先前关卡，旧档仍可重玩第十三关', ()
     assert.ok(isScenarioUnlocked(scenarios, scenarios[13].id, progress));
     assert.equal(isScenarioUnlocked(scenarios, scenarios[14].id, progress), false);
 });
-test('追踪雪地线索时只显示未调查的地点，切换任务可单看哨屋', () => {
+test('雪地线索只标未调查的地点，推进至哨屋后不再高亮支线线索', () => {
     const l = levels[7];
     const states = Object.fromEntries(
-        Object.keys(l.objectives).map(id => [id, ['remaining', 'hut'].includes(id) ? 'active' : 'hidden'])
+        Object.keys(l.objectives).map(id => [id, id === 'trace' ? 'active' : 'hidden'])
     );
     const tiles = new Map(
         [
@@ -82,8 +100,53 @@ test('追踪雪地线索时只显示未调查的地点，切换任务可单看�
         states,
         tiles,
         { roster: 'completed', strap: 'completed' },
-        'remaining'
+        currentMainObjective(l, states)
     );
     assert.deepEqual(available, [{ q: -6, r: 2 }]);
-    assert.deepEqual(resolveActiveObjectiveHighlightTiles(l, states, tiles, {}, 'hut'), [{ q: 3, r: -6 }]);
+    Object.assign(states, { trace: 'completed', hut: 'active', remaining: 'active' });
+    assert.deepEqual(resolveActiveObjectiveHighlightTiles(l, states, tiles, {}, currentMainObjective(l, states)),
+        [{ q: 3, r: -6 }]);
+    states.hut = 'completed';
+    assert.equal(currentMainObjective(l, states), null);
+});
+
+test('城防进度分别统计档案、烽火台和坚守轮次，已过期限不显示倒计时', () => {
+    const state = {
+        tileMap: new Map(),
+        interactionStates: { tax_register: 'completed', family_letters: 'completed', south_beacon: 'completed' }
+    };
+    let left = 4;
+    const metrics = createObjectiveProgress(levels[3], state, cond => cond.turn === 10 ? left : null);
+    assert.equal(metrics('papers')[0].value, '2/3');
+    assert.equal(metrics('beacons')[0].value, '1/2');
+    assert.equal(metrics('hold').find(m => m.time).value, '4 轮');
+    state.interactionStates.garrison_roll = 'completed';
+    left = 0;
+    assert.equal(metrics('papers')[0].value, '3/3');
+    assert.equal(metrics('hold').some(m => m.time), false);
+});
+
+test('集结仅统计指定编队，任选一路的任务按一个目标计算', () => {
+    const level = levels[0];
+    const points = level.areas.find(a => a.id === 'line').tiles;
+    const cadets = level.unitGroups.find(g => g.id === 'cadets').unitIds;
+    const state = {
+        factions: { player1: {}, guard: {} },
+        tileMap: new Map(points.slice(0, 3).map(({ q, r }, i) => [
+            q + ',' + r, { unit: { id: i < 2 ? cadets[i] : 'other', camp: 'player1' } }
+        ])),
+        interactionStates: { north: 'completed', south: 'completed' }
+    };
+    assert.equal(createObjectiveProgress(level, state)('oath')[0].value, '2/6');
+    assert.equal(createObjectiveProgress(levels[10], state)('council')[0].value, '1/1');
+});
+
+test('护送目标跟随指定角色，首领目标按实际生命比例和停战阈值显示', () => {
+    const boss = { id: 'cato_boss', hp: 61, maxHp: 200 };
+    const state = { tileMap: new Map([['2,1', { unit: { id: 'other' } }]]), tiles: [{ unit: boss }] };
+    const escort = createObjectiveProgress(levels[11], state);
+    assert.equal(escort('escort')[0].value, '0/1');
+    state.tileMap.get('2,1').unit.id = 'gunner';
+    assert.equal(escort('escort')[0].value, '1/1');
+    assert.equal(createObjectiveProgress(levels[4], state)('cato')[0].value, '31% → 20%');
 });

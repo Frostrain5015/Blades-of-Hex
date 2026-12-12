@@ -202,6 +202,7 @@ export function createDefaultLevel() {
             surface: [],            // 稀疏表：[{ q, r, kind:'shallowWater'|'deepWater' }]；缺省 land
             terrain: [],            // [{ q, r, type }]  非 plains 的地块
             villages: [],           // [{ q, r, districtId }]
+            placeNames: [],         // [{ q, r, text }] 地图上的固定地名，与单位和任务状态无关
             fortifications: [],     // [{ q, r, type }]  trench/flak
             installations: [],      // [{ q, r, type:'airfield', status? }]
             districts: [],          // [{ q, r, districtId }] 覆盖 Voronoi 归属，用于手绘不规则边界
@@ -254,7 +255,7 @@ export function normalizeLevel(raw) {
     // 旧关卡缺字段时补经典布局；未知显式值原样保留，让编译器能够给出准确错误，
     // 运行时 mapBuilder 仍会安全降级到经典布局。
     merged.board.layout = raw.board?.layout == null ? BOARD_LAYOUT.HEX : raw.board.layout;
-    for (const key of ['cities', 'surface', 'terrain', 'villages', 'fortifications', 'installations', 'districts', 'rivers', 'crossings', 'ports']) {
+    for (const key of ['cities', 'surface', 'terrain', 'villages', 'placeNames', 'fortifications', 'installations', 'districts', 'rivers', 'crossings', 'ports']) {
         merged.board[key] = Array.isArray(merged.board[key]) ? merged.board[key] : [];
     }
     merged.units = Array.isArray(raw.units) ? raw.units : [];
@@ -513,6 +514,19 @@ export function validateLevel(config) {
     for (const entry of (c.board?.terrain || [])) {
         if (Number.isInteger(entry?.q) && Number.isInteger(entry?.r) && isWaterAt(entry.q, entry.r)) {
             errors.push(`水域地块 (${entry.q},${entry.r}) 不能叠加陆地地形。`);
+        }
+    }
+    const namedTiles = new Set();
+    for (const name of (c.board?.placeNames || [])) {
+        if (!Number.isInteger(name?.q) || !Number.isInteger(name?.r) || !inBoard(name.q, name.r)) {
+            errors.push(`地名「${name?.text || ''}」的坐标无效或超出棋盘。`);
+            continue;
+        }
+        const key = tileCoordinateKey(name.q, name.r);
+        if (namedTiles.has(key)) errors.push(`地块 (${key}) 设置了多个地名。`);
+        namedTiles.add(key);
+        if (typeof name.text !== 'string' || !name.text.trim() || /[\r\n]/.test(name.text)) {
+            errors.push(`地块 (${key}) 的地名应为一行非空文字。`);
         }
     }
     for (const village of (c.board?.villages || [])) {

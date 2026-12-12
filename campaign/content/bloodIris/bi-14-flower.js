@@ -36,6 +36,11 @@ const m = mission(
     14,
     27,
     {
+        placeNames: [
+            { q: 0, r: -4, text: '北街' },
+            { q: -3, r: 4, text: '南街' },
+            { q: 5, r: 0, text: '钟楼广场' }
+        ],
         cities: [
             [-8, 0, 'crown'],
             [0, -4, 'guard', 0, 42],
@@ -111,10 +116,15 @@ m.deploy(
 );
 m.variables({ varo_spared: false, civilians_safe: false, surrender_taken: false }, 'campaign');
 m.variables({ safe: 0, lost: 0 });
+m.briefing(
+    '王军穿过外城。几乎每户窗台都摆了一盆鸢尾，士兵们以为是欢迎国王的礼节。一位染坊主拦下马库斯，指着楼上几扇没打开的窗子——花盆朝外，是屋里有个走不动的人。每一盆花，就是一个等着接的人。',
+    '攻下南北两处街垒，获救的住户会听你指挥：送磨坊主去西北棚、染坊主去西南棚，至少一户，两户多一星；夺东边钟楼广场；让国王敲钟解除宵禁。马库斯去白旗旁受降是可选支线。',
+    '保护国王和马库斯，27 轮内完成。第 15 轮仍未脱困的住户会失散，两户都失散即失败。别攻击举白旗的队伍。'
+);
 m.objective(
     'streets',
-    '夺取南北街垒',
-    '占领街垒后居民听你指挥。第十五轮开始仍困在楼里的住户会失散。',
+    '攻下南北两处街垒',
+    '让红旗部队分别占领南街和北街的中心。每夺下一处，你就能指挥附近的住户逃往西门。尽量赶在第 15 轮前。',
     [
         [-3, 4],
         [0, -4]
@@ -123,16 +133,18 @@ m.objective(
 );
 m.objective(
     'shelter',
-    '护送至少一户到西门',
-    '磨坊主走西北棚，染坊主走西南棚。两户全失散即失败。',
+    '把至少一户人送到西门',
+    '先夺下街垒，再选获救的住户。把磨坊主送到西北棚，染坊主送到西南棚。救出一户就能继续，两户都救可多得一星。',
     [
         [-7, -1],
         [-8, 2]
     ],
     true
 );
-m.objective('square', '占领钟楼广场', '先取南北街垒，再夺东边的大城。广场上可以接受降兵。', [[5, 0]]);
-m.objective('bell', '国王敲钟，结束宵禁', '仍可先接人。阿德里安登上东边钟楼即结束任务。', [[8, 0]]);
+m.objective('square', '占领钟楼广场', '击退东边广场的守军，再派一队人走到广场中心。想接受投降，请先让马库斯去白旗旁。', [[5, 0]]);
+m.objective('bell', '让国王敲响钟楼的钟', '把阿德里安移到广场右边的钟楼，敲钟后本关结束。还有人没到避难棚的话，可以先去接他们。', [
+    [8, 0]
+]);
 m.on(
     'rain',
     [],
@@ -140,31 +152,50 @@ m.on(
     set('surrender_taken', false),
     state('white', 'canMove'),
     state('white', 'canAttack'),
-    say('elian', '百夫长，城里的人在欢迎我们。你看，家家窗台上都搁着鸢尾。'),
-    say('dyer', '朝里还是朝外？'),
-    say('elian', '什么？'),
-    say('dyer', '朝外的屋里有人走不动。三楼，两个人。你要站在雨里看花看到什么时候？')
+    say('elian', '百夫长，快看楼上！我说城里还有人盼着陛下回来吧——满街的鸢尾花！'),
+    say('dyer', '朝哪边？'),
+    say('elian', '啊？'),
+    say('dyer', '花冲着屋里，还是冲着街上？'),
+    say('elian', '街上。三楼有两盆。怎么了？'),
+    say('dyer', '哎哟，那是我姐姐家！一盆花，就是一个走不动的人。早上还只有一盆啊！'),
+    say('elian', '把缰绳给我。不，算了，替我牵一会儿！三楼从哪儿上？')
 );
 m.on(
     'spared',
     record('varo_spared'),
     remove('deputy'),
     buff('marcus', 'truce', '停手令', { defPct: 15 }),
-    say('doctor', '铁卫活着的消息传开了。东北角那班人肯让路。')
+    say('doctor', '马库斯！刚才担架上那位睁眼了。头一句就问，他那双袜子是不是还在你那儿。'),
+    say('marcus', '……他真这么问的？'),
+    say('doctor', '嗯。东北角的守军听说他活着，已经给咱们让路了。'),
+    say('marcus', '告诉他，自己洗去。')
 );
 m.on(
     'chased',
     record('varo_spared', false),
     remove('flee'),
     gold(10),
-    say('nia', '追兵扣下南街的预备队。俘虏听说瓦罗死了，回来问了我三次。')
+    say('nia', '南街的预备队叫咱们截住了。有个俘虏跑来问我，瓦罗是不是真死了。我说是。他绕了一圈，又来问。'),
+    say('marcus', '跟他说，是我把医官带走的。'),
+    say('nia', '我叫他过来？'),
+    say('marcus', '先别。我……你让我在这儿待一会儿。')
 );
 for (const [id, city, exit, name] of [
     ['mill', [0, -4], [-7, -1], '磨坊主'],
     ['loom', [-3, 4], [-8, 2], '染坊主']
 ]) {
     const north = id === 'mill';
-    m.objective(id, name + '回西门', north ? '磨坊主到西北棚。' : '染坊主到西南棚。', [exit], false, false, id);
+    m.objective(
+        id,
+        id === 'mill' ? '送磨坊主去西北棚' : '送染坊主去西南棚',
+        id === 'mill'
+            ? '点选刚从北街获救的磨坊主，让她走到地图左边靠上的避难棚。她不能攻击，先替她清路。'
+            : '点选刚从南街获救的染坊主，带她走到地图左边靠下的避难棚。她不能攻击，沿途派人保护她。',
+        [exit],
+        false,
+        false,
+        id
+    );
     m.point(id, exit, '送' + name + '进棚', [id], false, !north);
     m.on(
         'free_' + id,
@@ -175,7 +206,9 @@ for (const [id, city, exit, name] of [
         open(id, id),
         say(
             north ? 'widow' : 'dyer',
-            north ? '我脚慢。把我放在队伍里头，别走着走着把我落下。' : '花盆给我抱着，空出来的手你去扶他。'
+            north
+                ? '走慢些！你们一转过街角，我就看不见了。小伙子，能让我拽着你的衣角吗？'
+                : '花盆给我抱着，你腾只手扶他。轻些！他嘴上说着不疼，后背都湿透了。'
         )
     );
     m.on(
@@ -186,6 +219,9 @@ for (const [id, city, exit, name] of [
         mark(id),
         heal('marcus', 20),
         gold(8),
+        north
+            ? say('widow', '到了？让我坐一会儿……哎哟，小伙子，瞧我把你衣角攥成什么样了。')
+            : say('dyer', '姐姐！我在这儿！他们把我也带出来了！'),
         note(name + '进了棚。街坊凑来八金，马库斯恢复两成生命。')
     );
     m.on('lost_' + id, dead(id), add('lost'), mark(id, 'failed'), enable(id, 'disabled'));
@@ -200,20 +236,30 @@ for (const [id, city, exit, name] of [
 }
 m.on('broken', compare('lost', 2), fail('两户人家都没能等来接应。'));
 m.on('one', compare('safe', 1, '>='), mark('shelter'));
-m.on('both', compare('safe', 2), set('civilians_safe'), say('adrian', '敲钟之前，再逐个窗口看一遍。朝外的，还剩几盆？'));
+m.on(
+    'both',
+    compare('safe', 2),
+    set('civilians_safe'),
+    say('adrian', '两家人都到了？'),
+    say('nia', '都到了。您看，窗台上的花掉头了。'),
+    say('adrian', '太好了！……我刚才一扇一扇地数，数到第三遍，还是多出一盆。原来是窗玻璃里照出来的。')
+);
 m.side(
     'truce',
     [2, 0],
-    '马库斯接受白旗',
+    '接受白旗下的士兵投降',
+    '不要攻击举白旗的队伍。让马库斯走到他们旁边的金圈里，接受投降。这支队伍会加入你。',
     ['marcus'],
     [
         set('surrender_taken'),
         join('white'),
         state('white', 'canMove', true),
         state('white', 'canAttack', true),
-        say('marcus', '想回家的把名字留下。'),
-        say('nia', '他们怕填了名字明天就要挨家搜。'),
-        say('marcus', '那我先写我的。搜到谁家，叫他们拿这张纸来找我。')
+        say('marcus', '想回家的，过来留个名字。'),
+        note('白旗下的士兵纷纷往后退，有人把已经放下的行囊又背了起来。'),
+    say('nia', '百夫长，您还记得佩特拉的车夫吗？他们也是交了名字。第二天，就有人上门抓人了。'),
+    say('marcus', '……把那张纸撕了吧。'),
+    say('marcus', '书记，另拿一张。写上我马库斯准他们回家，谁拦着就来找我。给他们一人一份。')
     ]
 );
 m.on('white_lost', [dead('white'), not(checked('truce'))], enable('truce', 'disabled'), mark('truce', 'failed'));
@@ -232,15 +278,23 @@ m.ending(
     picked('bell'),
     'bell',
     '钟声落下，窗台上最后一盆花被人挪回了屋里。王宫的大门开着。',
-    say('adrian', '鸣几声是解除宵禁？'),
-    say('marcus', '三声。'),
-    note('第四声响了。接着是第五声。'),
-    say('adrian', '我只敲了三下。'),
-    say('nia', '我知道。别的街也有人敲。')
+    say('adrian', '解除宵禁，敲三下，对吧？'),
+    say('marcus', '对。使点劲，得让西门那边也听见。'),
+    note('第三声钟响过去，阿德里安放开了绳子。又响了一声。接着是第五声。'),
+    say('adrian', '糟了，我敲多了？'),
+    say('nia', '您听，西边。是避难棚那口钟！'),
+    note('对面楼里有人拿勺子敲起了锅。艾利安把两只空水桶倒扣在台阶上，一手一只，跟着敲。'),
+    say('adrian', '借我一只！'),
+    note('马库斯往旁边让了一步。自打在猎宫见到这个孩子，他还是头一回听他笑出声。')
 );
 m.protect('marcus', '街垒失守。');
 m.protect('adrian', '国王没能走到钟楼。');
 m.star('homes', '两户全部安全撤出', record('civilians_safe'));
 m.star('truce', '接受降兵', record('surrender_taken'));
 
-export const config = m.finish();
+export const config = m.finish({
+    bell: { actors: ['adrian'] },
+    mill: { actors: ['mill'] },
+    loom: { actors: ['loom'] },
+    truce: { actors: ['marcus'] }
+});

@@ -21,7 +21,7 @@ import { collectIncomeVillages } from '../rules/income.js';
 import { DRONE_RANGE, DRONE_SIGNAL_RANGE, deployDrone, isDroneInSignal, refreshDroneSignal, _findTianyanUnit } from '../commander/tianyan.js';
 import { collectSnareSources, snareLayersFromSources } from '../commander/staller.js';
 import { digEngineerTrench, digEngineerFlak, beginEngineerBunkerConstruction, completeEngineerBunkerConstructions } from '../commander/engineer.js';
-import { gameState, updateButtonColors, updateUI, logMessage, clearselection, serializeState, deserializeState, rebuildTileMap, notify, updateRecruitCostDisplay, showTargetingBanner, hideTargetingBanner, resetGameState, seedMatchRng, getViewingCamp } from './state.js';
+import { gameState, updateButtonColors, updateUI, logMessage, clearselection, serializeState, deserializeState, rebuildTileMap, notify, notifyRule, updateRecruitCostDisplay, showTargetingBanner, hideTargetingBanner, resetGameState, seedMatchRng, getViewingCamp } from './state.js';
 import { isNetworkGame, sendAction, getMyRole, syncCommanderState, leaveRoom, listRooms, isMyTurn, getMyRoomId, getMatchSeed } from './network.js';
 import { neutralDriverRole } from '../protocol/messages.js';
 import { stopCampaignRuntime } from './campaignController.js';
@@ -729,22 +729,22 @@ function initCardDeck() {
 }
 
 export function drawCard(camp) {
-    if (gameState.campaignMode && !isMechanicEnabled(gameState, 'tacticalCards')) { notify('本关尚未开放对策卡', 'info'); return false; }
+    if (gameState.campaignMode && !isMechanicEnabled(gameState, 'tacticalCards')) { notifyRule('本关尚未开放对策卡', 'info'); return false; }
     const campKey = _campKey(camp);
     if (campKey === 'neutral') return null;
 
     if (gameState.playerDrawsThisTurn[campKey] >= CARD_SYSTEM_CONFIG.maxDrawsPerTurn) {
-        notify('本回合已达到抽牌上限', 'error'); return null;
+        notifyRule('本回合已达到抽牌上限', 'error'); return null;
     }
     // E3 纵横家合纵：手牌上限覆盖
     const handSizeBonus = _getActiveDiplomatOverride(campKey)?.handSizeBonus || 0;
     const maxHand = CARD_SYSTEM_CONFIG.maxHandSize + handSizeBonus;
     if (gameState.playerHands[campKey].length >= maxHand) {
-        notify(`当前手牌队列已满`, 'error'); return null;
+        notifyRule(`当前手牌队列已满`, 'error'); return null;
     }
     const drawCost = getHistoricalCost(gameState.playerDrawsThisTurn[campKey] === 0 ? CARD_SYSTEM_CONFIG.drawCost : CARD_SYSTEM_CONFIG.drawCost * 2, gameState, camp);
     if (gameState.playerGold[campKey] < drawCost) {
-        notify(`资金不足`, 'error'); return null;
+        notifyRule(`资金不足`, 'error'); return null;
     }
 
     if (gameState.cardDrawPile.length === 0 && gameState.cardDiscardPile.length > 0) {
@@ -757,7 +757,7 @@ export function drawCard(camp) {
         logMessage('弃牌堆已洗入抽牌堆');
     }
     if (gameState.cardDrawPile.length === 0) {
-        notify('当前无法抽牌', 'error'); return null;
+        notifyRule('当前无法抽牌', 'error'); return null;
     }
 
     gameState.playerGold[campKey] -= drawCost;
@@ -2063,34 +2063,34 @@ export async function resumeNetworkAiTurnIfNeeded() {
 // ===== 招募 =====================
 export function recruitUnit(type) {
     if (gameState._replayMode) return false;
-    if (gameState.campaignMode && !isMechanicEnabled(gameState, 'recruitment')) { notify('本关尚未开放招募', 'info'); return; }
-    if (gameState.currentCamp?.canRecruit === false) { notify('该阵营在本关禁止招募', 'info'); return; }
+    if (gameState.campaignMode && !isMechanicEnabled(gameState, 'recruitment')) { notifyRule('本关尚未开放招募', 'info'); return; }
+    if (gameState.currentCamp?.canRecruit === false) { notifyRule('该阵营在本关禁止招募', 'info'); return; }
     if (gameState.gameOver) return;
-    if (type === 'carrier') { notify('航母暂不开放港口招募', 'info'); return; }
+    if (type === 'carrier') { notifyRule('航母暂不开放港口招募', 'info'); return; }
     const config = UNIT_CONFIG[type];
-    if (!config) { notify('未知兵种', 'error'); return; }
+    if (!config) { notifyRule('未知兵种', 'error'); return; }
     const currentPlayerKey = _campKey(gameState.currentCamp);
 
     if (isUniqueCultureUnit(type)) {
         const expectedUnique = getCultureUniqueUnitType(getActiveCultureId(gameState, gameState.currentCamp));
         if (expectedUnique !== type) {
-            notify('当前阵营无法招募该特色兵种', 'error');
+            notifyRule('当前阵营无法招募该特色兵种', 'error');
             return;
         }
         const capStatus = getUniqueRecruitmentStatus(gameState, gameState.currentCamp, type);
         if (!capStatus.allowed) {
-            notify(`已达到${config.name}的在场上限（${capStatus.limit}支）`, 'info');
+            notifyRule(`已达到${config.name}的在场上限（${capStatus.limit}支）`, 'info');
             return;
         }
     }
 
     if (!gameState.selectedCityTile) {
-        notify('请先选中己方控制的空城市或港口', 'error');
+        notifyRule('请先选中己方控制的空城市或港口', 'error');
         return;
     }
     const selectedCityTile = gameState.selectedCityTile;
     if (selectedCityTile.camp !== gameState.currentCamp) {
-        notify('该地块不属于当前阵营 无法招募', 'error');
+        notifyRule('该地块不属于当前阵营 无法招募', 'error');
         return;
     }
     const navalRecruit = isRegularNavalUnit(type);
@@ -2103,7 +2103,7 @@ export function recruitUnit(type) {
         ? canBuildShoreBatteryAt(selectedCityTile, gameState.currentCamp, gameState)
         : (isCitySite || isPortSite);
     if (!validRecruitSite) {
-        notify(navalRecruit
+        notifyRule(navalRecruit
             ? '舰船只能在已启用的己方港口招募'
             : shoreBatteryRecruit
                 ? '请选择符合建造条件的己方临海空地'
@@ -2111,21 +2111,21 @@ export function recruitUnit(type) {
         return;
     }
     if (!canUnitOccupyTile({ type, config }, selectedCityTile, gameState)) {
-        notify(navalRecruit ? '舰船只能在港口招募' : '该兵种无法部署在此地形', 'error');
+        notifyRule(navalRecruit ? '舰船只能在港口招募' : '该兵种无法部署在此地形', 'error');
         return;
     }
     if (isCityDisabled(selectedCityTile)) {
-        notify('该城市城防已被攻破 无法招募', 'error');
+        notifyRule('该城市城防已被攻破 无法招募', 'error');
         return;
     }
     if (selectedCityTile.unit) {
-        notify('该地块已有单位驻守', 'error');
+        notifyRule('该地块已有单位驻守', 'error');
         return;
     }
     const discountedBaseCost = getHistoricalRecruitCost(config.cost, gameState, gameState.currentCamp, type);
     let effectiveCost = getCommanderRecruitCost(discountedBaseCost, gameState, gameState.currentCamp);
     if (gameState.playerGold[currentPlayerKey] < effectiveCost) {
-        notify('资金不足', 'error');
+        notifyRule('资金不足', 'error');
         return;
     }
 
@@ -2160,28 +2160,28 @@ export function reinforceUnit(unit) {
 }
 
 function _reinforceUnit(unit) {
-    if (gameState.campaignMode && !isMechanicEnabled(gameState, 'reinforcement')) { notify('本关尚未开放补员', 'info'); return; }
+    if (gameState.campaignMode && !isMechanicEnabled(gameState, 'reinforcement')) { notifyRule('本关尚未开放补员', 'info'); return; }
     if (!unit || !unit.tile) return;
     const tile = unit.tile;
-    if (unit.camp !== gameState.currentCamp) { notify('只能为己方单位补员', 'error'); return; }
+    if (unit.camp !== gameState.currentCamp) { notifyRule('只能为己方单位补员', 'error'); return; }
     if (!canReinforceAtTile(unit, gameState)) {
-        notify(unit.type === 'us_marine' ? '需在己方城市、占据的村庄或己方已启用的港口补员' : '需在己方城市或占据的村庄补员', 'error');
+        notifyRule(unit.type === 'us_marine' ? '需在己方城市、占据的村庄或己方已启用的港口补员' : '需在己方城市或占据的村庄补员', 'error');
         return;
     }
-    if (tile._reinforcedThisTurn) { notify('该地块本回合已补员', 'error'); return; }
+    if (tile._reinforcedThisTurn) { notifyRule('该地块本回合已补员', 'error'); return; }
     // aiActing：联机中立回合由驱动方客户端代理 AI 补员，需绕过“非本方回合”拦截；人类点击不受影响
-    if (isNetworkGame() && !gameState.aiActing && !isMyTurn(gameState.currentCamp)) { notify('对手回合', 'error'); return; }
+    if (isNetworkGame() && !gameState.aiActing && !isMyTurn(gameState.currentCamp)) { notifyRule('对手回合', 'error'); return; }
 
     const healAmt = Math.min(Math.floor(unit.maxHp * 0.50), getKmtReinforceDeficit(unit, gameState));
     if (healAmt <= 0) return;
     const costScale = getCulturalReinforceCostScale(gameState, tile, gameState.currentCamp);
     const cost = getHistoricalCost(computeHealGoldCost(unit.config.cost, healAmt, unit.maxHp, costScale), gameState, unit.camp);
     const currentPlayerKey = _campKey(gameState.currentCamp);
-    if (gameState.playerGold[currentPlayerKey] < cost) { notify('资金不足', 'error'); return; }
+    if (gameState.playerGold[currentPlayerKey] < cost) { notifyRule('资金不足', 'error'); return; }
 
     const actualHeal = unit.heal(healAmt, { allowReinforce: true });
     if (actualHeal > 0 && costScale < 1) presentHistoricalPassive(tile.isVillage ? 'cpc' : 'kmt', tile);
-    if (actualHeal <= 0) { notify('该单位当前无法通过补员恢复生命', 'error'); return; }
+    if (actualHeal <= 0) { notifyRule('该单位当前无法通过补员恢复生命', 'error'); return; }
     gameState.playerGold[currentPlayerKey] -= cost;
     tile._reinforcedThisTurn = true;
     spawnReinforceEffect(tile.x, tile.y, actualHeal);
@@ -2199,18 +2199,18 @@ export function repairShipAtPort(unit) {
 function _repairShipAtPort(unit) {
     if (!unit || !unit.tile || unit.hp >= unit.maxHp) return;
     const tile = unit.tile;
-    if (!canRepairShipAtPort(unit, gameState)) { notify('需在己方港口维修舰船', 'error'); return; }
-    if (unit.camp !== gameState.currentCamp) { notify('只能维修己方舰船', 'error'); return; }
-    if (tile._reinforcedThisTurn) { notify('该港口本回合已维修', 'error'); return; }
+    if (!canRepairShipAtPort(unit, gameState)) { notifyRule('需在己方港口维修舰船', 'error'); return; }
+    if (unit.camp !== gameState.currentCamp) { notifyRule('只能维修己方舰船', 'error'); return; }
+    if (tile._reinforcedThisTurn) { notifyRule('该港口本回合已维修', 'error'); return; }
     // 与补员一致：联机中立回合由驱动方代理，人类点击需在本方回合。
-    if (isNetworkGame() && !gameState.aiActing && !isMyTurn(gameState.currentCamp)) { notify('对手回合', 'error'); return; }
+    if (isNetworkGame() && !gameState.aiActing && !isMyTurn(gameState.currentCamp)) { notifyRule('对手回合', 'error'); return; }
 
     const healAmt = Math.min(Math.floor(unit.maxHp * 0.50), unit.maxHp - unit.hp);
     if (healAmt <= 0) return;
     const baseCost = computeHealGoldCost(unit.config.cost, healAmt, unit.maxHp);
     const cost = getHistoricalCost(baseCost, gameState, unit.camp);
     const currentPlayerKey = _campKey(gameState.currentCamp);
-    if (gameState.playerGold[currentPlayerKey] < cost) { notify('资金不足', 'error'); return; }
+    if (gameState.playerGold[currentPlayerKey] < cost) { notifyRule('资金不足', 'error'); return; }
 
     const actualHeal = unit.heal(healAmt, { allowReinforce: true });
     if (actualHeal <= 0) return;
@@ -2601,7 +2601,7 @@ function _moveUnit(unit, targetTile) {
     if (unit._campaignCanMove === false || unit.isNewRecruit || !unit.canAct || !legalMoves.includes(targetTile)
         || (targetTile.unit && isUnitVisibleToCamp(targetTile.unit, unit.camp, gameState))
         || (unit._specializationAttackSpent && targetTile.isCity)) {
-        notify('该单位本回合无法移动', 'error');
+        notifyRule('该单位本回合无法移动', 'error');
         return;
     }
 
@@ -2628,7 +2628,7 @@ function _moveUnit(unit, targetTile) {
         if (ambushedBy.type === 'submarine') ambushedBy._submarineAttackExposed = true;
         unit.remainingMP = 0;
         unit.movedThisTurn = true;
-        notify('遭遇潜伏敌军！无法进入该地块', 'warn');
+        notifyRule('遭遇潜伏敌军！无法进入该地块', 'warn');
         logMessage(`⚠️ ${unit.camp.name}${unit.config.name}遭遇潜伏敌军，停止前进`);
         if (gameState.skirmishFog) _updateSkirmishFogAll();
         updateUI();
@@ -2665,7 +2665,7 @@ function _moveUnit(unit, targetTile) {
     if (mpEntry) unit.remainingMP = mpEntry.remaining;
     if (ambushedBy) {
         unit.remainingMP = 0;
-        notify('遭遇敌军伏兵！行进被迫中止', 'warn');
+        notifyRule('遭遇敌军伏兵！行进被迫中止', 'warn');
         logMessage(`⚠️ ${unit.camp.name}${unit.config.name}在(${targetTile.q},${targetTile.r})遭遇伏兵，停止行进`);
     }
     if (isEmbarkableLandUnit(unit)) {
@@ -2719,7 +2719,7 @@ function _moveUnit(unit, targetTile) {
         gameState.movableTiles = [];
         gameState.attackableTiles = [];
         clearselection({ preserveInspection: gameState.aiActing });
-        notify('天眼哨机超出信号范围', 'warn');
+        notifyRule('天眼哨机超出信号范围', 'warn');
     }
 
     const _mineTrigger = triggerMovementMine(unit, targetTile);
@@ -2829,18 +2829,18 @@ function _attackUnit(attackerUnit, targetUnit, options) {
     if (gameState.gameOver) return;
     if (attackerUnit.camp !== gameState.currentCamp) return;
     if (attackerUnit._campaignCanAttack === false || targetUnit._campaignTargetable === false) {
-        notify('当前剧情状态不允许攻击该目标', 'error');
+        notifyRule('当前剧情状态不允许攻击该目标', 'error');
         return;
     }
     if (!canAttack(gameState, attackerUnit.camp, targetUnit.camp)) {
-        notify('不能攻击自身或盟军单位', 'error');
+        notifyRule('不能攻击自身或盟军单位', 'error');
         return;
     }
     if (attackerUnit._isDrone) refreshDroneSignal(gameState, attackerUnit.camp);
     const legalTargets = attackerUnit?.tile ? getAttackableTiles(attackerUnit, options) : [];
     if (!options?.forAiAction) gameState.attackableTiles = legalTargets;
     if (!attackerUnit.canAct || !legalTargets.includes(targetUnit.tile)) {
-        notify('无法攻击：超出射程或单位已行动', 'error');
+        notifyRule('无法攻击：超出射程或单位已行动', 'error');
         return;
     }
     if (attackerUnit.type === 'submarine') {
@@ -4107,11 +4107,11 @@ function _getSuicidePiercingTiles(fromTile, targetTile) {
 
 export function executeDroneDeploy(tianyanUnit, targetTile) {
     if (!tianyanUnit || tianyanUnit.commander !== 'tianyan' || areCommanderMechanicsSuppressed(tianyanUnit) || tianyanUnit.hp <= 0) {
-        notify('当前无法部署天眼哨机', 'error');
+        notifyRule('当前无法部署天眼哨机', 'error');
         return null;
     }
     if (tianyanUnit.camp !== gameState.currentCamp) {
-        notify('当前不是你的回合', 'error');
+        notifyRule('当前不是你的回合', 'error');
         return null;
     }
     const targetingPreview = resolveTargetingPreview(gameState, {
@@ -4119,7 +4119,7 @@ export function executeDroneDeploy(tianyanUnit, targetTile) {
         targeting: 'emptyTile'
     }, { myCamp: tianyanUnit.camp, hoveredTile: targetTile, isTileVisible: isVisibleForAction });
     if (!isResolvedTargetingCandidate(targetingPreview, targetTile)) {
-        notify('该位置无法部署', 'error');
+        notifyRule('该位置无法部署', 'error');
         return null;
     }
 
@@ -4148,12 +4148,12 @@ export function executeDroneDeploy(tianyanUnit, targetTile) {
 
 export function executeEngineerTrench(engineerUnit) {
     if (areCommanderMechanicsSuppressed(engineerUnit) || !isLandDeploymentTile(engineerUnit?.tile)) {
-        notify('水域地块无法修筑工事', 'error');
+        notifyRule('水域地块无法修筑工事', 'error');
         return false;
     }
     const result = digEngineerTrench(engineerUnit, { gameState, logMessage });
     if (!result.ok) {
-        notify(result.message, 'error');
+        notifyRule(result.message, 'error');
         return false;
     }
 
@@ -4170,12 +4170,12 @@ export function executeEngineerTrench(engineerUnit) {
 
 export function executeEngineerFlak(engineerUnit) {
     if (areCommanderMechanicsSuppressed(engineerUnit) || !isLandDeploymentTile(engineerUnit?.tile)) {
-        notify('水域地块无法修筑工事', 'error');
+        notifyRule('水域地块无法修筑工事', 'error');
         return false;
     }
     const result = digEngineerFlak(engineerUnit, { gameState, logMessage });
     if (!result.ok) {
-        notify(result.message, 'error');
+        notifyRule(result.message, 'error');
         return false;
     }
 
@@ -4192,7 +4192,7 @@ export function executeEngineerFlak(engineerUnit) {
 
 export function executeEngineerBunkerConstruction(engineerUnit, targetTile) {
     if (areCommanderMechanicsSuppressed(engineerUnit) || !isLandDeploymentTile(engineerUnit?.tile)) {
-        notify('水域地块无法修筑工事', 'error');
+        notifyRule('水域地块无法修筑工事', 'error');
         return false;
     }
     const targetingPreview = resolveTargetingPreview(gameState, {
@@ -4201,12 +4201,12 @@ export function executeEngineerBunkerConstruction(engineerUnit, targetTile) {
         engineerUnitId: engineerUnit?.id
     }, { myCamp: engineerUnit?.camp, hoveredTile: targetTile, isTileVisible: isVisibleForAction });
     if (!isResolvedTargetingCandidate(targetingPreview, targetTile)) {
-        notify('无法建造在该位置', 'error');
+        notifyRule('无法建造在该位置', 'error');
         return false;
     }
     const result = beginEngineerBunkerConstruction(engineerUnit, targetTile, { gameState, logMessage, Unit });
     if (!result.ok) {
-        notify(result.message, 'error');
+        notifyRule(result.message, 'error');
         return false;
     }
 
@@ -4233,7 +4233,7 @@ export function executeConstructionAt(kind, targetTile, { builder = null, consum
             ? canBuildBunkerAt(camp, targetTile, gameState)
             : kind === 'shoreBattery' && canBuildShoreBatteryAt(targetTile, camp, gameState);
     if (!legal) {
-        notify('无法在该位置建造所选工事', 'error');
+        notifyRule('无法在该位置建造所选工事', 'error');
         return false;
     }
 
@@ -4243,7 +4243,7 @@ export function executeConstructionAt(kind, targetTile, { builder = null, consum
     const campKey = _campKey(camp);
     const cost = constructionCost(kind, supportingEngineer, targetTile, gameState);
     if ((gameState.playerGold[campKey] || 0) < cost) {
-        notify('金币不足', 'error');
+        notifyRule('金币不足', 'error');
         return false;
     }
     gameState.playerGold[campKey] -= cost;
@@ -4294,7 +4294,7 @@ export function executeConstructionAt(kind, targetTile, { builder = null, consum
 
 export function executeFieldConstruction(unit, kind) {
     if (!canBuildFieldFortification(unit, kind, gameState)) {
-        notify('当前地块不能修建该工事', 'error');
+        notifyRule('当前地块不能修建该工事', 'error');
         return false;
     }
     return executeConstructionAt(kind, unit.tile, { builder: unit, consumeBuilderAction: true });
@@ -4311,13 +4311,13 @@ export function executeShoreBatteryConstruction(targetTile) {
 export function executeAirfieldConstruction(cityTile) {
     const camp = gameState.currentCamp;
     if (!canBuildAirfieldAt(cityTile, camp, gameState)) {
-        notify('当前城市不能建设机场', 'error');
+        notifyRule('当前城市不能建设机场', 'error');
         return false;
     }
     const campKey = _campKey(camp);
     const cost = constructionCost('airfield', null, cityTile, gameState);
     if ((gameState.playerGold[campKey] || 0) < cost) {
-        notify('金币不足', 'error');
+        notifyRule('金币不足', 'error');
         return false;
     }
     gameState.playerGold[campKey] -= cost;
@@ -4340,13 +4340,13 @@ export function executeFieldRepair(engineer, target) {
 
 function _executeFieldRepair(engineer, target) {
     if (!canFieldRepair(engineer, target, gameState)) {
-        notify('没有可抢修的建筑目标', 'error');
+        notifyRule('没有可抢修的建筑目标', 'error');
         return false;
     }
     const campKey = _campKey(engineer.camp);
     const cost = constructionCost('fieldRepair', engineer, null, gameState);
     if ((gameState.playerGold[campKey] || 0) < cost) {
-        notify('金币不足', 'error');
+        notifyRule('金币不足', 'error');
         return false;
     }
     gameState.playerGold[campKey] -= cost;
@@ -4529,7 +4529,7 @@ export function attackCityTile(attackerUnit, targetTile, options) {
 function _attackCityTile(attackerUnit, targetTile, options) {
     if (gameState._replayMode || gameState.gameOver || attackerUnit.camp !== gameState.currentCamp) return false;
     if (!attackerUnit.canAct || !getAttackableTiles(attackerUnit, options).includes(targetTile)) {
-        notify('无法攻城：超出射程或单位已行动', 'error');
+        notifyRule('无法攻城：超出射程或单位已行动', 'error');
         return false;
     }
 
@@ -4730,7 +4730,7 @@ function _executeAirCommand(kind, launcherTile, targetTile, aiPhase) {
         || gameState.tileMap.get(`${targetTile.q},${targetTile.r}`) !== targetTile
         || hexDistance(launcherTile, targetTile) > getAirCommandRange(launcherTile)
         || (kind !== 'recon' && !isVisibleForAction(targetTile, launcherTile.camp, gameState))) {
-        notify(availability.reason || '空军指令不可用', 'error');
+        notifyRule(availability.reason || '空军指令不可用', 'error');
         return false;
     }
 
@@ -4977,7 +4977,7 @@ function _executeDroneSuicide(droneUnit, targetTile) {
     if (!droneUnit || !droneUnit._isDrone || !canNeutralAttackTile(gameState, droneUnit, targetTile)) return false;
     refreshDroneSignal(gameState, droneUnit.camp);
     if (droneUnit.morale === 0) {
-        notify('哨机当前无法行动', 'error');
+        notifyRule('哨机当前无法行动', 'error');
         return false;
     }
     const targetingPreview = resolveTargetingPreview(gameState, {
@@ -4986,7 +4986,7 @@ function _executeDroneSuicide(droneUnit, targetTile) {
         droneId: droneUnit.id
     }, { myCamp: droneUnit.camp, hoveredTile: targetTile, isTileVisible: isVisibleForAction });
     if (!isResolvedTargetingCandidate(targetingPreview, targetTile)) {
-        notify('无法对该目标释放自爆', 'error');
+        notifyRule('无法对该目标释放自爆', 'error');
         return false;
     }
     const fromTile = droneUnit.tile;
@@ -5242,7 +5242,7 @@ export function executeTacticalCard(cardId, targetTile, _fromX = 0, _fromY = 0) 
 
 function _executeTacticalCard(cardId, targetTile, _fromX = 0, _fromY = 0) {
     if (gameState._replayMode) return;
-    if (gameState.campaignMode && !isMechanicEnabled(gameState, 'tacticalCards')) { notify('本关尚未开放对策卡', 'info'); return; }
+    if (gameState.campaignMode && !isMechanicEnabled(gameState, 'tacticalCards')) { notifyRule('本关尚未开放对策卡', 'info'); return; }
     // E4 空运第二段：直接执行空运（跳过正常卡牌验证）
     if (cardId === 'airlift_dest') {
         _executeAirliftDest(targetTile);
@@ -5274,8 +5274,8 @@ function _executeTacticalCard(cardId, targetTile, _fromX = 0, _fromY = 0) {
         isTileVisible: isVisibleForAction
     });
     if (!isResolvedTargetingCandidate(targetingPreview, targetTile)) {
-        if (targetingPreview.air?.grounded) notify('雾天停飞，无法使用空军卡', 'error');
-        else notify('无效目标');
+        if (targetingPreview.air?.grounded) notifyRule('雾天停飞，无法使用空军卡', 'error');
+        else notifyRule('无效目标');
         return;
     }
 
@@ -5286,7 +5286,7 @@ function _executeTacticalCard(cardId, targetTile, _fromX = 0, _fromY = 0) {
     const idx = (ct && ct.handIndex != null && ct.handIndex < hand.length)
         ? (hand[ct.handIndex] === cardId || (typeof hand[ct.handIndex] === 'object' && hand[ct.handIndex].id === cardId) ? ct.handIndex : -1)
         : hand.findIndex(c => c === cardId || (typeof c === 'object' && c.id === cardId));
-    if (idx === -1) { notify('手牌中没有该卡'); return; }
+    if (idx === -1) { notifyRule('手牌中没有该卡'); return; }
     const nBefore = hand.length;
     const fromI = nBefore - 1 - idx;
     const cardEntry = hand[idx];
@@ -5298,7 +5298,7 @@ function _executeTacticalCard(cardId, targetTile, _fromX = 0, _fromY = 0) {
     // E3 纵横家合纵：用卡次数上限覆盖
     const useBonus = _getActiveDiplomatOverride(campKey)?.useBonus || 0;
     if (gameState.playerUsesThisTurn[campKey] >= CARD_SYSTEM_CONFIG.maxUsesPerTurn + useBonus) {
-        notify('本回合已达到使用上限', 'error'); return;
+        notifyRule('本回合已达到使用上限', 'error'); return;
     }
 
     // E4 空军上校：空军卡检查（金币/部署/雾天停飞）
@@ -5307,12 +5307,12 @@ function _executeTacticalCard(cardId, targetTile, _fromX = 0, _fromY = 0) {
     if (isColonelCard) {
         // 部署前禁用
         if (!gameState._colonelDeployed || !gameState._colonelDeployed[campKey]) {
-            notify('请先部署空军上校', 'error'); cancelCardTargeting(); return;
+            notifyRule('请先部署空军上校', 'error'); cancelCardTargeting(); return;
         }
         // 金币不足
         const goldCost = COLONEL_CARD_GOLD[cardId] || 0;
         if ((gameState.playerGold[campKey] || 0) < goldCost) {
-            notify('金币不足', 'error'); cancelCardTargeting(); return;
+            notifyRule('金币不足', 'error'); cancelCardTargeting(); return;
         }
         // 空运两段式：金币延迟到第二段（选定目的地）才扣，避免取消白扣
         if (cardId !== 'airlift') {
@@ -5323,7 +5323,7 @@ function _executeTacticalCard(cardId, targetTile, _fromX = 0, _fromY = 0) {
     // 雾天停飞（所有空军卡）
     if (isAirCard && isMechanicEnabled(gameState, 'weatherEffects') && !hasNegativeWeatherImmunity(gameState, myCamp)
         && getEffectiveWeather(targetTile, myCamp, gameState) === 'fog') {
-        notify('雾天停飞，无法使用空军卡', 'error');
+        notifyRule('雾天停飞，无法使用空军卡', 'error');
         if (isColonelCard) cancelCardTargeting();
         return;
     }
@@ -5427,31 +5427,31 @@ function _executeTacticalCard(cardId, targetTile, _fromX = 0, _fromY = 0) {
     hideTargetingBanner();
 
     function _executeAirliftDest(targetTile) {
-    if (!gameState._airliftTarget) { notify('请先选择空运单位', 'error'); return; }
+    if (!gameState._airliftTarget) { notifyRule('请先选择空运单位', 'error'); return; }
     // 联机下人类操作按本机角色定阵营；AI 代理执行（aiActing，含联机 AI 占位席位）时
     // 必须按当前行动阵营结算，否则目标校验、手牌、金币全部落到驱动端房主阵营上。
     const myCamp = isNetworkGame() && !gameState.aiActing ? getRoleCamp(gameState, getMyRole()) : gameState.currentCamp;
     const aCampKey = _campKey(myCamp);
     const airUnit = gameState.tiles.reduce((f, t) => f || (t.unit?.id === gameState._airliftTarget.unitId ? t.unit : null), null);
-    if (!airUnit || !airUnit.tile) { notify('空运单位已不存在', 'error'); gameState._airliftTarget = null; gameState.cardTargeting = null; hideTargetingBanner(); updateUI(); return; }
+    if (!airUnit || !airUnit.tile) { notifyRule('空运单位已不存在', 'error'); gameState._airliftTarget = null; gameState.cardTargeting = null; hideTargetingBanner(); updateUI(); return; }
     const destinationPreview = resolveTargetingPreview(gameState, {
         cardId: 'airlift_dest',
         targeting: 'emptyTile'
     }, { myCamp, hoveredTile: targetTile, isTileVisible });
     if (!isResolvedTargetingCandidate(destinationPreview, targetTile)) {
-        if (destinationPreview.air?.grounded) notify('雾天停飞，无法使用空运', 'error');
-        else notify('空运目的地无效、不可见或超出上校航程', 'error');
+        if (destinationPreview.air?.grounded) notifyRule('雾天停飞，无法使用空运', 'error');
+        else notifyRule('空运目的地无效、不可见或超出上校航程', 'error');
         return;
     }
     // 扣金币 + 计入本回合用卡次数（空军卡不消耗手牌，故在此统一结算）
     const aGoldCost = COLONEL_CARD_GOLD.airlift || 0;
     if ((gameState.playerGold[aCampKey] || 0) < aGoldCost) {
-        notify('金币不足', 'error');
+        notifyRule('金币不足', 'error');
         return;
     }
     const aUseBonus = _getActiveDiplomatOverride(aCampKey)?.useBonus || 0;
     if ((gameState.playerUsesThisTurn[aCampKey] || 0) >= CARD_SYSTEM_CONFIG.maxUsesPerTurn + aUseBonus) {
-        notify('本回合已达到使用上限', 'error');
+        notifyRule('本回合已达到使用上限', 'error');
         return;
     }
     gameState.playerGold[aCampKey] = (gameState.playerGold[aCampKey] || 0) - aGoldCost;

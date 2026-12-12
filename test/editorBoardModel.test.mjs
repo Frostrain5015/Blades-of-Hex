@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { createDefaultLevel } from '../campaign/runtime/schema.js';
+import { createDefaultLevel, normalizeLevel, validateLevel } from '../campaign/runtime/schema.js';
+import { drawMapPlaceNames } from '../campaign/runtime/mapPlaceNames.js';
 import {
     appendRiverDraftPoint,
     applySurfaceBrush,
@@ -10,12 +11,76 @@ import {
     pruneLevelToBoard,
     refreshPortAssignments,
     riverVertexToPixel,
+    setPlaceName,
     snapRiverVertex,
     surfaceKindAt,
     toggleCityFootprint,
     togglePort,
     toggleRiverCrossing
 } from '../campaign/editor/boardModel.js';
+
+test('地名随地图保存。旧档补空列表，改名不重复，缩图时仅移除越界地名', () => {
+    const old = createDefaultLevel();
+    delete old.board.placeNames;
+    const level = normalizeLevel(old);
+    assert.deepEqual(level.board.placeNames, []);
+    level.board.radius = 4;
+    assert.equal(setPlaceName(level, 0, 0, ' 旧城 '), true);
+    assert.equal(setPlaceName(level, 0, 0, '旧城'), false);
+    assert.equal(setPlaceName(level, 0, 0, '内城'), true);
+    assert.equal(setPlaceName(level, 3, 0, '东市'), true);
+    assert.equal(setPlaceName(level, 8, 0, '城外'), false);
+    const copy = normalizeLevel(JSON.parse(JSON.stringify(level)));
+    assert.deepEqual(copy.board.placeNames, [{ q: 0, r: 0, text: '内城' }, { q: 3, r: 0, text: '东市' }]);
+    copy.board.radius = 2;
+    pruneLevelToBoard(copy);
+    assert.deepEqual(copy.board.placeNames, [{ q: 0, r: 0, text: '内城' }]);
+    assert.equal(setPlaceName(copy, 0, 0, ''), true);
+    assert.deepEqual(copy.board.placeNames, []);
+    assert.equal(copy.board.cities.length, 1);
+});
+
+test('编译拒绝空白、重复坐标和越界地名', () => {
+    const level = createDefaultLevel();
+    level.board.placeNames = [
+        { q: 0, r: 0, text: '南市' },
+        { q: 0, r: 0, text: '  ' },
+        { q: 90, r: 0, text: '北市' }
+    ];
+    const errors = validateLevel(level).errors.join('\n');
+    assert.match(errors, /多个地名/);
+    assert.match(errors, /非空文字/);
+    assert.match(errors, /超出棋盘/);
+});
+
+test('地名只读取固定坐标，邻格避让。单位移动、任务切换或城池易手都不改变标签', () => {
+    const level = createDefaultLevel();
+    const tiles = new Map([
+        ['0,0', { x: 500, y: 375, unit: { name: '守卫' } }],
+        ['1,0', { x: 552, y: 375 }],
+        ['0,4', { x: 604, y: 555 }]
+    ]);
+    setPlaceName(level, 0, 0, '长安城');
+    setPlaceName(level, 1, 0, '东门');
+    setPlaceName(level, 0, 4, '南市');
+    const draws = [];
+    const ctx = {
+        save() {}, restore() {},
+        measureText: text => ({ width: text.length * 17 }),
+        fillText(text, x, y) { draws.push([text, x, y]); }
+    };
+    drawMapPlaceNames(ctx, level.board, tiles);
+    assert.deepEqual(draws.map(row => row[0]), ['长安城', '南市']);
+    assert.match(ctx.font, /serif$/);
+    assert.equal(ctx.fillStyle, '#fff');
+    assert.ok(ctx.shadowBlur > 0);
+    level.board.cities[0].camp = 'other';
+    tiles.get('0,4').unit = tiles.get('0,0').unit;
+    delete tiles.get('0,0').unit;
+    level.objectives = { gather: { active: true, title: '集结', highlight: { tiles: [{ q: 1, r: 0 }] } } };
+    drawMapPlaceNames(ctx, level.board, tiles);
+    assert.deepEqual(draws.slice(0, 2), draws.slice(2));
+});
 
 test('large-city footprint authoring attaches unambiguously and toggles existing cells', () => {
     const level = createDefaultLevel();

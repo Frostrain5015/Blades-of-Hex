@@ -4,7 +4,7 @@ import { HEX_SIZE, canvas, cardCanvas, settings, saveSettings, MORALE_CONFIG, TE
 import { allCommanders as COMMANDER_CONFIG } from '../commander/index.js';
 import { getCommander, getCommanderDefenseBonus, getCommanderAuraDefenseBonus, getEffectiveWeather } from './commanderInterface.js';
 import { buildUnitEffectItems } from './effectItems.js';
-import { gameState, clearselection, deselectUnit, updateRecruitButtonStates, updateRecruitCostDisplay, updateButtonColors, notify, logMessage, serializeState, showTargetingBanner, hideTargetingBanner, getViewingCamp, getLocalPlayerCamp, updateUI, setInspectionTarget, refreshInspectionSelection } from './state.js';
+import { gameState, clearselection, deselectUnit, updateRecruitButtonStates, updateRecruitCostDisplay, updateButtonColors, notify, notifyRule, logMessage, serializeState, showTargetingBanner, hideTargetingBanner, getViewingCamp, getLocalPlayerCamp, updateUI, setInspectionTarget, refreshInspectionSelection } from './state.js';
 import { on, emit } from './eventBus.js';
 import { withMatchAction } from './matchRecorder.js';
 import { isTileVisible, updateAllFogOfWar } from './fogOfWar.js';
@@ -1045,7 +1045,7 @@ function _activateBoardAction(action) {
 function _beginEngineerBunkerTargeting(unit) {
     const availability = _getCommanderSkillAvailability(unit, 'bunker');
     if (!availability.canUse) {
-        notify(availability.reason, 'error');
+        notifyRule(availability.reason, 'error');
         return;
     }
 
@@ -1143,16 +1143,16 @@ function _handleCardCanvasClick(e) {
             // E3 纵横家合纵：用卡次数上限覆盖
             const useBonus = _getActiveDiplomatOverride(campKey)?.useBonus || 0;
             if (gameState.playerUsesThisTurn[campKey] >= CARD_SYSTEM_CONFIG.maxUsesPerTurn + useBonus) {
-                notify('本回合已达到使用上限', 'error'); return;
+                notifyRule('本回合已达到使用上限', 'error'); return;
             }
             // E4 空军上校：进入选目标前先校验部署/金币/雾天，避免卡在选目标态
             if (COLONEL_CARDS[cardId]) {
-                if (!gameState._colonelDeployed || !gameState._colonelDeployed[campKey]) { notify('请先部署空军上校', 'error'); return; }
+                if (!gameState._colonelDeployed || !gameState._colonelDeployed[campKey]) { notifyRule('请先部署空军上校', 'error'); return; }
                 const goldCost = COLONEL_CARD_GOLD[cardId] || 0;
-                if ((gameState.playerGold[campKey] || 0) < goldCost) { notify('金币不足', 'error'); return; }
+                if ((gameState.playerGold[campKey] || 0) < goldCost) { notifyRule('金币不足', 'error'); return; }
                 if (gameState.weather === 'fog' && isMechanicEnabled(gameState, 'weatherEffects')
                     && !hasNegativeWeatherImmunity(gameState, myCamp)) {
-                    notify('雾天停飞，无法使用空军卡', 'error'); return;
+                    notifyRule('雾天停飞，无法使用空军卡', 'error'); return;
                 }
             }
             gameState.airViewActive = false;
@@ -2560,7 +2560,7 @@ function _bindBoardAbilityControls() {
             if (!action?.canUse) return;
             // 战役/教程输入白名单校验
             if (action.kind !== 'toggleAirView' && gameState.tutorialMode && gameState.tutorialStep) {
-                if (gameState.campaignMode && !isMechanicEnabled(gameState, 'commanderSkills')) { notify('本关尚未开放将领主动技', 'info'); return; }
+                if (gameState.campaignMode && !isMechanicEnabled(gameState, 'commanderSkills')) { notifyRule('本关尚未开放将领主动技', 'info'); return; }
                 if (gameState.campaignMode && !campaignValidateAction(action.key)) return;
             }
             _activateBoardAction(action);
@@ -2721,7 +2721,7 @@ export function initInput() {
                         const bx = 8 + (hand2.length - 1 - i) * peekW;
                         const by = H - 120;
                         if (cx >= bx && cx <= bx + cardW && cy >= by && cy <= by + cardH) {
-                            if (!isMechanicEnabled(gameState, 'tacticalCards')) { notify('本关尚未开放对策卡', 'info'); return; }
+                            if (!isMechanicEnabled(gameState, 'tacticalCards')) { notifyRule('本关尚未开放对策卡', 'info'); return; }
                             if (!campaignValidateCardClick(cardId)) return;
                             break;
                         }
@@ -2767,7 +2767,7 @@ export function initInput() {
             // 天眼无人机部署：跳过 cfg 检查（非真实卡牌）
             if (ct.cardId === 'drone_deploy') {
                 const tianyanUnit = gameState.tiles.reduce((f, t) => f || (t.unit && t.unit.commander === 'tianyan' && !areCommanderMechanicsSuppressed(t.unit) && _sameCampInput(t.unit.camp, myCamp) && t.unit.hp > 0 ? t.unit : null), null);
-                if (!tianyanUnit) { notify('天眼已阵亡', 'error'); cancelCardTargeting(); return; }
+                if (!tianyanUnit) { notifyRule('天眼已阵亡', 'error'); cancelCardTargeting(); return; }
                 if (!isResolvedTargetingCandidate(targetingPreview, clickedTile)) return;
                 const drone = executeDroneDeploy(tianyanUnit, clickedTile);
                 if (drone) {
@@ -2785,13 +2785,13 @@ export function initInput() {
                     hideTargetingBanner();
                     showSelectionHudForTile(unit.hp > 0 ? unit.tile : clickedTile);
                 } else {
-                    notify('当前无法完成这次攻击', 'warn');
+                    notifyRule('当前无法完成这次攻击', 'warn');
                 }
                 return;
             }
             if (ct.cardId === 'drone_suicide') {
                 const drone = gameState.tiles.reduce((f, t) => f || (t.unit && t.unit.id === ct.droneId ? t.unit : null), null);
-                if (!drone || !drone._isDrone) { notify('无人机无效', 'error'); cancelCardTargeting(); return; }
+                if (!drone || !drone._isDrone) { notifyRule('无人机无效', 'error'); cancelCardTargeting(); return; }
                 if (!isResolvedTargetingCandidate(targetingPreview, clickedTile)) return;
                 if (executeDroneSuicide(drone, clickedTile)) {
                     gameState.cardTargeting = null;
@@ -2802,12 +2802,12 @@ export function initInput() {
             if (ct.cardId === 'engineer_bunker') {
                 const engineer = gameState.tiles.reduce((found, tile) => found || (tile.unit && tile.unit.id === ct.engineerUnitId ? tile.unit : null), null);
                 if (!engineer || engineer.commander !== 'engineer') {
-                    notify('工程师无效，无法建造碉堡', 'error');
+                    notifyRule('工程师无效，无法建造碉堡', 'error');
                     cancelCardTargeting();
                     return;
                 }
                 if (gameState.skirmishFog && !isTileVisible(clickedTile, myCamp, gameState)) {
-                    notify('目标不在视野范围内', 'error');
+                    notifyRule('目标不在视野范围内', 'error');
                     return;
                 }
                 if (!isResolvedTargetingCandidate(targetingPreview, clickedTile)) return;

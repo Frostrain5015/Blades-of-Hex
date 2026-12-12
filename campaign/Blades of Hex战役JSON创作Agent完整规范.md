@@ -258,6 +258,7 @@ y = 375 + 45 * r
   ],
   "terrain": [{ "q": -1, "r": 0, "type": "forest" }],
   "villages": [{ "q": 0, "r": 2, "districtId": 1 }],
+  "placeNames": [{ "q": 0, "r": 0, "text": "佩特拉城" }],
   "fortifications": [{ "q": 0, "r": -1, "type": "trench" }],
   "installations": [{
     "q": 0,
@@ -289,6 +290,7 @@ y = 375 + 45 * r
 - `surface`：稀疏覆盖表，只写水域；未列出的真地块默认陆地。`kind` 只允许 `shallowWater/deepWater`。
 - `terrain`：只需列出覆盖项；未列出的格子默认 `plains`。
 - `villages`：不能与城市中心或任何城内格（`radius` 展开的城郭，或旧 `footprint`）重叠。
+- `placeNames` 可省略。每项用 `q`、`r` 和单行非空 `text` 标记固定地名，每格最多一项。地名常驻，过密时优先显示数组中靠前的名称。人物和临时集结区使用任务的 `highlight`。
 - `fortifications`：每格最多一个。
 - `installations`：目前只允许城市中心格上的 `airfield`。`status` 为 `ready/constructing`；施工中必须给出正整数 `constructionReadyRound`。`airCommandReadyRound` 可分别设置 `strafe/bombing/airdrop/recon` 的初始绝对可用轮次，0 或省略表示开场可用。
 - `districts`：覆盖自动 Voronoi 行政区，用于手绘边界；每个被使用的 `districtId` 应有城市。

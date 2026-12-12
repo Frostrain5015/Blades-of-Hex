@@ -25,6 +25,7 @@ import {
 } from '../runtime/schema.js';
 import { createFlagSvgUrl, FLAG_PRESETS, STANDARD_FLAG_EMOJIS } from '../../rules/diplomacy.js';
 import { buildBoardFromConfig } from '../runtime/mapBuilder.js';
+import { drawMapPlaceNames } from '../runtime/mapPlaceNames.js';
 import {
     el, section, textRow, numRow, selectRow, checkRow, textareaRow,
     checkGroup, itemList, card, hint
@@ -36,6 +37,7 @@ import {
     hitRiverSegment,
     pruneLevelToBoard,
     refreshPortAssignments,
+    setPlaceName,
     riverVertexToPixel,
     snapRiverVertex,
     surfaceKindAt,
@@ -94,7 +96,7 @@ const boardTool = {
     riverId: 'river',
     riverWidth: 'river',
     crossingKind: 'bridge',
-    erase: { surface: false, terrain: true, city: true, village: true, fortification: true, installation: true, district: true, port: true, unit: true }
+    erase: { surface: false, terrain: true, city: true, village: true, placeName: false, fortification: true, installation: true, district: true, port: true, unit: true }
 };
 const unitTemplate = { type: 'infantry', camp: 'player1', commander: '', storyCommander: '', rank: 0, specializationKey: '', hpPct: 100, morale: 2, canAct: true };
 
@@ -560,6 +562,7 @@ function render() {
     }
     const selTile = selectionTile();
     if (selTile) drawHexagonOutline(ctx, selTile.x, selTile.y, HEX_SIZE, '#e6c200', 2.4);
+    drawMapPlaceNames(ctx, config.board, preview.tileMap);
 }
 
 function selectionTile() {
@@ -709,6 +712,7 @@ function applyBrush(tile) {
             if (opt.terrain) removeFromList(b.terrain, q, r);
             if (opt.city) removeFromList(b.cities, q, r);
             if (opt.village) removeFromList(b.villages, q, r);
+            if (opt.placeName) removeFromList(b.placeNames, q, r);
             if (opt.fortification) removeFromList(b.fortifications, q, r);
             if (opt.installation) removeFromList(b.installations, q, r);
             if (opt.district) removeFromList(b.districts, q, r);
@@ -821,6 +825,15 @@ function unitPlacementError(tile, type) {
     return '该兵种不能部署到这个地块。';
 }
 
+function selectPlaceName({ q, r }) {
+    // 下一个格子的 pointerdown 早于输入框失焦。先提交旧字段，再替换检查器。
+    $id('editorPlaceName')?.blur();
+    selection = { kind: 'tile', q, r };
+    renderInspector();
+    render();
+    $id('editorPlaceName')?.select();
+}
+
 function onPointerDown(e) {
     const tile = eventToTile(e);
     if (!tile) return;
@@ -847,6 +860,7 @@ function onPointerDown(e) {
         if (boardTool.mode === 'river') { handleRiverPointer(e); return; }
         if (boardTool.mode === 'crossing') { handleCrossingPointer(e); return; }
         if (boardTool.mode === 'port') { handlePortPointer(tile); return; }
+        if (boardTool.mode === 'placeName') { selectPlaceName(tile); return; }
         painting = true;
         lastPaintKey = '';
         pushUndo();                                  // 一次笔画一条撤销记录
@@ -952,6 +966,7 @@ function updateHint(tile, modeInfo) {
     const surface = surfaceKindAt(config.board, tile.q, tile.r);
     const parts = [
         `(${tile.q}, ${tile.r})`,
+        config.board.placeNames.find(name => name?.q === tile.q && name.r === tile.r)?.text,
         surface === SURFACE_KIND.DEEP_WATER ? '深水' : surface === SURFACE_KIND.SHALLOW_WATER ? '浅水' : '陆地',
         `区${tile.districtId}`,
         factionLabels()[campKeyOfTile(tile)] || '',
@@ -1022,6 +1037,7 @@ function buildBoardTools() {
         { value: 'surface', label: '水陆表面' },
         { value: 'terrain', label: '地形' },
         { value: 'city', label: '城市/村庄' },
+        { value: 'placeName', label: '地名' },
         { value: 'fortification', label: '工事' },
         { value: 'installation', label: '城市设施' },
         { value: 'district', label: '区划范围' },
@@ -1032,6 +1048,7 @@ function buildBoardTools() {
     ], boardTool.mode, v => {
         if (boardTool.mode === 'river' && v !== 'river' && !flushRiverDraft('切换工具')) return;
         boardTool.mode = v;
+        renderInspector();
         hoverRiverVertex = null;
         hoverRiverSegment = null;
         render();
@@ -1040,6 +1057,15 @@ function buildBoardTools() {
 
     // 笔刷参数
     const secParam = section('笔刷参数');
+    if (boardTool.mode === 'placeName') {
+        secParam.appendChild(hint('点一格，在右侧输入地名，按回车保存。地名始终显示，临时目标请用任务光圈。'));
+        for (const name of config.board.placeNames) {
+            if (!name) continue;
+            const edit = el('button', 'ed-add-btn', `${name.text}　(${name.q}, ${name.r})`);
+            edit.addEventListener('click', () => selectPlaceName(name));
+            secParam.appendChild(edit);
+        }
+    }
     if (boardTool.mode === 'surface') {
         secParam.appendChild(brushGrid([
             { value: SURFACE_KIND.LAND, label: '陆地' },
@@ -1105,6 +1131,7 @@ function buildBoardTools() {
         secParam.appendChild(checkRow('地形', opt.terrain, toggle('terrain')));
         secParam.appendChild(checkRow('城市', opt.city, toggle('city')));
         secParam.appendChild(checkRow('村庄', opt.village, toggle('village')));
+        secParam.appendChild(checkRow('地名', opt.placeName, toggle('placeName')));
         secParam.appendChild(checkRow('工事', opt.fortification, toggle('fortification')));
         secParam.appendChild(checkRow('城市设施', opt.installation, toggle('installation')));
         secParam.appendChild(checkRow('区划范围', opt.district, toggle('district')));
@@ -1502,6 +1529,34 @@ function buildTileInspector(q, r) {
     const wrap = el('div');
     const tile = preview.tileMap.get(tileKey(q, r));
     if (!tile) { wrap.appendChild(hint('该地块不在棋盘内。')); return wrap; }
+    const place = config.board.placeNames.find(name => name?.q === q && name.r === r);
+    if (activeTab === 'board' && (boardTool.mode === 'placeName' || place)) {
+        const sec = section('地图地名');
+        const saveName = value => {
+            if (value === (place?.text || '')) return;
+            mutate(level => setPlaceName(level, q, r, value));
+            setStatus(value ? `已保存地名「${value}」` : '已删除地名');
+        };
+        const field = textRow('地名', place?.text, saveName, '例如南市');
+        const input = field.querySelector('input');
+        input.id = 'editorPlaceName';
+        input.setAttribute('aria-label', '地名');
+        input.addEventListener('keydown', event => {
+            if (event.isComposing) return;
+            if (event.key === 'Enter') input.blur();
+            if (event.key === 'Escape') {
+                input.value = place?.text || '';
+                input.blur();
+            }
+        });
+        sec.appendChild(field);
+        if (place) {
+            const remove = el('button', 'ed-add-btn', '删除地名');
+            remove.addEventListener('click', () => saveName(''));
+            sec.appendChild(remove);
+        }
+        wrap.appendChild(sec);
+    }
     wrap.appendChild(hint(`行政区 ${tile.districtId} · ${factionLabels()[campKeyOfTile(tile)] || campKeyOfTile(tile)} · ${TERRAIN_LABELS[tile.terrain]}`
         + `${tile.isCity ? ' · 城市' : ''}${tile.isVillage ? ' · 村庄' : ''}${tile.fortification ? ' · ' + FORTIFICATION_LABELS[tile.fortification] : ''}`));
     const installationIndex = config.board.installations.findIndex(item => item.q === q && item.r === r);

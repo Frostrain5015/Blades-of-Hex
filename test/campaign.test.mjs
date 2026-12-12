@@ -308,6 +308,19 @@ export async function run(browser) {
     R.assert(await objectiveEditorPage.getByText('画布内完整六角格均为可玩地块', { exact: false }).count() === 1
         && await objectiveEditorPage.locator('.ed-row > label').filter({ hasText: /^半径$/ }).count() === 0,
     '编辑器可切换无边军事地图，并隐藏不再生效的半径选项');
+    await objectiveEditorPage.getByRole('button', { name: '地名', exact: true }).click();
+    const editorCanvas = objectiveEditorPage.locator('#editorCanvas');
+    const nameField = objectiveEditorPage.locator('#editorPlaceName');
+    await editorCanvas.click();
+    await nameField.fill('北市');
+    await nameField.press('Enter');
+    await nameField.fill('南市');
+    await nameField.press('Enter');
+    await objectiveEditorPage.keyboard.press('Control+z');
+    await editorCanvas.click();
+    R.assert(await nameField.inputValue() === '北市', '地名笔刷可独立命名和撤销改名');
+    await objectiveEditorPage.getByRole('button', { name: '删除地名' }).click();
+    R.assert(await nameField.inputValue() === '', '清除地名后仍可原地重新命名');
     await objectiveEditorPage.click('.editor-tab[data-tab="triggers"]');
     await objectiveEditorPage.getByText('+ 新增目标', { exact: true }).click();
     R.assert(await objectiveEditorPage.getByText('任务提示光圈（仅“进行中”时常驻）', { exact: true }).count() === 1
@@ -745,6 +758,9 @@ export async function run(browser) {
         await page.click('#turnTransitionOverlay');
         await waitFor(() => page.evaluate(() => document.getElementById('campaignSpeakerCard')?.classList.contains('show')), 5000, '开场计时对白');
         R.assert((await page.textContent('#campaignSpeakerName')).trim() === '马库斯', '《花与剑》开场正确显示马库斯对白');
+        const firstNotice = await page.innerText('#objectiveToast.show');
+        R.assert(firstNotice.includes('新的主要任务目标') && firstNotice.includes('新的次要任务目标'),
+            '开场的主次目标合并通知，互不覆盖');
         const openingCharacterPresentation = await page.evaluate(async () => {
             const { gameState } = await import('/js/state.js');
             const severus = gameState.tileMap.get('0,-4')?.unit;
@@ -803,6 +819,41 @@ export async function run(browser) {
         '阵营列表隐藏空备注并显示外交 emoji；SVG 旗帜以无圆角 3:2 大尺寸呈现');
         await page.click('#factionListClose');
 
+        const stacked = await page.evaluate(async () => {
+            const { showTargetingBanner, notify } = await import('/js/state.js');
+            showTargetingBanner('请选择目标');
+            notify('自己操作的提示', 'warn');
+            await new Promise(resolve => setTimeout(resolve, 400));
+            const rect = id => document.getElementById(id).getBoundingClientRect();
+            const board = rect('gameCanvas'), pill = rect('campaignObjectiveHud');
+            const target = rect('cardTargetingBanner'), message = rect('notificationBanner');
+            return Math.abs(pill.right - board.right) <= 2 && pill.top > board.top && pill.top - board.top <= 12
+                && target.top >= pill.bottom && message.top >= target.bottom;
+        });
+        R.assert(stacked, '任务胶囊常驻棋盘右上角，选取目标和普通通知在下方依次排列');
+        await page.evaluate(async () => {
+            const { hideTargetingBanner, dismissToast } = await import('/js/state.js');
+            hideTargetingBanner();
+            dismissToast();
+        });
+        await page.click('#campaignObjectiveHud');
+        const panel = page.locator('#campaignObjectivePanel');
+        R.assert(await panel.evaluate(el => {
+            const board = document.getElementById('gameCanvas').getBoundingClientRect();
+            const sheet = el.getBoundingClientRect();
+            return el.open && ['top','right','bottom','left'].every(key => Math.abs(sheet[key] - board[key]) <= 2)
+                && [...el.querySelectorAll('.mission-group')].map(g => g.dataset.kind).join(',') === 'main,secondary'
+                && !el.querySelector('[data-objective="practice"]')
+                && getComputedStyle(document.getElementById('tutorialOverlay')).visibility === 'hidden';
+        }), '任务遮罩贴合棋盘，临时收起对白，按主次排列已揭晓目标');
+        await page.click('#missionBriefToggle');
+        R.assert(await page.isVisible('#campaignMissionBrief') && !await page.isVisible('#missionGroups')
+            && (await page.innerText('#campaignMissionBrief')).includes('提图斯'), '关卡简报可独立查阅');
+        await page.keyboard.press('ArrowLeft');
+        R.assert(await page.isVisible('#missionGroups') && !await page.isVisible('#campaignMissionBrief'), '键盘可切回目标页签');
+        await page.keyboard.press('Escape');
+        await panel.waitFor({ state: 'hidden', timeout: 2000 });
+
         // 开场三页，真实点击提图斯，随后用游戏合法移动和攻击列表完成合练。
         await advanceCampaignDialogue(page);
         await advanceCampaignDialogue(page);
@@ -826,6 +877,18 @@ export async function run(browser) {
             && selectionFlagPresentation?.borderRadius === '0px'
             && selectionFlagPresentation?.objectFit === 'contain',
         '左上角属性栏直接使用原始 900×600 SVG，保持无圆角 3:2 矢量显示');
+        const nextNotice = await page.innerText('#objectiveToast.show');
+        R.assert(nextNotice.includes('任务目标已完成') && nextNotice.includes('新的主要任务目标'),
+            '选中提图斯后同时提示完成和下一项任务');
+        await page.click('#campaignObjectiveHud');
+        R.assert(await panel.evaluate(el => {
+            const entry = el.querySelector('[data-objective="lesson"][data-status="completed"] h4');
+            return entry && getComputedStyle(entry).textDecorationLine.includes('line-through')
+                && el.querySelector('[data-objective="practice"][data-status="active"]')
+                && !el.querySelector('.mission-list button');
+        }), '完成目标保留并划掉，新的目标可读，列表无常驻高亮开关');
+        await page.click('#missionClose');
+        await panel.waitFor({ state: 'hidden', timeout: 2000 });
         const drill = await page.evaluate(playDrill);
         R.assert(drill.moves > 30 && drill.shots >= 5 && drill.step.includes('A-411'),
             '三阶段校场演习通过实际寻路、攻击和换轮进入授章仪式');
@@ -836,6 +899,14 @@ export async function run(browser) {
         for(let i=0;i<6;i++) await advanceCampaignDialogue(page);
         await waitFor(() => page.evaluate(() => document.getElementById('campaignResultOverlay')?.classList.contains('show')), 5000, '《花与剑》完成结算');
         R.assert((await page.textContent('#campaignResultTitle')).includes('花与剑'), '《花与剑》可按教学路径完整通关');
+        R.assert(!/导出|AI 复盘/.test(await page.innerText('#campaignResultOverlay'))
+            && await page.locator('#victoryOverlay #exportMatchLogBtn').count() === 1,
+        '战役结算移除日志导出，标准对局保留入口');
+        await page.click('#campaignMatchStatsBtn');
+        await page.locator('#matchStatsOverlay.show #matchStatsSummary').waitFor({ state: 'visible', timeout: 3000 });
+        R.assert((await page.innerText('#matchStatsSummary')).length > 0,
+            '战役结算可打开本局复盘统计');
+        await page.click('#matchStatsCloseBtn');
         const standardTopbarAfterCampaign = await page.evaluate(async () => {
             const state = await import('/js/state.js');
             const { updateUI } = state;

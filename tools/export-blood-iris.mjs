@@ -235,6 +235,8 @@ for (const level of chronicle.scenarios) {
             (config.turnLimit ? config.turnLimit + ' 轮内' : '无回合上限') +
             '*'
     );
+    const { story, mission, caution } = config.intro.briefing;
+    paragraphs.push('#### 战前简报', story, '**本关任务**　' + mission, '**提醒**　' + caution);
     for (const [id, title] of Object.entries(headings)) {
         const cue = cues.get(id);
         if (!cue) throw Error(level.id + ' missing ' + id);
@@ -249,6 +251,10 @@ for (const level of chronicle.scenarios) {
         if (result) paragraphs.push('> ' + result.ending);
     }
     if (cues.size) throw Error('未编排的场次 ' + [...cues.keys()].join(', '));
+    paragraphs.push('#### 任务指引');
+    for (const task of Object.values(config.objectives)) {
+        paragraphs.push('**' + (task.main ? '主线' : '可选') + ' · ' + task.title + '**　' + task.detail);
+    }
     const item = config.collectibles[0];
     paragraphs.push(
         '**遗物 · ' + item.name + '**　' + item.description,

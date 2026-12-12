@@ -5,6 +5,7 @@ import { invalidateBoard } from '../../js/config.js';
 import { emit } from '../../js/eventBus.js';
 import { gameState, logMessage, updateUI, clearselection } from '../../js/state.js';
 import { getRound } from '../../rules/turns.js';
+import { countUnitsInArea } from './objectiveProgress.js';
 import {
     campFromKey, canAttack, createDefaultDiplomacy, getRelation, normalizeCampKey, setRelation
 } from '../../rules/diplomacy.js';
@@ -282,15 +283,8 @@ function evalCondition(cond, ctx) {
             return false;
         }
         case 'unitsInArea': {
-            const area = areaById(config, cond.area);
-            if (!area) return false;
-            const keys = new Set((area.tiles || []).map(tile => coordKey(tile.q, tile.r)));
-            const count = gameState.tiles.filter(tile => keys.has(coordKey(tile.q, tile.r)) && tile.unit
-                && (!cond.target || targetIncludesUnit(config, cond.target, tile.unit.id))
-                && (!cond.camp || campKeyOf(tile.unit.camp) === cond.camp)
-                && (!cond.type || tile.unit.type === cond.type)
-                && (!cond.specializationKey || tile.unit.specializationKey === cond.specializationKey)).length;
-            return compareValues(count, cond.op || '>=', Number(cond.value));
+            const count = countUnitsInArea(config, gameState, cond);
+            return count !== null && compareValues(count, cond.op || '>=', Number(cond.value));
         }
         case 'triggerEnabled': return (enabled.get(cond.trigger) !== false) === (cond.enabled !== false);
         case 'mechanicEnabled': return isMechanicEnabled(gameState, cond.mechanic) === (cond.enabled !== false);
@@ -629,6 +623,7 @@ export function createTriggerFlow(config, api) {
         } finally {
             state.dispatchFrames.pop();
             state.dispatching.pop();
+            if (!state.dispatchFrames.length && eventId !== '_timerTick') api.refreshObjectives?.();
         }
     }
 
@@ -690,6 +685,11 @@ export function createTriggerFlow(config, api) {
 
     return {
         dispatch,
+        remainingTurns(condition) {
+            const start = state.turnStarts?.get(condition);
+            if (start == null || start < 0) return null;
+            return Math.max(0, start + condition.turn - getRound(gameState));
+        },
         onLevelStarted() {
             state.levelStarted = true;
             const startedAt = Date.now();

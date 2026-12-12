@@ -36,6 +36,11 @@ const m = mission(
     11,
     24,
     {
+        placeNames: [
+            { q: -7, r: 0, text: '西城' },
+            { q: -1, r: -3, text: '北桥' },
+            { q: -4, r: 3, text: '南滩' }
+        ],
         cities: [
             [8, 0, 'crown'],
             [-7, 0, 'guard', 1, 62]
@@ -123,48 +128,67 @@ m.variables(
 );
 m.variables({ allies: 0 });
 m.area('host', disk([-7, 0], 2));
+m.briefing(
+    '阿德里安决定回王都，当面追问摄政。渡口聚着两支没有归属的东境队伍：北岸的人要知道卡托究竟犯了什么罪，南岸的家属只想知道，拖了三年的抚恤还有谁肯认账。国王得先听他们说完，才有人肯跟他过河。',
+    '护送国王去北岸公开遗诏抄本，或去南岸签收家属联署——至少一处，两处都可；再渡河向西，北桥或南滩选一；攻下西城、集结五队；最后让国王去集结台点名。',
+    '保护国王和马库斯，24 轮内完成。黄旗队伍中立：满足请求并击败附近紫旗卫兵，他们就加入。每岸的承诺独立生效。第 12 轮有援军。'
+);
 m.objective(
     'council',
-    '国王亲赴一岸听证',
-    '北岸要公开旧案，南岸要核对抚恤。可走两岸。只要见过一处，便能去渡口。',
+    '让国王听取渡口的请求',
+    '选中阿德里安，走到北岸公开先王的遗诏，或去南岸签收家属的请愿书。到达一处就能过河，也可以再去另一处。',
     [
         [4, -4],
         [1, 5]
     ],
     true
 );
-m.objective('cross', '护王渡河', '阿德里安到北桥或南滩西端。每过一处，追兵从身后赶到。', [
+m.objective('cross', '护送国王渡河', '让阿德里安走到北桥或南边浅滩的西端。选定一条路，另一条路就会关闭。追兵会从身后赶来。', [
     [-1, -3],
     [-4, 3]
 ]);
-m.objective('host', '夺下西城，集结五队', '夺城后，至少五支红旗部队在西城两格内。', [[-7, 0]]);
-m.objective('assembly', '请国王到集结台', '阿德里安亲赴城西，念出阵亡者名单。', [[-9, 1]]);
+m.objective('host', '在西城集结五支队伍', '攻入西城中心，换上红旗。把至少五支己方队伍调到城中心两格以内，新加入的队伍也算在内。', [
+    [-7, 0]
+]);
+m.objective('assembly', '让国王去集结台点名', '选中阿德里安，走到西城左边的集结台。他会亲自宣读阵亡者名单，本关随即结束。', [
+    [-9, 1]
+]);
 m.on(
     'ford',
     [],
     set('levy', false),
     set('witness_public', false),
-    say('adrian', '伊蕾妮，替我把诏书念给他们听。'),
-    say('irene', '他们要先看您的手。'),
-    say('porter', '大人按个印。我爹的抚恤，请了三年，今天若再不成，我总得知道欠账的是谁。'),
+    say('adrian', '伊蕾妮，劳烦你把先王的遗诏念给大家听。'),
+    say('porter', '谁要听那个！您把手伸出来！'),
+    say('irene', '别推他！老人家，您要干什么？'),
+    say('porter', '这张是我爹的阵亡通知。收了我的文书，就得在这儿按手印。头一年来，他们说丢了；第二年，说压根儿没见过我！'),
+    say('adrian', '给我。两张都给我，您留一张。'),
     say('titus', '百夫长，我想留在渡口。'),
-    say('marcus', '想清楚了？离队以后，我们未必再回来。'),
-    say('titus', '我娘教我认过账。总得有人留着给他们算。')
+    say('marcus', '昨天还求我带你进王都。怎么，怕了？'),
+    say('titus', '怕。我怕哪天我娘也走这么远的路，到了这儿，连个替她填名字的人都找不着。'),
+    say('marcus', '……那就留下。把我的行军桌搬去。左边那条腿短，底下记得垫块石头。')
 );
 m.support('hand', wave(friend('messenger', 8, -2, 'cavalry', 2)));
 m.on(
     'north_door',
     [record('sealed'), record('night_north')],
     buff('north', 'night', '换更', { defPct: 15 }),
-    say('aulus', '我身后这两个，都是三年前被伊蕾妮点名调走的门卫。你慢慢念。他们等了三年。')
+    say('aulus', '伊蕾妮，你还叫得出这两个门卫的名字吗？三年前你从北门把他们调走，回去以后，满城的人都骂他们临阵脱逃。'),
+    say('irene', '让他们到我跟前来。那道命令是我传的。今天，我当着大家的面，再念一遍。')
 );
 m.on(
     'south_door',
     [record('sealed'), record('night_north', false)],
     heal('south', 20),
-    say('captain', '南门抬出来的人里有我。那天救我的孩子跟着医官学了三年，现在轮到他来给我换药了。')
+    say('captain', '伊蕾妮！是我啊！当年你从南门底下把我拖出来，差点叫我把你那条胳膊拽脱了。'),
+    say('irene', '天哪，你都能走了！那个帮我抬门的孩子呢？'),
+    say('captain', '做了医官了。上个月回来看我，嫌我走得太多！')
 );
-m.on('account', record('road_mercy', false), say('aulus', '北村的医官救了我。那两个鸡蛋的钱，我回去还了。咱们的账等渡完河再算。'));
+m.on(
+    'account',
+    record('road_mercy', false),
+    say('aulus', '马库斯，北村的医官把我捡回去，养了我半个月。我把那两个鸡蛋的钱还了。咱俩的账，过了河再算。')
+);
 m.on('receipts', record('claims_paid'), gold(10));
 m.on('rations', record('road_mercy'), buff('adrian', 'pass', '驿道通行', { spdFlat: 2 }));
 m.on('press', record('honest_report'), morale('raid', 1), morale('guard_n', 1));
@@ -176,8 +200,10 @@ for (const [id, pos, unit] of [
     m.point(id, pos, north ? '国王公开抄本' : '国王签收联署', ['adrian'], true, !north);
     m.objective(
         id,
-        north ? '北岸公开遗诏' : '南岸核对抚恤',
-        '国王到场，击退该岸桥头的紫旗卫兵便可收编。',
+        id === 'north' ? '争取北岸队伍加入' : '争取南岸队伍加入',
+        id === 'north'
+            ? '让阿德里安去北岸公开遗诏，再击败北桥旁的紫旗卫兵。只要北岸的奥卢斯还活着，他就会带队投奔你。'
+            : '让阿德里安去南岸签收请愿书，再击败浅滩旁的紫旗卫兵。保护南岸的守备队长，他会带队加入你。',
         [pos],
         true,
         false,
@@ -188,8 +214,8 @@ for (const [id, pos, unit] of [
         picked(id),
         set(north ? 'witness_public' : 'levy'),
         north
-            ? say('aulus', '把抄本贴这儿。也让人看看，卡托带走了什么，又留下了多少人。')
-            : say('adrian', '我签。还有一件事。活着回来的人，家里领过的钱，别叫他们退。')
+            ? say('aulus', '卡托当年带走的，是先王的遗诏？我骂了他三年，骂他偷了国玺！快，把这张纸贴到桥头去。')
+            : say('adrian', '我签。大娘，您别跪！您儿子活着回来是好事，谁也不许叫您把领过的钱退回去。')
     );
     m.on(
         'join_' + id,
@@ -209,7 +235,7 @@ m.on(
     open('cross', 'bridge', 'ford'),
     mark('council'),
     wave(foe('pursuit', 9, -3, 'cavalry', 1), foe('pursuit_2', 6, 3, 'infantry', 1)),
-    say('nia', '紫旗抄过来了。北桥快，南滩有我们的人。您来选。')
+    say('nia', '身后有追兵！陛下，快上马！北边能过桥，南边的水也浅，您指条路吧。')
 );
 for (const [id, pos, other, flank] of [
     ['bridge', [-1, -3], 'ford', [1, -6]],
@@ -235,13 +261,21 @@ m.ending(
     picked('end'),
     'assembly',
     '黄旗下的人把旗角拆了下来，缝上红旗。十七里外，瓦罗在城头看见了他们。',
-    say('adrian', '还有没念到的吗？'),
-    note('队伍末尾有个人举起手。又一个。再一个。书记把诏书翻过来，在背面画起了格子。'),
-    say('marcus', '这回先留几张空纸。')
+    say('adrian', '……最后一位，南岸磨坊的尤里安。这回，念全了吗？'),
+    note('人群里举起一只手。接着又一只。书记把诏书翻到背面，匆忙画起格子。'),
+    say('adrian', '刚才在河边，我还想快些念完，省得天黑了看不清字。'),
+    say('marcus', '天黑了，可以点灯。'),
+    say('adrian', '嗯。前面那位大娘，您的腰不好，坐着说。您儿子叫什么？')
 );
 m.protect('adrian', '王旗倒在渡口。');
 m.protect('marcus', '马库斯未能抵达集结地。');
 m.star('allies', '两位队长都加入王军', compare('allies', 2));
 m.star('agrius', '阿格里乌斯生还', alive('agrius'));
 
-export const config = m.finish();
+export const config = m.finish({
+    council: { actors: ['adrian'] },
+    cross: { actors: ['adrian'] },
+    assembly: { actors: ['adrian'] },
+    north: { actors: ['adrian'] },
+    south: { actors: ['adrian'] }
+});

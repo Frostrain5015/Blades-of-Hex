@@ -121,7 +121,16 @@ export function disk(pos, radius = 1) {
 }
 
 // 手绘地形簇。城郭、聚落和保留道路优先于地貌。
-function landscape({ cities = [], woods = [], ridges = [], villages = [], trenches = [], roads = [], water = [] }) {
+function landscape({
+    placeNames = [],
+    cities = [],
+    woods = [],
+    ridges = [],
+    villages = [],
+    trenches = [],
+    roads = [],
+    water = []
+}) {
     const centers = cities.map(([q, r, camp, radius = 0, hpPct = 100], i) => ({ q, r, camp, districtId: i + 1, radius, hpPct }));
     const key = ([q, r]) => q + ',' + r;
     const clear = new Set([...villages, ...roads, ...water, ...trenches].map(key));
@@ -141,6 +150,7 @@ function landscape({ cities = [], woods = [], ridges = [], villages = [], trench
         layout: 'borderless',
         radius: 4,
         cities: centers,
+        placeNames: placeNames.map(place => ({ ...place })),
         terrain: [...terrain.values()],
         villages: villages.map(([q, r, districtId = 1]) => ({ q, r, districtId })),
         fortifications: trenches.map(pos => ({ ...tile(pos), type: 'trench' })),
@@ -248,9 +258,9 @@ export function mission(order, turns, map, options = {}) {
             ...(relic ? { collectibleId: config.collectibles[0].id } : {})
         });
     }
-    function side(id, pos, label, ids, actions, relic = false, enabled = true) {
+    function side(id, pos, label, detail, ids, actions, relic = false, enabled = true) {
         point(id, pos, label, ids, enabled, relic);
-        objective(id, label, label, [pos], enabled, false);
+        objective(id, label, detail, [pos], enabled, false);
         on('visit_' + id, picked(id), ...actions, mark(id));
     }
     function star(id, text, ...when) {
@@ -281,7 +291,17 @@ export function mission(order, turns, map, options = {}) {
             on(area + '_' + id, [{ kind: 'turnStarted' }, active(objective), present(id, area)], remove(id));
         }
     }
-    function finish() {
+    function finish(guides = {}) {
+        // 进度计数复用实际交互点，地名由独立的地图层管理。
+        for (const [key, guide] of Object.entries(guides)) {
+            const objective = config.objectives[key];
+            objective.guide = { ...guide };
+            if (guide.required) {
+                objective.guide.visits = objective.highlight.tiles.map(
+                    tile => config.interactables.find(item => item.q === tile.q && item.r === tile.r)?.id
+                );
+            }
+        }
         const ids = [...new Set(config.units.map(u => u.storyCommander).filter(Boolean))];
         config.storyCommanders = ids.map(identity);
         for (const spec of config.units) {
@@ -293,6 +313,9 @@ export function mission(order, turns, map, options = {}) {
     }
     return {
         config,
+        briefing(story, mission, caution) {
+            config.intro.briefing = { story, mission, caution };
+        },
         on,
         objective,
         point,

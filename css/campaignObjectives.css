@@ -1,0 +1,294 @@
+/* 与战场通知共用队列，任务变更展开时自动把后续横幅向下推。 */
+#campaignObjectiveHud, #campaignObjectivePanel {
+    --brass: #eec37c;
+    --cream: #fff0d2;
+    --muted: #c6af94;
+    --divider: #d8aa633b;
+    color: var(--cream);
+    font-family: var(--font-cn-serif);
+    font-variant-numeric: tabular-nums;
+}
+#campaignObjectiveHud[hidden], #campaignObjectivePanel [hidden] { display: none; }
+#campaignObjectiveHud {
+    display: flex;
+    align-items: center;
+    width: fit-content;
+    max-width: min(320px, 100%);
+    margin-bottom: 5px;
+    pointer-events: auto;
+    min-width: 0;
+    position: relative;
+    text-align: left;
+    padding: 5px 14px 5px 8px;
+    gap: 10px;
+    background: linear-gradient(108deg, #552619, #2a150e 42%, #160e0a);
+    border: 1px solid #da995baf;
+    border-radius: 28px 0 0 28px;
+    box-shadow: inset 0 0 0 3px #16090755, 0 4px 16px #1b0d073d;
+    cursor: pointer;
+    transition: border-color .2s, box-shadow .2s;
+}
+#campaignObjectiveHud:hover { border-color: #ffdf93; box-shadow: inset 0 0 16px #c8802826, 0 4px 16px #160b0644; }
+#campaignObjectiveHud:focus-visible, #campaignObjectivePanel button:focus-visible {
+    outline: 2px solid #ffe19c;
+    outline-offset: -4px;
+}
+#campaignObjectiveHud svg, #campaignObjectivePanel svg {
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 1.8;
+    flex-shrink: 0;
+}
+.mission-seal {
+    display: grid;
+    place-items: center;
+    flex: 0 0 34px;
+    height: 34px;
+    border: 1px solid #d49959;
+    border-radius: 50%;
+    color: #ffda8d;
+    background: radial-gradient(circle at 50% 20%, #ae4822, #731e10 69%, #470f07);
+    box-shadow: 0 0 0 3px #1f10085e, inset 0 0 0 3px #4814078c;
+}
+.mission-seal svg { width: 22px; }
+.mission-seal path { fill: #ffcf701f; }
+.mission-summary { flex: 1; min-width: 0; }
+.mission-overline, #campaignObjectiveTitle { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mission-overline { color: var(--brass); font-size: 11px; font-weight: 600; letter-spacing: .06em; }
+#campaignObjectiveRound { padding-left: 9px; letter-spacing: 0; color: #d5bca3; }
+#campaignObjectiveTitle { font-size: 14px; margin-top: 3px; font-weight: 800; }
+.mission-expand { width: 14px; color: var(--brass); }
+.board-notifications:has(#campaignObjectiveHud.is-result:not([hidden])) { z-index: 21001; }
+#campaignObjectiveHud.is-result { pointer-events: none; visibility: hidden; }
+#campaignObjectiveHud.is-result #objectiveToast.show { visibility: visible; }
+#campaignObjectiveHud:has(#objectiveToast.show) {
+    max-width: min(510px, 100%);
+    padding: 0;
+    border: none;
+    background: none;
+    box-shadow: none;
+}
+#campaignObjectiveHud:has(#objectiveToast.show) > :not(#objectiveToast) { display: none; }
+#objectiveToast {
+    position: relative;
+    display: none;
+    gap: 4px;
+    align-content: center;
+    min-width: 0;
+    min-height: 50px;
+    padding: 9px 16px 9px 22px;
+    border: 1px solid #dbad6f;
+    border-radius: 28px 0 0 28px;
+    background: linear-gradient(110deg, #472515, #231610 48%, #180f0a);
+    box-shadow: 0 7px 24px #13090666, inset 0 0 0 3px #0d090629;
+    overflow: hidden;
+    transform-origin: right center;
+    animation: mission-pop .38s cubic-bezier(.19,.86,.21,1.04);
+}
+#objectiveToast.show { display: grid; }
+#campaignObjectiveHud.show:not(:has(#objectiveToast.show)) {
+    transform-origin: right;
+    animation: mission-pop .27s ease-out;
+}
+@keyframes mission-pop { from { opacity: .5; transform: translateX(12px) scaleX(.85); } }
+.mission-change, .mission-entry { --signal: #f7c073; }
+[data-status="completed"]:is(.mission-change, .mission-entry) { --signal: #85dc9d; }
+[data-status="failed"]:is(.mission-change, .mission-entry) { --signal: #ff8070; }
+.mission-change {
+    display: grid;
+    align-items: center;
+    grid-template-columns: 20px max-content minmax(0,1fr);
+    gap: 9px;
+    font-size: 13px;
+    line-height: 1.5;
+    animation: mission-change-in .36s ease both;
+}
+.mission-change svg { color: var(--signal); width: 20px; }
+.mission-change strong { color: var(--signal); font-size: 12px; white-space: nowrap; }
+.mission-change > span { overflow-wrap: anywhere; }
+#objectiveToast.is-single .mission-change { grid-template-columns: 34px minmax(0,1fr); gap: 0 13px; font-weight: 700; font-size: 15px; }
+#objectiveToast.is-single svg { grid-row: span 2; width: 33px; }
+.mission-change[data-status="active"] svg { animation: mission-signal .75s cubic-bezier(.15,.7,.28,1) both; }
+.mission-change:not([data-status="active"]) path { stroke-dasharray: 1; stroke-width: 3; animation: mission-mark .42s .15s ease-out both; }
+.mission-change[data-status="failed"] path + path { animation-delay: .35s; }
+.mission-lifetime {
+    position: absolute;
+    bottom: 1px;
+    left: 24px;
+    right: 24px;
+    height: 2px;
+    background: #efc178;
+    transform-origin: right;
+    animation: mission-timeout var(--notice-time, 5s) linear forwards;
+}
+@keyframes mission-change-in { from { opacity: 0; transform: translateX(18px); } }
+@keyframes mission-signal { 0% { transform: rotate(-45deg) scale(.25); } 62% { transform: scale(1.2); filter: drop-shadow(0 0 5px #fda839); } }
+@keyframes mission-mark { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes mission-timeout { to { transform: scaleX(0); } }
+
+/* 与棋盘共用尺寸。遮罩内只滚动正文，页签和关闭按钮留在原位。 */
+#canvasStage:has(#campaignObjectivePanel[open]) .board-notifications,
+body:has(#campaignObjectivePanel[open]) #tutorialOverlay { visibility: hidden; }
+#campaignObjectivePanel {
+    position: absolute;
+    inset: 0;
+    z-index: 9600;
+    margin: 0;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    padding: 0;
+    border: none;
+    overflow: hidden;
+    background: linear-gradient(120deg, #1e100afa, #180f0bdc 45%, #100b09c7);
+    backdrop-filter: blur(4px);
+    container-type: size;
+}
+.mission-sheet {
+    display: grid;
+    grid-template-rows: auto auto minmax(0, 1fr);
+    height: 100%;
+    --gutter: max(5cqw, (100cqw - 800px) / 2);
+    padding-bottom: 3cqh;
+    animation: mission-content .32s .09s ease-out both;
+}
+#campaignObjectivePanel.is-closing .mission-sheet { animation: mission-content .17s ease-in reverse both; }
+@keyframes mission-content { from { opacity: 0; transform: translateX(42px); } }
+.mission-header {
+    display: flex;
+    position: relative;
+    align-items: center;
+    gap: 14px;
+    padding: clamp(14px, 3.6cqh, 38px) var(--gutter) 0;
+    background: linear-gradient(108deg, #69291bdf 0%, #4b231aac 39%, #24150e55 92%);
+    border-bottom: 1px solid var(--divider);
+}
+.mission-header::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    right: 26%;
+    width: 42%;
+    bottom: 0;
+    pointer-events: none;
+    background: repeating-linear-gradient(124deg, transparent 0 10px, #ffd08713 11px 12px);
+    mask-image: linear-gradient(90deg, transparent, #000, transparent);
+}
+.mission-header > div { flex: 1; min-width: 0; }
+#missionScenario { font: 600 12px/1.4 var(--font-cn-serif); color: var(--brass); letter-spacing: .1em; }
+.mission-tabs { display: flex; gap: 26px; }
+.mission-header button {
+    border: 1px solid #d3a26460;
+    background: #140b075c;
+    border-radius: 7px;
+    height: 34px;
+    padding: 0 13px;
+    color: var(--brass);
+    font: 600 13px var(--font-cn-serif);
+    cursor: pointer;
+}
+.mission-header button:hover { color: #fff2cc; background: #db9a5028; }
+.mission-tabs [role="tab"] {
+    position: relative;
+    padding: 8px 0 13px;
+    letter-spacing: .06em;
+    height: auto;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    font-size: 21px;
+    color: #c6aa96;
+}
+.mission-tabs [role="tab"][aria-selected="true"] { color: var(--cream); font-weight: 800; }
+.mission-tabs [role="tab"][aria-selected="true"]::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 -1px;
+    height: 3px;
+    background: var(--brass);
+    box-shadow: 0 -2px 14px #f9b95061;
+}
+#missionClose { display: grid; place-items: center; width: 34px; padding: 0; margin-bottom: 16px; border-radius: 50%; }
+#missionClose svg { width: 17px; }
+.mission-clock { display: flex; align-items: center; gap: 9px; color: var(--muted); padding: 16px var(--gutter) 4px; font-size: 13px; }
+.mission-clock svg { width: 16px; color: var(--brass); }
+#missionRound { color: var(--cream); }
+.mission-clock-rule, .mission-group-rule { flex: 1; height: 1px; background: var(--divider); }
+.mission-scroll {
+    grid-area: 3 / 1;
+    padding: 0 var(--gutter) 12px;
+    overflow-y: auto;
+    min-height: 0;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: #8b643e transparent;
+}
+.mission-scroll:focus { outline: none; }
+.mission-group-head { display: flex; align-items: center; gap: 15px; padding: 17px 0 6px; color: var(--brass); }
+.mission-group-head h3 { font: 700 16px/1.6 var(--font-cn-serif); letter-spacing: .08em; }
+.mission-group-head h3::before {
+    content: "";
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    transform: rotate(45deg);
+    margin: 0 12px 2px 2px;
+    border: 1px solid currentColor;
+    background: currentColor;
+}
+.mission-group[data-kind="secondary"] .mission-group-head { color: #ccc0ac; }
+.mission-group[data-kind="secondary"] h3::before { background: transparent; }
+.mission-count { font: 600 14px var(--font-cn-serif); }
+.mission-list { list-style: none; }
+.mission-entry { padding: 14px 0; display: flex; gap: 14px; }
+.mission-entry + .mission-entry { border-top: 1px solid #edc49820; }
+.mission-entry:last-child { padding-bottom: 5px; }
+.mission-symbol { flex: 0 0 22px; display: grid; place-items: center; height: 22px; border: 1px solid currentColor; border-radius: 50%; color: var(--signal); }
+.mission-symbol svg { width: 16px; }
+.mission-entry-copy { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.mission-entry-line { display: flex; gap: 12px; align-items: baseline; justify-content: space-between; }
+.mission-entry h4 { font: 700 17px/1.4 var(--font-cn-serif); color: var(--cream); }
+.mission-state { font-size: 12px; color: var(--signal); white-space: nowrap; }
+.mission-entry p, #campaignMissionBrief p { color: #dac8b7; margin-top: 6px; font: 14px/1.75 var(--font-cn-serif); }
+#campaignMissionBrief p { margin-top: 16px; font-size: 16px; }
+.mission-metrics, .mission-metric { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.mission-metrics { margin-top: 8px; gap: 6px 20px; }
+.mission-metric { font-size: 12px; color: var(--muted); align-items: center; }
+.mission-metric b { font-size: 14px; color: var(--brass); }
+.mission-meter { display: block; width: 70px; height: 4px; border-radius: 3px; background: #f6d19625; }
+.mission-meter::after { content: ""; display: block; height: 100%; border-radius: inherit; background: var(--brass); width: var(--fill); }
+.mission-entry:not([data-status="active"]) :is(h4,p,.mission-metric,.mission-metric b) { color: #a19892; }
+.mission-entry[data-status="completed"] h4 { text-decoration: line-through; }
+.mission-entry:not([data-status="active"]) .mission-meter { display: none; }
+@media (max-width: 1020px) {
+    #campaignObjectiveHud { gap: 6px; padding: 4px 9px; max-width: min(250px, 100%); }
+    .mission-seal { flex-basis: 32px; height: 32px; }
+    .mission-seal svg { width: 20px; }
+    .mission-overline { font-size: 10px; letter-spacing: 0; }
+    #campaignObjectiveRound { padding-left: 4px; }
+    #campaignObjectiveTitle { font-size: 12px; }
+    .mission-expand { display: none; }
+}
+@container (max-width: 600px) or (max-height: 480px) {
+    .mission-sheet { padding-bottom: 4px; }
+    .mission-header { padding: 11px 15px 0; gap: 8px; }
+    .mission-tabs { gap: 17px; }
+    .mission-tabs [role="tab"] { font-size: 17px; }
+    .mission-clock { padding: 10px 11px 0; font-size: 12px; }
+    .mission-scroll { padding: 0 11px 12px; }
+    .mission-entry { gap: 9px; padding: 10px 0; }
+    .mission-entry h4 { font-size: 15px; }
+    .mission-entry p, #campaignMissionBrief p { font-size: 13px; }
+    .mission-group-head { padding-top: 10px; }
+}
+@media (max-width: 600px), (max-height: 560px) {
+    .mission-change { font-size: 12px; gap: 5px; }
+    #objectiveToast { padding: 8px 14px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    #campaignObjectiveHud, #objectiveToast, #objectiveToast *, .mission-sheet { animation: none !important; transition: none !important; }
+    .mission-lifetime { display: none; }
+}

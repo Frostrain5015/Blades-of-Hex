@@ -3,11 +3,8 @@
 import {
     BASE, newGamePage, startSolo, pickCommander, waitGameStart, gameSnapshot,
     deployCommander, clickEndTurn, installFxProbe, readFxProbe, fxRegistryStats,
-    fetchedFxModules, waitFor, sleep, Reporter,
+    FX_MANIFEST, fetchedFxModules, waitFor, sleep, Reporter,
 } from './lib/helpers.mjs';
-
-const FX_MANIFEST = ['ironGuard', 'astrologer', 'staller', 'necromancer', 'fallenAngel',
-    'berserker', 'paladin', 'priest', 'diplomat', 'vampire', 'advisor', 'minister'];
 
 export async function run(browser, { quick = false } = {}) {
     const R = new Reporter('pve');
@@ -157,6 +154,27 @@ export async function run(browser, { quick = false } = {}) {
         return !gameState.aiActing && campToKey(gameState.currentCamp) === campKey;
     }, humanCampKey), 50000, '开局先手 AI 回合完成');
 
+    const privateRules = await page.evaluate(async () => {
+        const { gameState, dismissToast, notifyRule } = await import('/js/state.js');
+        const visible = () => document.getElementById('notificationBanner').classList.contains('visible');
+        dismissToast();
+        for (const type of ['info', 'warn', 'error']) notifyRule('AI 指令被拒', type, gameState.aiOpponentCamp);
+        if (visible()) return false;
+        const acting = gameState.aiActing;
+        try {
+            gameState.aiActing = true;
+            notifyRule('AI 正在行动', 'warn');
+            if (visible()) return false;
+        } finally {
+            gameState.aiActing = acting;
+        }
+        notifyRule('本地指令被拒', 'warn');
+        const local = visible();
+        dismissToast();
+        return local;
+    });
+    R.assert(privateRules, 'AI 规则警告保持静默，本地玩家仍能看到自己的提示');
+
     // ── 2. 懒加载断言：只请求了在场将领的 fx 模块 ──
     const expected = [snap.commanderP1, snap.commanderP2].filter(id => FX_MANIFEST.includes(id));
     const fetched = await fetchedFxModules(page);
@@ -172,7 +190,7 @@ export async function run(browser, { quick = false } = {}) {
         R.ok('本局无清单内将领，跳过注册表断言');
     }
 
-    // ── 3. FX 管线全量排空测试（全部 12 模块 + 每种特效） ──
+    // ── 3. FX 管线全量排空测试（全部模块 + 每种特效） ──
     const drain = await page.evaluate(async (ALL) => {
         const fx = await import('/js/effects.js');
         const { gameState } = await import('/js/state.js');
@@ -211,7 +229,7 @@ export async function run(browser, { quick = false } = {}) {
     }, FX_MANIFEST);
     const leaks = Object.entries(drain).filter(([, v]) => v > 0);
     R.assert(leaks.length === 0,
-        leaks.length === 0 ? 'FX 管线排空：12 模块全部特效播放后归零（含无主环绕剑剔除）'
+        leaks.length === 0 ? 'FX 管线排空：所有模块的特效播放后归零（含无主环绕剑剔除）'
             : `FX 管线泄漏: ${leaks.map(([k, v]) => `${k}=${v}`).join(', ')}`);
 
     // ── 4. 部署将领 + 逐回合推进 ──

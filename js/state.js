@@ -10,7 +10,7 @@ import {
     createMatchState, resetMatchState, createClientUiState, resetClientUiState,
     serializeMatchState, restoreMatchState, configureStandardMatch
 } from '../engine/matchState.js';
-import { campFromKey, getFaction, getRelation, getRoleCamp, getViewingCampKey } from '../rules/diplomacy.js';
+import { campFromKey, getFaction, getRelation, getRoleCamp, getViewingCampKey, normalizeCampKey } from '../rules/diplomacy.js';
 import { CAMP_FLAG_COLORS, getFlagColors } from '../rules/camps.js';
 import { campToKey } from '../rules/camps.js';
 import { isMechanicEnabled } from '../rules/mechanics.js';
@@ -787,6 +787,23 @@ function _dismissNotifyBanner() {
 
 export function dismissToast() {
     _dismissNotifyBanner();
+}
+
+// 在规则反馈入口区分操作者，不根据消息文字或样式过滤公共战报。
+export function isLocalRuleActor(camp = gameState.currentCamp) {
+    if (gameState._replayMode || gameState.aiActing) return false;
+    const actor = normalizeCampKey(camp, gameState);
+    if (!actor || actor === 'neutral') return false;
+    const controller = gameState.factions?.[actor]?.controller;
+    if (controller === 'ai' || controller === 'scripted') return false;
+    const local = isNetworkGame() && !gameState.campaignMode
+        ? getRoleCamp(gameState, getMyRole())
+        : getLocalPlayerCamp(gameState);
+    return actor === normalizeCampKey(local, gameState);
+}
+
+export function notifyRule(text, type = 'info', camp = gameState.currentCamp) {
+    if (isLocalRuleActor(camp)) notify(text, type);
 }
 
 export function notify(text, type = 'info', persistent = false) {

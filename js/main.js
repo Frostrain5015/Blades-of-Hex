@@ -1013,16 +1013,12 @@ document.getElementById('rematchBtn').addEventListener('click', () => {
     }
 });
 
-for (const buttonId of ['exportMatchLogBtn', 'campaignExportMatchLogBtn']) {
-    document.getElementById(buttonId)?.addEventListener('click', () => {
-        if (!downloadCurrentMatchReview(gameState)) notify('当前没有可导出的对局日志', 'error');
-    });
-}
-for (const buttonId of ['exportFullMatchLogBtn', 'campaignExportFullMatchLogBtn']) {
-    document.getElementById(buttonId)?.addEventListener('click', () => {
-        if (!downloadCurrentMatchLog(gameState)) notify('当前没有可导出的对局日志', 'error');
-    });
-}
+document.getElementById('exportMatchLogBtn')?.addEventListener('click', () => {
+    if (!gameState.campaignMode && !downloadCurrentMatchReview(gameState)) notify('当前没有可导出的对局日志', 'error');
+});
+document.getElementById('exportFullMatchLogBtn')?.addEventListener('click', () => {
+    if (!gameState.campaignMode && !downloadCurrentMatchLog(gameState)) notify('当前没有可导出的对局日志', 'error');
+});
 
 const matchStatsPanel = initMatchStatsPanel({
     getLog: getCurrentMatchLog,
@@ -2846,7 +2842,7 @@ function _showCampaignIntro(config, onDismiss) {
 	// 隐藏原始子元素，注入 campaign 内容
 	textEl.style.display = 'none';
 	if (subEl) subEl.style.display = 'none';
-	overlay.querySelectorAll('.campaign-intro-subtitle, .campaign-intro-title, .campaign-intro-hint').forEach(el => el.remove());
+	overlay.querySelectorAll('.campaign-intro-subtitle, .campaign-intro-title, .campaign-intro-hint, .campaign-briefing').forEach(el => el.remove());
 
 	const subtitle = document.createElement('div');
 	subtitle.className = 'campaign-intro-subtitle';
@@ -2862,6 +2858,21 @@ function _showCampaignIntro(config, onDismiss) {
 
 	overlay.appendChild(subtitle);
 	overlay.appendChild(title);
+	const briefing = document.createElement('div');
+	if (config.briefing) {
+		briefing.className = 'campaign-briefing';
+		for (const [part, heading] of [['story', ''], ['mission', '本关任务'], ['caution', '提醒']]) {
+			const paragraph = document.createElement('p');
+			if (heading) {
+				const label = document.createElement('strong');
+				label.textContent = heading;
+				paragraph.append(label);
+			}
+			paragraph.append(config.briefing[part]);
+			briefing.append(paragraph);
+		}
+		overlay.append(briefing);
+	}
 	overlay.appendChild(hint);
 
 	overlay.classList.add('show');
@@ -2873,6 +2884,7 @@ function _showCampaignIntro(config, onDismiss) {
 		// 移除 campaign 元素，恢复原始子元素
 		subtitle.remove();
 		title.remove();
+		briefing.remove();
 		hint.remove();
 		textEl.style.display = '';
 		if (subEl) subEl.style.display = '';
@@ -3293,10 +3305,6 @@ function registerNetworkCallbacks() {
             if (gameState.commanderPhase === 'selection') {
                 _checkBothConfirmed();
             }
-        },
-
-        onToast: (text, toastType) => {
-            notify(text, toastType || 'info');
         },
 
         onChatMessage: (msg) => {

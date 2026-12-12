@@ -106,6 +106,7 @@ export function scenarioFromConfig(rawConfig, options = {}) {
         intro: {
             campaignTitle: config.intro?.campaignTitle || '',
             chapterTitle: config.intro?.chapterTitle || '',
+            briefing: config.intro?.briefing,
             scenarioSubtitle: `${displayId} ${config.title || ''}`
         },
         aiOpponentCampKey: config.aiOpponentCamp || '',

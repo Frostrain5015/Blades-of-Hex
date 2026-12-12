@@ -237,9 +237,6 @@ export function connectToServer(url) {
                 case 'commanderSync':
                     _cb.onCommanderSync?.(msg);
                     break;
-                case 'toast':
-                    _cb.onToast?.(msg.text, msg.toastType);
-                    break;
                 case 'chat':
                     _cb.onChatMessage?.(msg);
                     break;
