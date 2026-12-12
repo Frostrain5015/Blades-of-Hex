@@ -14,7 +14,7 @@ import { applyCommanderMount, resolveCommanderMount } from './storyCommanders.js
 import { canUnitOccupyTile } from '../../rules/movement.js';
 import { isLandTile } from '../../rules/surfaces.js';
 import { revealFogTiles, updateAllFogOfWar, setOnTilesRevealed } from '../../js/fogOfWar.js';
-import { spawnMoraleEffect } from '../../js/effects.js';
+import { spawnMoraleEffect, spawnRecruitEffect, triggerRecruitFlash } from '../../js/effects.js';
 
 function campKeyOf(camp) { return normalizeCampKey(camp, gameState); }
 function coordKey(q, r) { return `${q},${r}`; }
@@ -127,6 +127,9 @@ export function spawnUnitsInto(state, specs, config = null) {
         unit.morale = typeof spec.morale === 'number' ? spec.morale : 2;
         unit.canAct = spec.canAct !== false;
         created.push(unit);
+        // 剧情中突然出现的单位，播放与招募一致的上升粒子与光环，避免"凭空冒出"。
+        spawnRecruitEffect(tile.x, tile.y);
+        triggerRecruitFlash(tile.x, tile.y);
     }
     if (created.length) {
         refreshLandCampBorders(state);

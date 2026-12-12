@@ -19,6 +19,29 @@ import { getCommander, getCommanderAuraDefenseBonus, getStallerSnareLayers } fro
 
 const EFFECT_ICONS = FRONTEND_TEXT.icons.effect;
 
+// 战役触发器施加的效果默认不带描述。把规则与数值修正翻译成玩家能读懂的话，
+// 避免 tooltip 只写一句「战役效果」（如「不屈」实际是生命下限、不会被击倒）。
+function campaignEffectDesc(eff) {
+    const parts = [];
+    if (eff.rule === 'minHp') parts.push(`生命不会低于 ${eff.rulePercent ?? 1}%，不会被击倒`);
+    else if (eff.rule === 'maxHp') parts.push(`生命上限锁定为 ${eff.rulePercent ?? 100}%`);
+    else if (eff.rule === 'godMode') parts.push('不会受到任何伤害');
+    const m = eff.statMods || {};
+    const push = (value, label, unit = '') => {
+        const n = Number(value) || 0;
+        if (n) parts.push(`${label}${n > 0 ? '+' : ''}${n}${unit}`);
+    };
+    push(m.atkPct, '攻击', '%');
+    push(m.atkFlat, '攻击');
+    push(m.defPct, '防御', '%');
+    push(m.meleeDefPct, '近战防御', '%');
+    push(m.rangeDefPct, '远程防御', '%');
+    push(m.spdFlat, '每轮移动');
+    push(m.hpPct, '生命上限', '%');
+    push(m.hpFlat, '生命上限');
+    return parts.join('，') || '战役效果';
+}
+
 /**
  * 构建指定单位当前的全部效果项（不含地块与天气）。
  * 每项形如 { key, icon, iconFont?, label, desc, color, count?, status?, kind:'effect', active?, intensity? }。
@@ -263,7 +286,7 @@ export function buildUnitEffectItems(unit, gameState) {
                 key: "campaign:" + eff.name + ":" + eff.id,
                 icon: eff.emoji || "✨",
                 label: eff.name,
-                desc: eff.desc || "战役效果",
+                desc: eff.desc || campaignEffectDesc(eff),
                 color: "#ffd866",
                 count: eff.duration ? "⏳" + eff.duration : "",
                 status: eff.duration ? "剩余" + eff.duration + "回合" : "持续生效",

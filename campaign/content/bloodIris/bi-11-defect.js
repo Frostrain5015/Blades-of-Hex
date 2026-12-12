@@ -172,7 +172,7 @@ m.support('hand', wave(friend('messenger', 8, -2, 'cavalry', 2)));
 m.on(
     'north_door',
     [record('sealed'), record('night_north')],
-    buff('north', 'night', '换更', { defPct: 15 }),
+    buff('north', 'night', '坚守', { defPct: 15 }),
     say('aulus', '伊蕾妮，你还叫得出这两个门卫的名字吗？三年前你从北门把他们调走，回去以后，满城的人都骂他们临阵脱逃。'),
     say('irene', '让他们到我跟前来。那道命令是我传的。今天，我当着大家的面，再念一遍。')
 );

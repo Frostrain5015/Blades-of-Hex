@@ -568,7 +568,7 @@ m.support(
     buff('south_sappers', 'key', '换岗暗记', { spdFlat: 2 })
 );
 m.on('paid', record('levy'), gold(8));
-m.on('trained', record('drill_flank'), buff('siege_engine', 'practice', '秋操', { spdFlat: 1 }));
+m.on('trained', record('drill_flank'), buff('siege_engine', 'practice', '操练有素', { spdFlat: 1 }));
 for (const [side, point, pos] of [
     ['north', 'north_powder_magazine', [2, -5]],
     ['south', 'south_axle_depot', [-5, 5]]
@@ -602,7 +602,7 @@ m.on(
     picked('south_axle_depot'),
     gold(10),
     add('arsenals_secured'),
-    buff('siege_engine', 'axle', '车轴', { spdFlat: 2, hpFlat: 40 }),
+    buff('siege_engine', 'axle', '整备', { spdFlat: 2, hpFlat: 40 }),
     heal('siege_engine', 40),
     wave(friend('sapper_s', -4, 5, 'cavalry', 1), friend('south', -5, 4, 'infantry', 1)),
     say('gunner', '瞧瞧，守库的连备车都牵出来了。大伙儿搭把手！'),

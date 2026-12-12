@@ -149,7 +149,7 @@ m.on(
     note('门缝里伸出一只小小的皮鞋。门闩落下去，卡住了。'),
     say('agrius', '……是王子的鞋。瓦罗，你敢再往下压一下试试。')
 );
-m.support('trail', buff('irene', 'old_road', '旧路', { spdFlat: 2 }));
+m.support('trail', buff('irene', 'old_road', '识途', { spdFlat: 2 }));
 m.on(
     'blood',
     { kind: 'skillUsed', target: { unit: 'agrius' } },

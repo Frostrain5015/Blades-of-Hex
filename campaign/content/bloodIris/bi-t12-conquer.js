@@ -188,7 +188,7 @@ m.on(
     [active('escort'), moved('gunner', [2, -2], [2, 1])],
     open('wall'),
     mark('escort'),
-    buff('gunner', 'anchored', '入壕', { atkPct: 30, rangeDefPct: 20 }),
+    buff('gunner', 'anchored', '固守炮位', { atkPct: 30, rangeDefPct: 20 }),
     say('varo', '老远就听见你嚷嚷。怎么，你们西营的人都来了？'),
     say('marcus', '少来套我的话。待会儿城里见。')
 );

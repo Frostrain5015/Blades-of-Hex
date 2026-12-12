@@ -1,5 +1,7 @@
-import { gameState, notify, updateUI } from './state.js';
+import { gameState, notify, updateUI, logMessage } from './state.js';
 import { isNetworkGame } from './network.js';
+import { triggerVictoryEffect } from './gameLogic.js';
+import { campaignForceWin } from './campaignController.js';
 import { MORALE_CONFIG, WEATHER_CONFIG, TACTICAL_CARD_CONFIG, CARD_SYSTEM_CONFIG, campToKey } from './config.js';
 import { COMBAT_BALANCE } from '../rules/constants.js';
 import { Unit } from './Unit.js';
@@ -51,6 +53,7 @@ const COMMANDS = [
         { cmd: 'fog',   desc: '雾天' },
         { cmd: 'wind',  desc: '风天' },
     ]},
+    { cmd: '/win',      desc: '直接取得当前战局/关卡胜利', subs: null },
 ];
 
 function toggle() {
@@ -229,6 +232,20 @@ function exec(cmd) {
             const type = {'步':'infantry','骑':'cavalry','炮':'archer'}[args[1]];
             new Unit(type, gameState.currentCamp, tile, true);
             notify(`已招募 ${args[1]}兵`); }
+            break;
+
+        case '/win':
+            if (gameState.gameOver) { notify('本局已结束', 'error'); break; }
+            if (gameState.campaignMode) {
+                campaignForceWin('作弊指令 /win');
+                notify('已直接判定本关胜利');
+            } else {
+                gameState.gameOver = true;
+                gameState.victoryCamp = gameState.currentCamp;
+                logMessage(`${gameState.currentCamp.name} 通过作弊指令直接获胜`);
+                triggerVictoryEffect();
+                notify('已直接判定胜利');
+            }
             break;
 
         default:

@@ -147,7 +147,7 @@ m.on(
     say('titus', '我就是想让他听见。上回在佩特拉，他也是叫您签个字就完了。'),
     say('marcus', '……好。那就把三处证据都找齐。这一回，我要他带着咱们写的军报回去。')
 );
-m.on('old_road', record('saw_the_deserters'), reveal('valley', 5), buff('elian', 'stitch', '辨路', { spdFlat: 2 }, 5));
+m.on('old_road', record('saw_the_deserters'), reveal('valley', 5), buff('elian', 'stitch', '识途', { spdFlat: 2 }, 5));
 for (const [id, pos, unit, actor, line, answer, flank] of [
     [
         'roster',

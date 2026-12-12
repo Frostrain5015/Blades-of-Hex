@@ -529,11 +529,13 @@ export function createCampaignController({ onRetry, onReturn }) {
     function validateCardClick(cardId) { return activeFlow?.validateCardClick?.(cardId) ?? true; }
     function validateAction(actionKey) { return activeFlow?.validateAction?.(actionKey) ?? true; }
 
-    return { start, stop, loadScenarioRuntime, validateCanvasClick, validateCardClick, validateAction };
+    return { start, stop, loadScenarioRuntime, validateCanvasClick, validateCardClick, validateAction, forceWin: (reason) => { if (active) win(reason); } };
 }
 
 export function setCampaignControllerRef(controller) { sharedController = controller; }
 export function stopCampaignRuntime() { sharedController?.stop(); }
+// 作弊 /win：直接判定当前关卡胜利（走正常结算与存档路径）。
+export function campaignForceWin(reason = '') { sharedController?.forceWin?.(reason); }
 export function campaignValidateCanvasClick(tile) { return sharedController?.validateCanvasClick(tile) ?? true; }
 export function campaignValidateCardClick(cardId) { return sharedController?.validateCardClick(cardId) ?? true; }
 export function campaignValidateAction(actionKey) { return sharedController?.validateAction(actionKey) ?? true; }

@@ -149,7 +149,7 @@ m.on(
     lock('cato_boss', false),
     open('cato'),
     mark('keep'),
-    buff('cato_boss', 'last', '拒俘', { defPct: 18 }),
+    buff('cato_boss', 'last', '困兽', { defPct: 18 }),
     wave(yellow('retainer', 8, -1), yellow('page', 7, 1, 'archer')),
     say('cato', '你，年轻人。伊蕾妮呢？你们把她带到哪儿去了？'),
     say('titus', '伊……谁？我才刚进城。'),

@@ -155,12 +155,12 @@ for (const [id, pos] of [
     m.on(
         'light_' + id,
         picked(id),
-        buff('refugees', id, '认路', { spdFlat: 1 }),
+        buff('refugees', id, '识途', { spdFlat: 1 }),
         heal('petra_gate_guard', 20),
         note(tower + '亮了。船户每轮的移动力增加 1 点，西门守备队恢复 20% 生命。')
     );
 }
-m.on('smoke', [checked('north_beacon'), checked('south_beacon')], mark('beacons'), buff('wall', 'backs', '背城', { defPct: 22 }));
+m.on('smoke', [checked('north_beacon'), checked('south_beacon')], mark('beacons'), buff('wall', 'backs', '坚守', { defPct: 22 }));
 m.on('ash', [checked('tax_register'), checked('garrison_roll'), checked('family_letters')], mark('papers'));
 m.point('tunnel', [8, 0], '送出封蜡匣', ['irene_courier'], false);
 m.on(

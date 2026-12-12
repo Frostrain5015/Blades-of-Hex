@@ -291,7 +291,7 @@ m.on(
     lock('severus', false),
     state('severus', 'canMove'),
     state('@inner', 'canMove', true),
-    buff('severus', 'chair', '摄政十五年', { hpFlat: 180, defPct: 12 }),
+    buff('severus', 'chair', '摄政余威', { hpFlat: 180, defPct: 12 }),
     heal('severus', 100),
     open('seat'),
     mark('stairs'),

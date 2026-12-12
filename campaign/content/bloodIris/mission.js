@@ -93,7 +93,7 @@ export const buff = (id, effectId, name, statMods, duration = 0) => ({
     duration,
     emoji: '⚜️'
 });
-export const floor = (id, value = 1) => ({ ...buff(id, 'stand', '留命', {}), rule: 'minHp', rulePercent: value });
+export const floor = (id, value = 1) => ({ ...buff(id, 'stand', '不屈', {}), rule: 'minHp', rulePercent: value });
 export const lock = (id, locked = true) => [
     state(id, 'canAct', !locked),
     state(id, 'targetable', !locked),

@@ -229,7 +229,7 @@ m.on(
     'rush',
     picked('pass'),
     enable('hut', 'disabled'),
-    buff('lost', 'downhill', '下山', { spdFlat: 3 }, 3),
+    buff('lost', 'downhill', '疾行', { spdFlat: 3 }, 3),
     wave(foe('intercept', -2, 1, 'cavalry'), foe('horn', 2, 1)),
     open('rescue'),
     mark('return_path'),

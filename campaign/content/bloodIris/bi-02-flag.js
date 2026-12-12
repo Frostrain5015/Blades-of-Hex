@@ -195,7 +195,7 @@ m.on(
     [active('mouth'), owned([6, 0])],
     open('deliver', 'deliver'),
     mark('mouth'),
-    buff('cart', 'ox', '换牛', { spdFlat: 2 }),
+    buff('cart', 'ox', '疾行', { spdFlat: 2 }),
     say('elian', '驿丞给找了两头牛，比我还饿。快赶去东库，趁它们闻见草料味儿还肯走。')
 );
 m.ending(
