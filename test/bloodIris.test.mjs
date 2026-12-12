@@ -4,12 +4,31 @@ import chronicle, { DEEDS, QUORUM } from '../campaign/content/bloodIris/chronicl
 import { normalizeLevel, validateLevel } from '../campaign/runtime/schema.js';
 import { currentMainObjective, resolveActiveObjectiveHighlightTiles } from '../campaign/runtime/objectiveHighlights.js';
 import { createObjectiveProgress } from '../campaign/runtime/objectiveProgress.js';
+import { resolveCampaignLeader } from '../campaign/runtime/storyCommanders.js';
 
 globalThis.localStorage = { getItem: () => null, setItem: () => {} };
 const { isScenarioUnlocked } = await import('../campaign/progress.js');
 
 const { scenarios, collectibles, dossiers } = chronicle;
 const levels = await Promise.all(scenarios.map(async entry => (await entry.load()).config));
+
+test('阵营卡使用本关本方主将，忽略敌方、普通剧情人物与编队顺序', () => {
+    for (const level of levels) {
+        const camp = level.localPlayerCamp;
+        const leader = resolveCampaignLeader({ ...level, units: [...level.units].reverse() }, camp);
+        assert.equal(leader.commander, level.commanders[camp], level.id);
+        assert.ok(leader.storyCommanderId && leader.commanderPortrait, level.id);
+    }
+    assert.equal(resolveCampaignLeader(levels[0], 'player1').commanderName, '马库斯');
+    assert.equal(resolveCampaignLeader(levels[3], 'petra').commanderName, '卡托');
+    assert.equal(resolveCampaignLeader(levels[9], 'crown').commanderName, '阿格里乌斯');
+    const custom = {
+        ...levels[3], commanders: {},
+        units: levels[3].units.filter(u => u.storyCommander === 'irene')
+    };
+    assert.equal(resolveCampaignLeader(custom, 'petra').commanderPortrait, 'npcFemale');
+    assert.equal(resolveCampaignLeader(custom, 'expedition'), null);
+});
 
 test('四章十五关按目录加载，每关有两项加星条件、独立遗物和分阶段主线', () => {
     assert.equal(scenarios.length, 15);

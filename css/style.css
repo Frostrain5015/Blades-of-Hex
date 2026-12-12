@@ -6799,7 +6799,6 @@ body.campaign-game-active .camp-card .camp-label {
     #commandPanel .cmd-section { padding: 6px 8px; }
     #topBar { padding: 4px 8px; gap: 4px; }
     .camp-emblem { width: 28px; height: 28px; font-size: 13px; }
-    .camp-emblem-portrait { width: 28px; height: 28px; }
     .camp-flag-wrap { width: 42px; height: 28px; }
     .camp-card.defeated .camp-flag-wrap::after { font-size: 19px; }
     .camp-label { font-size: 8px; letter-spacing: 1px; }

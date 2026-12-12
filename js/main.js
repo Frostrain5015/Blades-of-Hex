@@ -73,6 +73,8 @@ import { createReplaySession } from './matchReplay.js';
 import { initMatchStatsPanel } from './matchStatsView.js';
 import { AIRSTRIKE_FLIGHT, AIRSTRIKE_TARGET_PROGRESS, ATTACK_PRESENTATION, CARRIER_STRAFE_IMPACT_MS, classifyAttackPresentation, getDiveStrafeMuzzlePosition } from '../rules/attackPresentation.js';
 import { createFlagPreview } from './flagRenderer.js';
+import { resolveCampaignLeader } from '../campaign/runtime/storyCommanders.js';
+import { NPC_DIALOGUE_PORTRAITS } from '../campaign/portraits.js';
 import { renderResultFlagPreviews } from './resultFlagPreview.js';
 import {
     ensurePlayerProfileReady,
@@ -1674,7 +1676,7 @@ function _ensureCampFlagPreviews() {
         const canvas = document.getElementById(id);
         if (!canvas) continue;
         try {
-            _campFlagPreviews[key] = createFlagPreview(canvas);
+            _campFlagPreviews[key] = createFlagPreview(canvas, { fitCard: true });
             anyNew = true;
         } catch (error) {
             console.warn(`[campFlag] WebGL2 旗帜预览不可用 (${key}):`, error);
@@ -2543,12 +2545,16 @@ function _rerollCommanders(forPlayer) {
 
 // 更新上方信息卡阵营徽章为将领透明底立绘
 function updateCampEmblems() {
-    const camps = [
+    const localKey = gameState.campaignMode ? getViewingCampKey(gameState) : null;
+    const leader = localKey ? resolveCampaignLeader(gameState._campaignFactionConfig, localKey) : null;
+    const camps = localKey ? [
+        { id: 'emblemP1', cmdKey: leader?.commanderPortrait, camp: campFromKey(localKey, gameState) }
+    ] : [
         { id: 'emblemP1', cmdKey: gameState.commanderP1 || gameState.commanderP1Secondary, camp: campFromKey('player1', gameState) },
         { id: 'emblemP2', cmdKey: gameState.commanderP2 || gameState.commanderP2Secondary, camp: campFromKey('player2', gameState) },
         { id: 'emblemP3', cmdKey: gameState.commanderP3 || gameState.commanderP3Secondary, camp: campFromKey('player3', gameState) },
     ];
-    const viewingCamp = gameState.skirmishFog ? getViewingCamp() : null;
+    const viewingCamp = !gameState.campaignMode && gameState.skirmishFog ? getViewingCamp() : null;
 
     for (const { id, cmdKey, camp } of camps) {
         const el = document.getElementById(id);
@@ -2565,14 +2571,19 @@ function updateCampEmblems() {
 
         if (cmdKey && !hidden) {
             const cfg = COMMANDER_CONFIG[cmdKey];
-            if (cfg) {
-                el.src = `img/commander_tr/${cfg.name}.webp`;
+            const src = NPC_DIALOGUE_PORTRAITS[cmdKey]?.transparentSource
+                || (cfg && `img/commander_tr/${cfg.name}.webp`);
+            if (src) {
+                if (el.getAttribute('src') !== src) el.src = src;
+                el.alt = leader?.commanderName || cfg?.name || '';
+                if (textEl) textEl.textContent = '';
                 emblem.classList.add('has-portrait');
                 el.classList.toggle('iron-guard-crop', cmdKey === 'ironGuard');
                 continue;
             }
         }
-        el.src = '';
+        el.removeAttribute('src');
+        el.alt = '';
         el.classList.remove('iron-guard-crop');
         emblem.classList.remove('has-portrait');
         if (textEl) textEl.textContent = hidden ? '?' : (camp?.name?.[0] || '阵');

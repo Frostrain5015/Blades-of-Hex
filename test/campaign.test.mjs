@@ -778,6 +778,22 @@ export async function run(browser) {
             && openingCharacterPresentation.severusOnAwardPlatform
             && openingCharacterPresentation.storyNamesApplied,
         '人物立绘按玩法原型加载，马库斯与塞维鲁使用剧情名字覆盖原型名');
+        const card = await page.evaluate(async () => {
+            const avatar = document.getElementById('emblemP1');
+            await avatar.decode();
+            const flag = document.getElementById('campFlagPreview1');
+            const gl = flag.getContext('webgl2');
+            return {
+                avatar: avatar.alt === '马库斯' && decodeURI(avatar.src).endsWith('/commander_tr/百夫长.webp')
+                    && getComputedStyle(avatar).display !== 'none'
+                    && getComputedStyle(document.querySelector('#campCard1 .camp-emblem-text')).display === 'none',
+                resolution: flag.width >= flag.clientWidth * Math.max(2, devicePixelRatio)
+                    && flag.height >= flag.clientHeight * Math.max(2, devicePixelRatio)
+                    && (!gl || (gl.drawingBufferWidth === flag.width && gl.drawingBufferHeight === flag.height))
+            };
+        });
+        R.assert(card.avatar, '战役阵营卡显示马库斯的透明头像，隐藏默认阵营简称');
+        R.assert(card.resolution, '信息卡旗帜按独立像素倍率绘制，WebGL 缓冲区与画布分辨率一致');
         const campaignInfo = await page.evaluate(() => ({
             chronicle: document.getElementById('campaignInfoChronicle')?.textContent.trim(),
             chapter: document.getElementById('campaignInfoChapter')?.textContent.trim(),

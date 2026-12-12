@@ -25,6 +25,19 @@ export function resolveCommanderMount(config, spec = {}) {
     };
 }
 
+// 阵营卡代表关卡指定的主将，与当前行动方、选中单位和部署顺序无关。
+export function resolveCampaignLeader(config, campKey) {
+    const primary = config?.commanders?.[campKey];
+    let fallback = null;
+    for (const unit of config?.units || []) {
+        if (unit.camp !== campKey || (!unit.commander && !unit.storyCommander)) continue;
+        const mount = resolveCommanderMount(config, unit);
+        if (primary && mount.commander === primary && mount.storyCommanderId) return mount;
+        if (mount.commanderPortrait && (!fallback || (!fallback.commander && mount.commander))) fallback = mount;
+    }
+    return primary ? resolveCommanderMount(config, { commander: primary }) : fallback;
+}
+
 export function applyCommanderMount(unit, mount) {
     if (!unit || !mount) return unit;
     unit.storyCommanderId = mount.storyCommanderId || null;

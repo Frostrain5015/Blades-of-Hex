@@ -458,10 +458,19 @@ export function drawBattlefieldFlags(ctx, gameState, now) {
     }
 }
 
-export function createFlagPreview(canvas) {
+export function createFlagPreview(canvas, { fitCard = false } = {}) {
     const logicalWidth = Number(canvas.getAttribute('width')) || canvas.width;
     const logicalHeight = Number(canvas.getAttribute('height')) || canvas.height;
-    const ratio = getCanvasPixelRatio();
+    // 信息卡不随棋盘一起缩放。保留布料逻辑尺寸，按卡片的实际显示尺寸和屏幕密度采样。
+    let displayScale = 1;
+    const cardRatio = () => Math.max(1, displayScale * Math.max(2, (window.devicePixelRatio || 1) * 1.5));
+    let ratio = fitCard ? cardRatio() : getCanvasPixelRatio();
+    if (fitCard) {
+        new ResizeObserver(([entry]) => {
+            const { width, height } = entry.contentRect;
+            if (width && height) displayScale = Math.max(width / logicalWidth, height / logicalHeight);
+        }).observe(canvas);
+    }
     let useWebGL = true;
     let renderer, ctx2d;
     try {
@@ -501,6 +510,17 @@ export function createFlagPreview(canvas) {
             }
         },
         render(now) {
+            if (fitCard) {
+                const nextRatio = cardRatio();
+                if (ratio !== nextRatio) {
+                    ratio = nextRatio;
+                    if (useWebGL) renderer.setPixelRatio(ratio);
+                    else if (ctx2d) {
+                        resizeCanvasBackingStore(canvas, logicalWidth, logicalHeight, ratio);
+                        fallbackDirty = !!previewInstance;
+                    }
+                }
+            }
             if (useWebGL) {
                 renderer.setInstances(previewInstances);
                 renderer.render(now / 1000, FLAG_WIND_STRENGTH.normal);
