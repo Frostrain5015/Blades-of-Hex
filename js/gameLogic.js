@@ -1040,6 +1040,8 @@ function _rollSpecialWeather() {
 }
 
 function _updateWeather() {
+    // 固定天气及剧情切换由关卡控制，只有 cycle 参加普通对局的天气轮换。
+    if (gameState.campaignMode && gameState._campaignWeatherCycle === false) return;
     const previousWeather = gameState.weather;
     const refreshVision = () => {
         if (gameState.weather !== previousWeather && gameState.skirmishFog) {

@@ -1,58 +1,188 @@
-// 《染血的鸢尾花》收藏物总表。关卡只引用属于自己的条目，大厅使用完整总表陈列。
-export const BLOOD_IRIS_COLLECTIBLES = Object.freeze([
-    Object.freeze({
-        id: 'bi04_family_letter',
-        scenarioId: 'bi-04-gate',
-        name: '未焚的家书',
-        emoji: '✉️',
-        description: '东境往来函里夹着的一封私信，被卡托从火盆边抽了出来。官印和回执都烧了，写给人的那几行留了下来——同一间档案厅，第二天会被另一支军队翻检。'
-    }),
-    Object.freeze({
-        id: 'bi06_cloak_clasp',
-        scenarioId: 'bi-06-triumph',
-        name: '王室斗篷扣',
-        emoji: '🪝',
-        description: '庆典夜在王宫侧门外的泥里捡到的一枚鎏金扣，扣面是五瓣鸢尾。搭扣是从里面解开的——不是被扯断的。'
-    }),
-    Object.freeze({
-        id: 'bi07_broken_arrow',
-        scenarioId: 'bi-t7-fog',
-        name: '插在路标上的断箭',
-        emoji: '🏹',
-        description: '猎宫林道以北，一棵歪树上插着的半支箭。三片箭羽、扎法向左，是佩特拉的制式。城破已两个月，归籍名册上却没有这些人——所以他们只能住在名册管不着的地方。'
-    }),
-    Object.freeze({
-        id: 'bi08_burnt_strap',
-        scenarioId: 'bi-08-trail',
-        name: '烧焦的誓章系带',
-        emoji: '🪢',
-        description: '猎宫以南雪丘背风处，一堆没烧透的火里扒出的七条皮带。铜环齐全，白釉誓章一枚也没有——他们烧掉了能认出自己的那一半，收起了不肯丢掉的那一半。'
-    }),
-    Object.freeze({
-        id: 'bi09_copied_codex',
-        scenarioId: 'bi-09-halt',
-        name: '侧厅里的手抄本',
-        emoji: '📓',
-        description: '猎宫侧厅塌下来之前从书架最下一格抢出的线装册子。麻纸手抄，不是官书；字迹与佩特拉档案厅那半片焦帛出自同一只手——卡托抄了三年先王私录，抄给一个当时还不敢看他的少年。'
-    }),
-    Object.freeze({
-        id: 'bi05_charred_silk',
-        scenarioId: 'bi-05-petra',
-        name: '焦黑帛书残片',
-        emoji: '📃',
-        description: '佩特拉自治领档案厅灰烬中发现的半片帛书，只能依稀辨出“君侧之人，实非忠良”几个字。'
-    }),
-    Object.freeze({
-        id: 'bi13_blood_oath_badge',
-        scenarioId: 'bi-13-oppose',
-        name: '暗红鸢尾誓章',
-        emoji: '⚜️',
-        description: '瓦罗藏在贴身甲胄里三年的旧誓章。白釉早被汗、锈与血浸成暗红；他摘下了给别人看的那枚，却从未真正丢弃这一枚。'
-    })
-]);
+// 一关一件。线索可在重玩时查阅，实物和合卷证词只在收集后展示。
+const witnesses = [
+    [
+        'bi-t1-sheath',
+        'bi01_counterfoil',
+        '🧾',
+        '第四十格',
+        '去校场西北的饷房取存根。',
+        '提图斯请书记在存根上画四十个格子。母亲不识字，每月领一份，拿炭涂黑一格就行。书记画到最后，问他母亲住哪儿。'
+    ],
+    [
+        'bi-02-flag',
+        'bi02_receipt',
+        '🪶',
+        '两份路凭',
+        '查驿道北村，看看磨坊主保留了什么。',
+        '过路的两军都付了粮钱。磨坊主把两张收条钉在一起，同一个印版，同一句“奉陛下之命”。'
+    ],
+    [
+        'bi-t3-mountain',
+        'bi03_slate',
+        '🪨',
+        '背面的算术',
+        '派提图斯登上北侧观测点。',
+        '石板正面写着三种兵，背面是山道上的车数。第一列二十七，第二列二十六。提图斯在最后补了一个小圈，旁注“有人回去找狗”。'
+    ],
+    [
+        'bi-04-gate',
+        'bi04_family_letter',
+        '✉️',
+        '未焚的家书',
+        '查东边的往来函，分开私信与回执。',
+        '“妹，面粉放在水缸后头。我那份饷拿去补屋。别等我签字，给管事看下边这半截。”下半截是东境驻军的付饷印。'
+    ],
+    [
+        'bi-05-petra',
+        'bi05_charred_silk',
+        '📃',
+        '焦黑帛书残片',
+        '卡托倒下后，在火盆冷却前进入档案厅。',
+        '“……君侧之人，实非忠良……”帛边还有一行小字。写字的人试了三次笔，墨线从粗到细，最后画了一个勾。'
+    ],
+    [
+        'bi-06-triumph',
+        'bi06_cloak_clasp',
+        '🪝',
+        '王室斗篷扣',
+        '查东街人群散去后的泥滩。',
+        '宫里惯把扣针朝外，方便侍从替人更衣。这枚装反了。裁缝记得年轻国王为这件事来过两次，第二次自己带了针。'
+    ],
+    [
+        'bi-t7-fog',
+        'bi07_broken_arrow',
+        '🏹',
+        '插在路标上的断箭',
+        '东路北面的歪树有一道新刻痕。',
+        '箭羽向左扎，佩特拉的旧习。露在树外的半截包了一层毡，手指摸上去也认得出方向。'
+    ],
+    [
+        'bi-08-trail',
+        'bi08_burnt_strap',
+        '🪢',
+        '烧焦的誓章系带',
+        '在东丘守军撤走前后查火塘。',
+        '烧剩七只铜环，没找到誓章。环上的毡和歪树上的一模一样。有人把它们一一解开，再往火里扔。'
+    ],
+    [
+        'bi-09-halt',
+        'bi09_copied_codex',
+        '📓',
+        '侧厅里的手抄本',
+        '西侧廊顶塌落前抢出私录。',
+        '卡托的学字本。每页上头写一遍王令，下头留给学生临帖。末页是空白，边上有一问。“先生，如果我照抄，算谁下的令？”'
+    ],
+    [
+        'bi-10-nightgate',
+        'bi10_watch',
+        '🕯️',
+        '短了一更的灯芯',
+        '去北值房查当夜的交班记录。',
+        '封门令上的时刻早于报丧钟。值更人坚持说自己记得，因为他的灯还够烧一更，接班的人已经到了。'
+    ],
+    [
+        'bi-11-defect',
+        'bi11_petition',
+        '📝',
+        '渡口联署',
+        '派国王去南岸听船户的要求。',
+        '请愿书下有二十七个指印。最后一个印在背面，按印的人坚持与其他人隔开。“我只求他们把我丈夫从死人里删掉。”'
+    ],
+    [
+        'bi-t12-conquer',
+        'bi12_chalk',
+        '🗝️',
+        '铜钥匙上的粉笔灰',
+        '西营演习结束前取回北库钥匙。',
+        '瓦罗在钥匙上刻了个短横。演习换防时，北库管事摸到这道刻痕就放人进去，直到有人拿着一把木钥匙也进了库。'
+    ],
+    [
+        'bi-13-oppose',
+        'bi13_blood_oath_badge',
+        '⚜️',
+        '暗红鸢尾誓章',
+        '马库斯在王都外门收起瓦罗的旧章。',
+        'A-091。汗、锈与血把釉面浸成暗红，背面嵌着一缕细线。十四年前，两个人同住一顶帐篷，马库斯替他缝的。'
+    ],
+    [
+        'bi-14-flower',
+        'bi14_pot',
+        '🪻',
+        '碎陶盆',
+        '从南街染坊撤人，带上窗台的花。',
+        '碎片背面用炭写着“三楼，两个，走不了”。有些人家花盆朝外，有些朝里。街上经过的军队都说，那是欢迎他们的。'
+    ],
+    [
+        'bi-15-throne',
+        'bi15_box',
+        '🗃️',
+        '塞维鲁的锡盒',
+        '进入王座厅前到北书房查锡盒。',
+        '一枚崭新的 A-051，底下压着摄政父亲的旧抚恤申请。退回，退回，退回。第四回的批语是“逾期”。'
+    ]
+];
+
+export const BLOOD_IRIS_COLLECTIBLES = witnesses.map(([scenarioId, id, emoji, name, hint, description], i) => ({
+    scenarioId,
+    id,
+    emoji,
+    name,
+    hint,
+    description,
+    order: i + 1
+}));
 
 export function collectiblesForScenario(scenarioId) {
-    return BLOOD_IRIS_COLLECTIBLES
-        .filter(item => item.scenarioId === scenarioId)
-        .map(({ id, name, emoji, description }) => ({ id, name, emoji, description }));
+    return BLOOD_IRIS_COLLECTIBLES.filter(item => item.scenarioId === scenarioId).map(({ id, name, emoji, description }) => ({
+        id,
+        name,
+        emoji,
+        description
+    }));
+}
+
+function dossier(id, name, orders, testimony, benefit) {
+    return { id, name, orders, testimony, benefit, ids: orders.map(n => BLOOD_IRIS_COLLECTIBLES[n - 1].id) };
+}
+
+export const DOSSIERS = [
+    dossier(
+        'grain',
+        '四十个月',
+        [1, 2, 3],
+        '磨坊主口述 · “我捏着两边的收条去领钱。柜上说都认，只能兑一次。我说那天你们可是吃了两回。”',
+        '第 4 关 · 粮队折返，守城军费增加 12 金。'
+    ),
+    dossier(
+        'trail',
+        '没人领路',
+        [6, 7, 8],
+        '裁缝口述 · “他问我，毡子缠几层，隔着冬手套还能摸出底下有几道刻痕。我拿他自己的手试的。”',
+        '第 10 关 · 旧路重现，伊蕾妮每轮多 2 点移动力。'
+    ),
+    dossier(
+        'hand',
+        '谁的笔迹',
+        [4, 5, 9],
+        '伊蕾妮笔录 · “我从前替他抄公文。那封家书他自己写，写一半就停了，说我弟弟不会用‘谨启’。”',
+        '第 11 关 · 书记带来副本，开局多一支东境骑队。'
+    ),
+    dossier(
+        'watch',
+        '换岗之前',
+        [10, 11, 12],
+        '值更人补述 · “那晚我被调去北库。回来时，门已经关了。三年后我在渡口按了手印，头一次有人肯听我讲完。”',
+        '第 13 关 · 北库旧识响应，南北工兵各得 2 点移动力。'
+    ),
+    dossier(
+        'arrears',
+        '逾期',
+        [13, 14, 15],
+        '财政官附记 · “王室欠款按申请日排。第一笔领钱的是旧摄政的家属。厅里静了一会儿，有人喊，接着念。”',
+        '第 15 关 · 查北书房时随行队伍恢复 25% 生命，听取财政官的证词。'
+    )
+];
+
+export function dossierComplete(id) {
+    return DOSSIERS.find(item => item.id === id).ids.map(collectible => ({ kind: 'collectibleUnlocked', collectible }));
 }

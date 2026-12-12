@@ -16,7 +16,6 @@ test-results/
 auth-config.json
 admin-config.json
 .env
-prototype/3d-battlefield/screenshots/
-prototype/akros-rpg/screenshots/
+/prototype/
 artifacts/
 .tmp-*/

@@ -286,6 +286,7 @@ function evalCondition(cond, ctx) {
             if (!area) return false;
             const keys = new Set((area.tiles || []).map(tile => coordKey(tile.q, tile.r)));
             const count = gameState.tiles.filter(tile => keys.has(coordKey(tile.q, tile.r)) && tile.unit
+                && (!cond.target || targetIncludesUnit(config, cond.target, tile.unit.id))
                 && (!cond.camp || campKeyOf(tile.unit.camp) === cond.camp)
                 && (!cond.type || tile.unit.type === cond.type)
                 && (!cond.specializationKey || tile.unit.specializationKey === cond.specializationKey)).length;
@@ -461,6 +462,7 @@ function runAction(action, ctx) {
         }
         case 'setWeather': {
             const previousWeather = gameState.weather;
+            gameState._campaignWeatherCycle = action.weather === 'cycle';
             if (action.weather === 'cycle') { gameState.weather = 'clear'; gameState.lastWeather = null; }
             else { gameState.lastWeather = gameState.weather; gameState.weather = action.weather; }
             if (gameState.weather !== previousWeather) updateAllFogOfWar(gameState);
@@ -482,6 +484,7 @@ function runAction(action, ctx) {
         case 'setInteractionState': gameState.interactionStates[action.interactable] = action.state; break;
         case 'setMechanicEnabled':
             if (setMechanicEnabled(gameState, action.mechanic, action.enabled)) {
+                if (action.mechanic === 'fogOfWar') gameState.skirmishFog = action.enabled !== false;
                 if (['fogOfWar', 'weatherEffects', 'alliedVision'].includes(action.mechanic)) {
                     updateAllFogOfWar(gameState);
                 }
@@ -619,7 +622,9 @@ export function createTriggerFlow(config, api) {
                 handled = true;
                 if (api.isResultShown()) return true;
             }
-            autoResolve();
+            // 改目标会同步派发 objectiveChanged。等外层动作完整执行，避免在
+            // 完成旧目标和激活下一阶段之间提前判胜、吞掉结局及跨关变量。
+            if (state.dispatchFrames.length === 1) autoResolve();
             return handled || api.isResultShown();
         } finally {
             state.dispatchFrames.pop();

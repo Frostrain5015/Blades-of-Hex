@@ -1,3 +1,5 @@
+import { exerciseIris } from './lib/bloodIrisFlow.mjs';
+import { playDrill } from './lib/playDrill.mjs';
 import { newGamePage, waitFor, sleep, Reporter } from './lib/helpers.mjs';
 
 async function clickTile(page, q, r) {
@@ -44,12 +46,12 @@ export async function run(browser) {
     R.assert(true, '单人战役拥有独立大厅页签');
     R.assert((await page.textContent('#campaignChronicleTitle')).trim() === '染血的鸢尾花', '第一部传记名为《染血的鸢尾花》');
     R.assert((await page.textContent('.campaign-chronicle-index')).includes('将星列传'), '传记档案编号正确');
-    R.assert((await page.textContent('#campaignCollectiblesBtn')).includes('0/2'), '关卡列表右上角显示收藏物入口与当前收集进度');
+    R.assert((await page.textContent('#campaignCollectiblesBtn')).includes('0/15'), '关卡列表右上角显示收藏物入口与当前收集进度');
     await page.click('#campaignCollectiblesBtn');
     R.assert(await page.locator('#campaignCollectiblesOverlay').isVisible()
         && await page.locator('#campaignLobbyContent #campaignCollectiblesOverlay').count() === 0
-        && await page.locator('.campaign-collectible-slot.is-locked').count() === 2
-        && (await page.textContent('.campaign-collectible-name')).trim() === '未知收藏物',
+        && await page.locator('.campaign-collectible-slot.is-locked').count() === 15
+        && (await page.textContent('.campaign-collectible-name')).trim() === '花与剑',
     '收藏物以根层独立弹窗展示，未获得条目保持未知且不提前泄露剧情说明');
     await page.click('#campaignCollectiblesCloseBtn');
     const objectiveHighlightContract = await page.evaluate(async () => {
@@ -99,11 +101,9 @@ export async function run(browser) {
         const captain = createUnit(config.units.find(unit => unit.id === 'petra_gate_guard'));
         const ireneSpec = config.units.find(unit => unit.id === 'irene_courier');
         const irene = createUnit(ireneSpec);
-        const beginDefense = config.triggers.find(trigger => trigger.id === 'begin_defense');
-        const evacuationReady = config.triggers.find(trigger => trigger.id === 'evacuation_ready');
-        const reachesTunnel = config.triggers.find(trigger => trigger.id === 'irene_reaches_tunnel');
-        const tunnelTiles = config.areas.find(area => area.id === 'secret_tunnel')?.tiles || [];
-        const reinforcementWaves = config.triggers.filter(trigger => trigger.id.startsWith('expedition_wave_'));
+        const evacuationReady = config.triggers.find(trigger => trigger.id === 'east');
+        const tunnel = config.interactables.find(it => it.id === 'tunnel');
+        const reinforcementWaves = config.triggers.filter(trigger => trigger.id.startsWith('wave_'));
         const reinforcementIds = reinforcementWaves.flatMap(trigger => trigger.do
             .filter(action => action.kind === 'spawnUnits')
             .flatMap(action => action.units.map(unit => unit.id)));
@@ -126,31 +126,23 @@ export async function run(browser) {
             irene: { commander: irene.commander, name: irene.getCommanderDisplayName(), portrait: irene.getCommanderPortraitId(), identity: irene.isCommanderUnit },
             ireneGuidance: {
                 readyToInvestigate: ireneSpec.canAct === true,
-                objectiveNamesUnit: config.objectives.escort_irene.detail.includes('标有“伊蕾妮”'),
-                singlePlainEntrance: tunnelTiles.length === 1
-                    && tunnelTiles[0].q === 9 && tunnelTiles[0].r === -2
-                    && !config.board.terrain.some(tile => tile.q === 9 && tile.r === -2),
+                objectiveNamesUnit: config.objectives.escape.detail.includes('伊蕾妮'),
+                singlePlainEntrance: tunnel.unitIds.join() === 'irene_courier' && tunnel.q === 8 && tunnel.r === 0
+                    && !config.board.terrain.some(tile => tile.q === 8 && tile.r === 0),
                 borderlessLargeCity: config.board.layout === 'borderless'
                     && config.board.cities.some(city => city.camp === 'petra' && city.radius === 2),
-                escalatingReinforcements: reinforcementWaves.length === 6
-                    && reinforcementWaves.map(trigger => trigger.when[0].turn || 0).join(',') === '0,1,2,3,4,5'
-                    && reinforcementIds.length === 12 && new Set(reinforcementIds).size === 12
-                    && config.objectives.hold_west_gate.detail.includes('六轮'),
-                identifiesAndHighlights: beginDefense.do.some(action => action.kind === 'showStep'
-                    && action.highlight?.tiles?.some(tile => tile.q === 9 && tile.r === -2)),
-                archivesHighlighted: config.objectives.burn_archives.highlight?.tiles?.length === 3,
+                escalatingReinforcements: reinforcementWaves.map(t => t.when[0].turn+1).join() === '3,5,7,9'
+                    && reinforcementIds.length === 12 && new Set(reinforcementIds).size === 12,
+                identifiesAndHighlights: config.objectives.escape.highlight.tiles.some(t => t.q===tunnel.q && t.r===tunnel.r),
+                archivesHighlighted: config.objectives.papers.highlight?.tiles?.length === 3,
                 archivesRequireSpecialMovement: config.interactables.filter(item =>
-                    ['tax_register', 'garrison_roll', 'family_letters'].includes(item.id)).length === 3
-                    && config.collectibles.length === 0
-                    && config.interactables.filter(item =>
-                        ['tax_register', 'garrison_roll', 'family_letters'].includes(item.id))
-                        .every(item => item.unitIds?.join(',') === 'cato_defender,irene_courier'
-                        && !item.collectibleId),
-                tunnelTriggerInitiallyOff: reachesTunnel.enabled === false,
-                unlocksAfterCitywidePreparation: evacuationReady.when.some(condition => condition.variable === 'archives_burned')
-                    && evacuationReady.when.some(condition => condition.variable === 'beacons_lit')
-                    && evacuationReady.do.some(action => action.kind === 'setTriggerEnabled'
-                        && action.trigger === 'irene_reaches_tunnel' && action.enabled === true)
+                    ['tax_register', 'garrison_roll', 'family_letters'].includes(item.id)
+                    && item.unitIds?.join(',') === 'cato_defender,irene_courier').length === 3
+                    && config.interactables.find(item=>item.id==='family_letters').collectibleId === 'bi04_family_letter',
+                tunnelInitiallyOff: tunnel.enabled === false,
+                unlocksAfterCitywidePreparation: evacuationReady.when.some(c=>c.objective==='papers')
+                    && evacuationReady.when.some(c=>c.objective==='beacons')
+                    && evacuationReady.do.some(a => a.interactable === 'tunnel' && a.state==='available')
             },
             male: await inspectAlpha('/img/commander_tr/NPC男.webp'),
             female: await inspectAlpha('/img/commander_tr/NPC女.webp'),
@@ -162,7 +154,7 @@ export async function run(browser) {
         && storyCommanderContract.cato.portrait === 'minister',
     '剧情将领名字覆盖玩法原型名，同时保留原型技能与立绘');
     R.assert(storyCommanderContract.captain.commander === null
-        && storyCommanderContract.captain.name === '佩特拉守备队长'
+        && storyCommanderContract.captain.name === '守备队长'
         && storyCommanderContract.captain.portrait === 'npcMale'
         && storyCommanderContract.captain.identity,
     '无玩法原型的自创人物仍作为剧情将领挂载');
@@ -171,7 +163,7 @@ export async function run(browser) {
         && storyCommanderContract.irene.portrait === 'npcFemale'
         && storyCommanderContract.irene.identity
         && Object.values(storyCommanderContract.ireneGuidance).every(Boolean),
-    '《不归城》使用无边大型城市，完成全城准备后才开放伊蕾妮撤离，并由六轮援军持续施压');
+    '《不归城》使用无边大型城市，完成全城准备后才开放伊蕾妮撤离，并由四批援军持续施压');
     R.assert(storyCommanderContract.male.corner === 0 && storyCommanderContract.male.center > 0
         && storyCommanderContract.female.corner === 0 && storyCommanderContract.female.center > 0
         && storyCommanderContract.npcPennantCrop.width === storyCommanderContract.npcPennantCrop.height,
@@ -180,20 +172,20 @@ export async function run(browser) {
         const { config } = await import('/campaign/content/bloodIris/bi-05-petra.js');
         const { BLOOD_IRIS_COLLECTIBLES } = await import('/campaign/content/bloodIris/collectibles.js');
         const { resolveInteractableMove } = await import('/campaign/runtime/interactions.js');
-        const interaction = config.interactables[0];
+        const interaction = config.interactables.find(it=>it.id==='archive_ashes');
         const states = { [interaction.id]: 'available' };
-        const exact = resolveInteractableMove(config, states, 'marcus_assault', { q: 0, r: 0 });
-        const wrongUnit = resolveInteractableMove(config, states, 'titus_assault', { q: 0, r: 0 });
-        const adjacent = resolveInteractableMove(config, states, 'marcus_assault', { q: 1, r: 0 });
+        const exact = resolveInteractableMove(config, states, 'marcus_assault', interaction);
+        const wrongUnit = resolveInteractableMove(config, states, 'spear', interaction);
+        const adjacent = resolveInteractableMove(config, states, 'marcus_assault', { q: 1, r: 1 });
         return {
-            catalogKeepsChapterEvidence: BLOOD_IRIS_COLLECTIBLES.length === 2
+            catalogKeepsChapterEvidence: BLOOD_IRIS_COLLECTIBLES.length === 15
                 && BLOOD_IRIS_COLLECTIBLES.some(item => item.id === 'bi13_blood_oath_badge')
                 && config.collectibles.length === 1
                 && config.collectibles[0].id === 'bi05_charred_silk',
             exactSpecialUnitWorks: exact?.allowed === true && exact.item.collectibleId === 'bi05_charred_silk',
             wrongUnitBlocked: wrongUnit?.allowed === false,
             adjacentBlocked: adjacent === null,
-            objectiveHighlightsExactPoint: config.objectives.inspect_ashes.highlight?.tiles?.some(tile => tile.q === 0 && tile.r === 0)
+            objectiveHighlightsExactPoint: config.objectives.ashes.highlight?.tiles?.some(tile => tile.q === 1 && tile.r === 2)
         };
     });
     R.assert(Object.values(collectibleContract).every(Boolean),
@@ -676,6 +668,8 @@ export async function run(browser) {
     if (await page.locator('#rainCityLevelBtn').count() === 0) {
         R.assert((await page.textContent('.campaign-level-card')).includes('花与剑'), '战役大厅展示当前正式教学关《花与剑》');
         R.assert(await page.locator('.campaign-start-btn').count() === 0, '关卡卡片直接进入战役，不再渲染重复的进入按钮');
+        const { passed, failures } = await page.evaluate(exerciseIris);
+        R.assert(!failures.length && passed.length === 23, '四章主线、分支和两种结局均可到达 ' + JSON.stringify(failures));
         const sequentialLock = await page.evaluate(async () => {
             const storageKey = 'bladesOfHex.campaign.bloodIris';
             const { refreshCampaignLobbyProgress } = await import('/campaign/lobby.js');
@@ -716,7 +710,7 @@ export async function run(browser) {
         });
         await page.click('#campaignCollectiblesBtn');
         await page.locator('.campaign-collectible-slot.is-unlocked').hover();
-        R.assert((await page.textContent('#campaignCollectibleDetailName')).trim() === '焦黑帛书残片'
+        R.assert((await page.textContent('#campaignCollectibleDetailName')).trim().includes('焦黑帛书残片')
             && (await page.textContent('#campaignCollectibleDetailDescription')).includes('君侧之人'),
         '已获得收藏物以 Emoji 陈列，悬停可查看剧情说明');
         await page.click('#campaignCollectiblesCloseBtn');
@@ -809,7 +803,7 @@ export async function run(browser) {
         '阵营列表隐藏空备注并显示外交 emoji；SVG 旗帜以无圆角 3:2 大尺寸呈现');
         await page.click('#factionListClose');
 
-        // v4 教学关完整路径：开场三页 → 选择 → 移动 → 攻击 → 三回合穿越大校场 → 授章七页。
+        // 开场三页，真实点击提图斯，随后用游戏合法移动和攻击列表完成合练。
         await advanceCampaignDialogue(page);
         await advanceCampaignDialogue(page);
         await advanceCampaignDialogue(page);
@@ -832,104 +826,16 @@ export async function run(browser) {
             && selectionFlagPresentation?.borderRadius === '0px'
             && selectionFlagPresentation?.objectFit === 'contain',
         '左上角属性栏直接使用原始 900×600 SVG，保持无圆角 3:2 矢量显示');
-        await clickTile(page, -1, 2);
-        await sleep(260);
-        await clickTile(page, 0, 2);
-        await sleep(260);
-        await advanceCampaignDialogue(page);
-        await advanceCampaignDialogue(page);
-
-        // 第一回合：两名尚未行动的新兵进入中央草道。
-        await clickTile(page, -2, 3);
-        await clickTile(page, -1, 1);
-        await sleep(260);
-        await clickTile(page, -3, 2);
-        await clickTile(page, -2, 0);
-        await sleep(260);
-
-        await page.click('#endTurnBtn');
-        await sleep(100);
-        await page.evaluate(() => document.getElementById('confirmYes')?.click());
-        await sleep(500);
-        await page.evaluate(() => {
-            const overlay = document.getElementById('turnTransitionOverlay');
-            if (overlay?.offsetParent) overlay.click();
-        });
-
-        // 第二回合：三人沿开阔主路推进，最右侧新兵先抵达授章区。
-        await clickTile(page, -1, 1);
-        await clickTile(page, 0, -1);
-        await sleep(260);
-        await clickTile(page, -1, 2);
-        await clickTile(page, 0, 0);
-        await sleep(260);
-        await clickTile(page, -2, 0);
-        await clickTile(page, -1, -2);
-        await sleep(260);
-
-        await page.click('#endTurnBtn');
-        await sleep(100);
-        await page.evaluate(() => document.getElementById('confirmYes')?.click());
-        await sleep(500);
-        await page.evaluate(() => {
-            const overlay = document.getElementById('turnTransitionOverlay');
-            if (overlay?.offsetParent) overlay.click();
-        });
-
-        // 第三回合：最后两人进入列队区，满足全员授章条件。
-        await clickTile(page, 0, -1);
-        await clickTile(page, 1, -3);
-        await sleep(260);
-        await clickTile(page, 0, 0);
-        await clickTile(page, 0, -2);
-        await sleep(260);
-        const t1Formation = await page.evaluate(async () => {
-            const { gameState } = await import('/js/state.js');
-            const ids = ['recruit_sword', 'recruit_flower', 'recruit_banner'];
-            const units = ids.map(id => {
-                const tile = gameState.tiles.find(item => item.unit?.id === id);
-                return { id, q: tile?.q, r: tile?.r, remainingMP: tile?.unit?.remainingMP };
-            });
-            return { units, objectiveStates: gameState.objectiveStates, levelVariables: gameState.levelVariables };
-        });
-        R.assert(t1Formation.units.some(unit => unit.q === -1 && unit.r === -2)
-            && t1Formation.units.some(unit => unit.q === 0 && unit.r === -2)
-            && t1Formation.units.some(unit => unit.q === 1 && unit.r === -3),
-        `三名新兵经过跨回合行军后全部抵达授章区（${JSON.stringify(t1Formation)}）`);
-        await waitFor(() => page.evaluate(async () => {
-            const { gameState } = await import('/js/state.js');
-            return gameState._inlineStepData?.text?.includes('三名新兵') === true;
-        }),
-            5000, '全员列队后的授章对白');
-        await advanceCampaignDialogue(page);
-        const promotionPresentation = await page.evaluate(async () => {
-            const { gameState } = await import('/js/state.js');
-            const recruitIds = ['recruit_sword', 'recruit_flower', 'recruit_banner'];
-            return {
-                ranks: recruitIds.map(id => gameState.tiles.find(tile => tile.unit?.id === id)?.unit?._rank),
-                experience: recruitIds.map(id => gameState.tiles.find(tile => tile.unit?.id === id)?.unit?._xp),
-                text: gameState._inlineStepData?.text || ''
-            };
-        });
-        R.assert(promotionPresentation.ranks.every(rank => rank === 1)
-            && promotionPresentation.experience.every(xp => xp >= 5)
-            && promotionPresentation.text.includes('完成晋升'),
-        `授章为三名新兵实际增加经验并触发一级晋升（${JSON.stringify(promotionPresentation)}）`);
-        await advanceCampaignDialogue(page);
-        const severusDialoguePresentation = await page.evaluate(async () => {
-            const portrait = document.getElementById('campaignSpeakerPortrait');
-            await portrait.decode();
-            return {
-                speaker: document.getElementById('campaignSpeakerName').textContent.trim(),
-                portraitLoaded: portrait.naturalWidth > 0 && decodeURI(portrait.src).endsWith('/img/commander/谋士.webp')
-            };
-        });
-        R.assert(severusDialoguePresentation.speaker === '塞维鲁'
-            && severusDialoguePresentation.portraitLoaded,
-        '授章对白由地图上的塞维鲁发言，并正确使用谋士立绘');
-        for (let index = 0; index < 6; index++) await advanceCampaignDialogue(page);
+        const drill = await page.evaluate(playDrill);
+        R.assert(drill.moves > 30 && drill.shots >= 5 && drill.step.includes('A-411'),
+            '三阶段校场演习通过实际寻路、攻击和换轮进入授章仪式');
+        await sleep(300);
+        R.assert((await page.textContent('#campaignSpeakerName')).trim()==='塞维鲁'
+            && await page.locator('#campaignSpeakerPortrait').evaluate(img=>img.naturalWidth>0),
+            '授章仪式显示塞维鲁及其立绘');
+        for(let i=0;i<6;i++) await advanceCampaignDialogue(page);
         await waitFor(() => page.evaluate(() => document.getElementById('campaignResultOverlay')?.classList.contains('show')), 5000, '《花与剑》完成结算');
-        R.assert((await page.textContent('#campaignResultTitle')).includes('花与剑'), '《花与剑》v4 可按教学路径完整通关');
+        R.assert((await page.textContent('#campaignResultTitle')).includes('花与剑'), '《花与剑》可按教学路径完整通关');
         const standardTopbarAfterCampaign = await page.evaluate(async () => {
             const state = await import('/js/state.js');
             const { updateUI } = state;

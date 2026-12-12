@@ -175,7 +175,10 @@ function _drawBorderGlow(ctx, color, bw, w, h) {
 function drawCampaignObjectiveHighlights(now) {
     if (!gameState.campaignMode || gameState.gameOver) return;
     const config = gameState._campaignFactionConfig;
-    const targets = resolveActiveObjectiveHighlightTiles(config, gameState.objectiveStates, gameState.tileMap);
+    const focus = gameState._campaignObjectiveFocus;
+    const focusId = focus?.until > performance.now() && gameState.objectiveStates?.[focus.id] === 'active' ? focus.id : null;
+    const targets = resolveActiveObjectiveHighlightTiles(config, gameState.objectiveStates, gameState.tileMap,
+        config?.chronicleId === 'blood-iris' ? gameState.interactionStates : undefined, focusId);
     if (!targets.length) return;
 
     const baseRadius = HEX_SIZE * 0.78;

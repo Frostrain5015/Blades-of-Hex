@@ -11,6 +11,7 @@ import { COMMANDER_CONFIG } from '../rules/commanders.js';
 import { resolveInteractableMove } from '../campaign/runtime/interactions.js';
 import { setResultFlagPreview } from './resultFlagPreview.js';
 import { finalizeMatchRecording } from './matchRecorder.js';
+import { getRound } from '../rules/turns.js';
 
 let sharedController = null;
 
@@ -34,6 +35,13 @@ export function createCampaignController({ onRetry, onReturn }) {
         .map(id => document.getElementById(id));
     const holeBorder = document.getElementById('tutorialHoleBorder');
     const objectiveHud = document.getElementById('campaignObjectiveHud');
+    const objectiveToggle = document.createElement('button');
+    objectiveToggle.type = 'button';
+    objectiveToggle.addEventListener('click', () => {
+        const folded = objectiveHud.classList.toggle('is-folded');
+        objectiveToggle.setAttribute('aria-expanded', String(!folded));
+    });
+    objectiveHud?.querySelector('.campaign-objective-kicker')?.replaceChildren(objectiveToggle);
     const objectiveTitle = document.getElementById('campaignObjectiveTitle');
     const objectiveDetail = document.getElementById('campaignObjectiveDetail');
     const optionalList = document.getElementById('campaignOptionalObjectives');
@@ -55,6 +63,13 @@ export function createCampaignController({ onRetry, onReturn }) {
 
     let activeScenario = null;
     let activeFlow = null;
+    const dialogueQueue = [];
+    let dismissingDialogue = false;
+
+    function updateRoundLabel() {
+        const limit = activeScenario?.turnLimit;
+        objectiveToggle.textContent = limit ? `任务 · 第 ${getRound(gameState)} / ${limit} 轮` : '任务目标';
+    }
 
     // 将触发器动作中的内联字段归一化为步骤对象
     function _inlineStepFromAction(action) {
@@ -73,9 +88,10 @@ export function createCampaignController({ onRetry, onReturn }) {
     }
 
     function dismissUnresolvedStep(next) {
+        dismissingDialogue = true;
         const unresolvedStep = gameState._inlineStepData;
         const label = next || '__chain_end__';
-        console.warn(`[campaign] 剧情跳转「${label}」没有被接收，已淡出对白并解除操作锁。`);
+        if (next) console.warn(`[campaign] 剧情跳转「${label}」没有被接收，已淡出对白并解除操作锁。`);
         const token = ++transitionToken;
         clearTimeout(transitionTimer);
         clearTimeout(transitionCleanupTimer);
@@ -109,7 +125,8 @@ export function createCampaignController({ onRetry, onReturn }) {
         } else {
             // 没有 next = 链尾；如无收尾触发器，淡出而不是把对白和操作锁留在画面上。
             const handled = activeFlow?.onAdvance?.('__chain_end__') === true;
-            if (!handled) dismissUnresolvedStep('__chain_end__');
+            if (!handled && dialogueQueue.length) showStep(dialogueQueue.shift());
+            else if (!handled) dismissUnresolvedStep();
         }
     }
 
@@ -227,20 +244,19 @@ export function createCampaignController({ onRetry, onReturn }) {
         // 显示当前目标之外的其他目标（含支线）
         const allObj = activeScenario?.objectives || {};
         const statuses = gameState.objectiveStates || {};
-        optionalList.replaceChildren(...Object.keys(allObj).filter(id => id !== key && (statuses[id] || 'hidden') !== 'hidden').map(id => {
+        optionalList.replaceChildren(...Object.keys(allObj).filter(id => id !== key && statuses[id] === 'active').map(id => {
             const o = allObj[id];
-            const item = document.createElement('span');
+            const item = document.createElement('button');
+            item.type = 'button';
             item.dataset.objective = id;
-            item.textContent = `${o.main ? '★' : '◇'} ${o.title || o.detail || id}`;
+            item.textContent = `${o.main ? '◆' : '◇'} ${o.title || o.detail || id}`;
+            item.title = o.detail || '查看目标';
+            item.addEventListener('click', () => {
+                updateObjectives(id);
+                gameState._campaignObjectiveFocus = { id, until: performance.now() + 3400 };
+            });
             return item;
         }));
-        optionalList.querySelectorAll('[data-objective]').forEach(item => {
-            const status = statuses[item.dataset.objective] || 'active';
-            const icon = status === 'completed' ? '✓' : status === 'failed' ? '✕' : '○';
-            item.classList.toggle('complete', status === 'completed');
-            item.classList.toggle('failed', status === 'failed');
-            item.textContent = `${icon} ${item.textContent.replace(/^[^\s]+\s*/, '')}`;
-        });
         objectiveHud.classList.add('show');
     }
 
@@ -250,19 +266,15 @@ export function createCampaignController({ onRetry, onReturn }) {
         if (!gameState.objectiveStates) gameState.objectiveStates = {};
         gameState.objectiveStates[id] = status;
         const allObj = activeScenario?.objectives || {};
-        if (status === 'active') {
+        if (status === 'active' && (allObj[id]?.main || !activeObjectiveId)) {
             updateObjectives(id);
         } else if (activeObjectiveId === id) {
-            const nextActive = Object.keys(allObj).find(key => gameState.objectiveStates[key] === 'active') || '';
+            const available = Object.keys(allObj).filter(key => gameState.objectiveStates[key] === 'active');
+            const nextActive = available.find(key => allObj[key].main) || available[0] || '';
             if (nextActive) updateObjectives(nextActive);
             else objectiveHud?.classList.remove('show');
         } else if (activeObjectiveId) {
             updateObjectives(activeObjectiveId);
-        }
-        const el = optionalList?.querySelector(`[data-objective="${CSS.escape(id)}"]`);
-        if (el) {
-            el.classList.toggle('complete', status === 'completed');
-            el.textContent = `${status === 'completed' ? '✓' : status === 'failed' ? '✕' : '◇'} ${el.textContent.replace(/^[◇✓✕]\s*/, '')}`;
         }
         // 弹出任务通知卡片
         if (status === 'completed' || status === 'failed') {
@@ -316,6 +328,7 @@ export function createCampaignController({ onRetry, onReturn }) {
     }
 
     function showStep(nextOrStep, { immediate = false } = {}) {
+        dismissingDialogue = false;
         if (!active || !nextOrStep) return;
         // 内联步骤：触发器动作直接携带所有字段
         const step = _inlineStepFromAction(nextOrStep);
@@ -416,7 +429,13 @@ export function createCampaignController({ onRetry, onReturn }) {
         getStepId: () => stepId,
         setStepId: (id) => { stepId = id; },
         showStep,
-        showInlineStep: (action, opts) => showStep(action, opts),
+        showInlineStep(action, opts) {
+            // 一次移动可能同时交卷、触发支线与下一阶段。让读者读完正在说的那句。
+            if (activeScenario?._config?.chronicleId === 'blood-iris' && !opts.immediate
+                && overlay.classList.contains('show') && gameState._inlineStepData && !dismissingDialogue) {
+                dialogueQueue.push(action);
+            } else showStep(action, opts);
+        },
         updateObjectives,
         setActiveObjective: updateObjectives,
         setObjectiveStatus,
@@ -443,6 +462,9 @@ export function createCampaignController({ onRetry, onReturn }) {
         }
         active = true;
         resultShown = false;
+        objectiveHud?.classList.remove('is-folded');
+        objectiveToggle.setAttribute('aria-expanded', 'true');
+        updateRoundLabel();
         resultOverlay.classList.remove('show');
         resultOverlay.setAttribute('aria-hidden', 'true');
         const firstActive = Object.keys(activeScenario?.objectives || {}).find(id => activeScenario.objectives[id].active !== false) || '';
@@ -460,6 +482,8 @@ export function createCampaignController({ onRetry, onReturn }) {
 
     function stop() {
         active = false;
+        dialogueQueue.length = 0;
+        delete gameState._campaignObjectiveFocus;
         stepId = '';
         activeObjectiveId = '';
         activeFlow?.dispose?.();
@@ -539,7 +563,10 @@ export function createCampaignController({ onRetry, onReturn }) {
     });
     on('input:commanderSkillUsed', (p) => activeFlow?.onSkillUsed?.(p));
     on('match:cityCaptured', (p) => activeFlow?.onCityCaptured?.(p));
-    on('turn:started', (p) => activeFlow?.onTurnStarted?.(p));
+    on('turn:started', (p) => {
+        if (active) updateRoundLabel();
+        activeFlow?.onTurnStarted?.(p);
+    });
     on('turn:ended', (p) => activeFlow?.onTurnEnded?.(p));
     on('match:combatStarted', (p) => activeFlow?.onCombatStarted?.(p));
     on('match:combatResolved', (p) => activeFlow?.onCombatResolved?.(p));

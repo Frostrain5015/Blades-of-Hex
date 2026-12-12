@@ -9,6 +9,7 @@ import { applyCommanderMount, resolveCommanderMount } from './storyCommanders.js
 import { canUnitOccupyTile } from '../../rules/movement.js';
 import { isLandTile } from '../../rules/surfaces.js';
 import { chooseDefaultSpecialization } from '../../rules/units.js';
+import { updateAllFogOfWar } from '../../js/fogOfWar.js';
 
 const COMMANDER_SLOTS = {
     player1: { id: 'commanderP1', confirmed: 'commanderP1Confirmed', deployed: 'commanderP1Deployed' },
@@ -55,6 +56,7 @@ export function buildBattlefieldFromConfig(config, gameState) {
 
     // ── 天气（'cycle'=标准循环，从晴天开始）──
     gameState.weather = config.weather === 'cycle' ? 'clear' : (config.weather || 'clear');
+    gameState._campaignWeatherCycle = config.weather === 'cycle';
     gameState.lastWeather = config.weather === 'cycle' ? null : gameState.weather;
 
     // ── 将领绑定（每阵营主将；标记为已确认/已部署，跳过选将阶段）──
@@ -126,5 +128,7 @@ export function buildBattlefieldFromConfig(config, gameState) {
     const landTileMap = new Map(landTiles.map(tile => [`${tile.q},${tile.r}`, tile]));
     gameState.campBorderEdges = computeCampBorders(landTiles, landTileMap);
 
+    gameState.skirmishFog = config.mechanics?.fogOfWar === true;
+    if (gameState.skirmishFog) updateAllFogOfWar(gameState);
     return { unitIds: placedIds };
 }

@@ -16,7 +16,7 @@ Full English Manual: **[Complete Game Rules & Mechanics Manual](docs/GAME_RULES.
 - **Dual AI Simulation**: Run AI-vs-AI matches directly in the browser or headless via CLI scripts for balance and regression testing.
 - **Local Hotseat**: Two players take turns on the same device.
 - **Online Multiplayer**: WebSocket rooms supporting 2-player and 3-player matches with reconnect recovery, rematches, room chat, and host-managed AI seats (`server/roomAi.js`).
-- **Star Chronicles (Campaigns) & Recruit Training**: Data-driven single-player scenarios (`campaign/catalog.js`) featuring dialogue, staged triggers, dynamic objectives, star ratings, collectibles, and optional server-backed profile sync. Currently registered content includes the *Bloodstained Iris* (`blood-iris`) chronicle (10 scenarios across Chapter 1, Chapter 2, and the BI-13 boss stage) plus standalone recruit training.
+- **Star Chronicles (Campaigns) & Recruit Training**. [*Bloodstained Iris*](campaign/content/bloodIris/chronicle.md) spans 15 scenarios across four chapters. Five collectible dossiers provide testimony and field support. Earlier decisions and the final hearing determine which of two endings plays. Standalone recruit training remains available.
 
 ### Combat, Economy, and Battlefield Systems
 
@@ -93,7 +93,7 @@ Additional developer scripts and utilities:
 - `scripts/exportUnchartedPassageV2.mjs`: Map export utility for `uncharted-passage`.
 - `campaign/terrain-preview-*.html` & `campaign/terrain-texture-preview.html`: Standalone Vite-built preview harnesses for terrain, water, actions, targeting, and air presentation.
 - `campaign/editor/`: Built-in data-driven campaign board and trigger editor.
-- `prototype/`: Standalone experimental prototypes (`3d-battlefield`, `akros-rpg`), excluded from production game builds.
+- `prototype/` is reserved for local experiments. Git ignores the entire directory.
 
 ### Local Agent Battle SDK (`tools/agentSdk.mjs`)
 

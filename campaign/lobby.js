@@ -13,13 +13,18 @@ function _currentChronicle() {
     return CHRONICLES[_index] || null;
 }
 
-function _levelCardHtml(level) {
+function _levelCardHtml(level, index, levels) {
     const ek = level.elementKey;
+    const chapter = level.chapterTitle && level.chapter !== levels[index - 1]?.chapter
+        ? `<h4 class="campaign-chapter">第${'一二三四'[level.chapter - 1]}章　${level.chapterTitle}</h4>` : '';
+    const rank = { teaching: '演练', elite: '精英', boss: '首领' }[level.type];
+    const subtitle = level.minutes ? `<small>${rank ? rank + ' · ' : ''}${level.theme}　约 ${level.minutes} 分钟</small>` : '';
     return `
-        <button id="${ek}LevelBtn" class="campaign-level-card" type="button"
+        ${chapter}
+        <button id="${ek}LevelBtn" class="campaign-level-card" data-rank="${level.type}" type="button"
                 aria-label="进入关卡：${level.label} ${level.title}">
             <span class="campaign-level-number">${level.label}</span>
-            <span class="campaign-level-copy"><strong>${level.title}</strong></span>
+            <span class="campaign-level-copy"><strong>${level.title}</strong>${subtitle}</span>
             <span class="campaign-level-rating" id="${ek}Rating" aria-label="尚未完成">☆☆☆</span>
         </button>`;
 }
@@ -51,14 +56,32 @@ function _renderInto(container, chronicle) {
     document.getElementById('campaignCollectiblesBtn')?.addEventListener('click', _openCollection);
 }
 
-function _setCollectionDetail(collectible) {
+function _setCollectionDetail(collectible, title) {
     const emoji = document.getElementById('campaignCollectibleDetailEmoji');
     const name = document.getElementById('campaignCollectibleDetailName');
     const description = document.getElementById('campaignCollectibleDetailDescription');
     if (!emoji || !name || !description) return;
     emoji.textContent = collectible?.emoji || '❔';
-    name.textContent = collectible?.name || '尚未选择收藏物';
-    description.textContent = collectible?.description || '获得收藏物后，将鼠标移到陈列格上查看它留下的剧情线索。';
+    name.textContent = title || collectible?.name || '尚未选择收藏物';
+    description.textContent = collectible?.description || '选中一件藏品，查看调查地点。';
+}
+
+function _showDossier(dossier, owned) {
+    const panel = document.getElementById('campaignDossier');
+    panel.replaceChildren();
+    panel.hidden = !dossier;
+    if (!dossier) return;
+    const total = dossier.ids.length;
+    const found = dossier.ids.filter(id => owned.has(id)).length;
+    const title = document.createElement('strong');
+    title.textContent = `案卷 · ${dossier.name}　${found}/${total}`;
+    const pages = document.createElement('p');
+    pages.textContent = found === total ? dossier.testimony : '相关关卡　' + dossier.orders.map((n, i) =>
+        (owned.has(dossier.ids[i]) ? '✓ ' : '') + String(n).padStart(2,'0')).join('　');
+    const reward = document.createElement('p');
+    reward.className = 'campaign-dossier-benefit';
+    reward.textContent = (found === total ? '已生效　' : '集齐解锁　') + dossier.benefit;
+    panel.append(title, pages, reward);
 }
 
 function _closeCollection() {
@@ -67,6 +90,28 @@ function _closeCollection() {
     overlay.classList.remove('show');
     overlay.setAttribute('aria-hidden', 'true');
     document.getElementById('campaignCollectiblesBtn')?.focus();
+}
+
+function _showHearing(chronicle, progress) {
+    const panel = document.getElementById('campaignHearing');
+    const hearing = chronicle.hearing;
+    panel.hidden = !hearing || !isScenarioUnlocked(chronicle.scenarios, chronicle.scenarios.at(-1).id, progress);
+    panel.open = false;
+    panel.replaceChildren();
+    if (panel.hidden) return;
+    const deeds = Object.entries(hearing.deeds);
+    const count = deeds.filter(([id]) => progress.variables[id]).length;
+    const title = document.createElement('summary');
+    title.textContent = `出庭记录　${count} / ${deeds.length}　·　查看历次选择`;
+    const help = document.createElement('p');
+    help.textContent = `至少有 ${hearing.quorum} 项记录，国王在终关公开旧案，庭议才能召开。重玩按该关最后一次胜利更新选择，保留最高星级。`;
+    const list = document.createElement('ul');
+    for (const [id, text] of deeds) {
+        const item = document.createElement('li');
+        item.textContent = (progress.variables[id] ? '✓ ' : '○ ') + text;
+        list.append(item);
+    }
+    panel.append(title, help, list);
 }
 
 function _openCollection() {
@@ -79,31 +124,52 @@ function _openCollection() {
     const collectibles = chronicle.collectibles || [];
     grid.replaceChildren();
 
-    let firstUnlocked = null;
+    let firstItem = null;
+    let selected = null;
+    const dossiers = chronicle.dossiers || [];
+    const complete = dossiers.filter(d => d.ids.every(id => unlocked.has(id))).length;
+    document.getElementById('campaignCollectiblesTitle').textContent = dossiers.length
+        ? `案卷与遗物　${complete} / ${dossiers.length}` : '收藏物陈列';
+    _showDossier(null, unlocked);
     for (const collectible of collectibles) {
         const owned = unlocked.has(collectible.id);
-        if (owned && !firstUnlocked) firstUnlocked = collectible;
+        const level = chronicle.scenarios.find(s => s.id === collectible.scenarioId);
+        const available = level && isScenarioUnlocked(chronicle.scenarios, level.id, progress);
+        const source = level ? `${level.label} · ${level.title}` : '';
+        const dossier = dossiers.find(d => d.ids.includes(collectible.id));
         const item = document.createElement('button');
         item.type = 'button';
         item.className = `campaign-collectible-slot${owned ? ' is-unlocked' : ' is-locked'}`;
-        item.setAttribute('aria-label', owned ? collectible.name : '尚未获得的收藏物');
+        item.setAttribute('aria-label', source + ' ' + (owned ? collectible.name : '尚未获得的收藏物'));
+        item.setAttribute('aria-pressed', 'false');
 
         const icon = document.createElement('span');
         icon.className = 'campaign-collectible-emoji';
-        icon.textContent = owned ? collectible.emoji : '❔';
+        icon.textContent = owned ? collectible.emoji : '⚜';
         const label = document.createElement('span');
         label.className = 'campaign-collectible-name';
-        label.textContent = owned ? collectible.name : '未知收藏物';
+        label.textContent = owned ? collectible.name : level?.title || '未知收藏物';
+        if (level) {
+            const number = document.createElement('small');
+            number.textContent = level.label;
+            item.appendChild(number);
+        }
         item.append(icon, label);
 
-        if (owned) {
-            const reveal = () => _setCollectionDetail(collectible);
-            item.addEventListener('pointerenter', reveal);
-            item.addEventListener('focus', reveal);
-            item.addEventListener('click', reveal);
-        } else {
-            item.disabled = true;
-        }
+        const reveal = () => {
+            if (selected === item) return;
+            selected?.setAttribute('aria-pressed', 'false');
+            selected = item;
+            item.setAttribute('aria-pressed', 'true');
+            _setCollectionDetail(owned ? collectible : {
+                emoji: '⚜', description: available ? collectible.hint : '解锁本关后可查看调查地点。'
+            }, owned ? [source, collectible.name].filter(Boolean).join('　') : source);
+            _showDossier(dossier, unlocked);
+        };
+        item.addEventListener('pointerenter', event => { if (event.pointerType === 'mouse') reveal(); });
+        item.addEventListener('focus', reveal);
+        item.addEventListener('click', reveal);
+        if (!firstItem || (owned && !firstItem.owned)) firstItem = { owned, reveal };
         grid.appendChild(item);
     }
 
@@ -113,7 +179,9 @@ function _openCollection() {
         empty.textContent = '这部传记尚未设置收藏物。';
         grid.appendChild(empty);
     }
-    _setCollectionDetail(firstUnlocked);
+    if (firstItem) firstItem.reveal();
+    else _setCollectionDetail(null);
+    _showHearing(chronicle, progress);
     overlay.classList.add('show');
     overlay.setAttribute('aria-hidden', 'false');
     document.getElementById('campaignCollectiblesCloseBtn')?.focus();
@@ -232,7 +300,7 @@ export function refreshCampaignLobbyProgress() {
             continue;
         }
 
-        levelBtn.setAttribute('aria-label', `进入关卡：${level.label} ${level.title}`);
+        levelBtn.setAttribute('aria-label', `进入关卡：${level.label} ${level.title}${level.minutes ? ' 约' + level.minutes + '分钟' : ''}`);
         levelBtn.removeAttribute('title');
         const completed = progress.completedScenarioIds.includes(level.id);
         const stars = completed ? (progress.scenarioStars[level.id] || 0) : 0;

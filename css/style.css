@@ -5127,6 +5127,19 @@ body {
 }
 .campaign-level-copy { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .campaign-level-copy strong { font: 700 14px 'Noto Serif SC', serif; letter-spacing: 1px; }
+.campaign-level-copy small { font: 11px/1.5 'Noto Serif SC', serif; opacity: .8; }
+.campaign-chapter {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 10px 0 1px;
+    font: 700 13px 'Noto Serif SC', serif;
+    color: #ecac79;
+    letter-spacing: 2px;
+}
+.campaign-chapter::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg, #b56c4099, transparent); }
+.campaign-level-card[data-rank="boss"] { border-left: 3px solid #a64625; background-image: linear-gradient(90deg, #9d3e1c25, transparent); }
+.campaign-level-card[data-rank="elite"] { border-left: 3px solid #9f784d; }
 .campaign-level-rating { color: #e97842; font-size: 13px; letter-spacing: 1px; white-space: nowrap; }
 
 /* 数据驱动关卡列表容器：关卡超出左栏时独立滚动，顶部导航保持可见。 */
@@ -5201,17 +5214,18 @@ body {
 .campaign-collectibles-close:focus-visible { color: #fff1d5; outline: none; border-color: rgba(241, 145, 87, .7); }
 .campaign-collectibles-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
-    gap: 10px;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 7px;
 }
 .campaign-collectible-slot {
     display: flex;
-    min-height: 118px;
+    position: relative;
+    min-height: 86px;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 11px;
-    padding: 13px 10px;
+    gap: 6px;
+    padding: 12px 3px 6px;
     color: #f4d7b2;
     text-align: center;
     border: 1px solid rgba(222, 117, 68, .24);
@@ -5219,18 +5233,20 @@ body {
     background: rgba(255, 255, 255, .025);
     transition: transform .18s ease, border-color .18s ease, background .18s ease;
 }
-.campaign-collectible-slot.is-unlocked { cursor: pointer; }
-.campaign-collectible-slot.is-unlocked:hover,
-.campaign-collectible-slot.is-unlocked:focus-visible {
+.campaign-collectible-slot { cursor: pointer; }
+.campaign-collectible-slot small { position: absolute; top: 5px; left: 7px; font: bold 10px Georgia, serif; color: #dba677; }
+.campaign-collectible-slot[aria-pressed="true"],
+.campaign-collectible-slot:hover,
+.campaign-collectible-slot:focus-visible {
     outline: none;
     transform: translateY(-3px);
     border-color: rgba(240, 126, 66, .7);
     background: rgba(126, 39, 18, .24);
 }
 .campaign-collectible-slot.is-locked {
-    color: rgba(232, 211, 190, .27);
-    filter: grayscale(1);
+    color: rgba(232, 211, 190, .63);
 }
+.campaign-collectible-slot.is-locked .campaign-collectible-emoji { font: 32px/1.2 Georgia, serif; color: #b680585e; }
 .campaign-collectible-emoji,
 .campaign-collectible-detail-emoji {
     font-family: 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', sans-serif;
@@ -5250,12 +5266,19 @@ body {
 }
 .campaign-collectible-detail-emoji { font-size: 38px; text-align: center; }
 .campaign-collectible-detail strong { color: #f3c99d; font: 800 14px 'Noto Serif SC', serif; letter-spacing: 1px; }
-.campaign-collectible-detail p { margin: 5px 0 0; color: rgba(242, 218, 190, .62); font: 11px/1.7 'Noto Serif SC', serif; }
+.campaign-collectible-detail p, .campaign-dossier p { margin: 5px 0 0; color: #ead2b8cf; font: 13px/1.6 'Noto Serif SC', serif; }
+.campaign-dossier { margin: 12px 16px 0; color: #f3c99d; font: 700 14px 'Noto Serif SC', serif; }
+.campaign-dossier .campaign-dossier-benefit { color: #ecac79; }
+.campaign-hearing { padding-top: 12px; border-top: 1px solid #e4a46540; }
+.campaign-hearing summary { cursor: pointer; color: #f0b580; }
+.campaign-hearing ul { margin: 10px 0; padding: 0; list-style: none; columns: 2 218px; font: 13px/1.8 'Noto Serif SC', serif; }
 .campaign-collectibles-empty { grid-column: 1 / -1; color: rgba(242, 218, 190, .46); text-align: center; }
 
 @media (max-width: 520px) {
     .campaign-collectibles-panel { padding: 17px 14px; }
-    .campaign-collectibles-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .campaign-collectibles-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); max-height: 37vh; overflow-y: auto; }
+    .campaign-collectibles-header h3 { font-size: 18px; letter-spacing: 2px; }
+    .campaign-collectible-slot { min-height: 70px; }
     .campaign-collectible-detail { grid-template-columns: 42px 1fr; padding-inline: 8px; }
 }
 
@@ -5312,8 +5335,16 @@ body.campaign-lobby-active .chronicle-nav-btn { display: flex; }
 .campaign-objective-hud.show { opacity: 1; transform: translateX(0); }
 .campaign-objective-kicker { color: #dc7d4d; font-size: 8px; letter-spacing: 1.6px; }
 .campaign-objective-title { margin-top: 4px; font: 800 15px 'Noto Serif SC', serif; letter-spacing: 1px; }
-.campaign-objective-detail { margin-top: 4px; color: rgba(244, 222, 199, 0.62); font: 9px/1.5 'Noto Serif SC', serif; }
-.campaign-optional-objectives { display: flex; flex-direction: column; gap: 2px; margin-top: 7px; color: rgba(238, 172, 128, 0.48); font-size: 8px; }
+.campaign-objective-detail { margin-top: 4px; color: #f4dec7df; font: 12px/1.5 'Noto Serif SC', serif; }
+.campaign-optional-objectives { display: flex; flex-direction: column; gap: 3px; margin-top: 7px; color: #ecb38a; font-size: 11px; }
+.campaign-optional-objectives button { pointer-events: auto; font: inherit; color: inherit; padding: 2px 0; border: none; background: none; text-align: left; cursor: pointer; }
+.campaign-optional-objectives button:is(:hover, :focus-visible) { color: #ffe5bd; text-decoration: underline; text-underline-offset: 3px; }
+.campaign-objective-hud:not(.show) button { visibility: hidden; }
+.campaign-objective-kicker button { pointer-events: auto; border: 0; background: none; color: #eeb28d; cursor: pointer; font: 12px/1.4 'Noto Serif SC', serif; padding: 0; width: 100%; text-align: left; }
+.campaign-objective-kicker button::after { content: '收起 ︿'; float: right; }
+.campaign-objective-kicker button[aria-expanded="false"]::after { content: '展开 ﹀'; }
+.campaign-objective-hud.is-folded { width: min(188px, 36%); padding: 5px 10px; }
+.campaign-objective-hud.is-folded > :not(.campaign-objective-kicker) { display: none; }
 
 #tutorialCoach[data-campaign] {
     display: flex;

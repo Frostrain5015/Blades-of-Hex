@@ -141,14 +141,16 @@ test('誓章后的停手与追击是两个互斥战场命令并写入结局变�
     assert.ok(pursue.do.some(action => action.kind === 'setInteractionState' && action.interactable === 'order_spare_varo' && action.state === 'disabled'));
 });
 
-test('十四回合与五批纵深援军拉开 Boss 战体量并支撑十分钟以上压力', () => {
+test('三十二轮攻城期内有五批援军与西营反扑', () => {
     const waves = level.triggers.filter(trigger => trigger.id.startsWith('purple_wave_'));
     const waveText = waves.flatMap(trigger => trigger.do)
         .filter(action => action.kind === 'showStep')
         .map(action => action.text)
         .join('\n');
 
-    assert.ok(level.turnLimit >= 14);
+    assert.equal(level.turnLimit, 32);
+    assert.equal(triggerById.get('deadline').when[0].turn, level.turnLimit);
+    assert.equal(triggerById.get('covered').when[1].area, 'camp');
     assert.equal(waves.length, 5);
     assert.deepEqual(waves.map(trigger => trigger.when[0].turn), [2, 4, 6, 8, 10]);
     assert.match(waveText, /主力|集结钟|预备队/);
@@ -167,12 +169,12 @@ test('Boss 关额外包含可选军械库、真实剧情 Buff 和半血反击阶
     assert.ok(arsenalTriggers.every(trigger => trigger.do.some(action => action.kind === 'applyEffect' && action.target?.unit === 'siege_engine')));
     assert.ok(arsenalTriggers.every(trigger => trigger.do.some(action => action.kind === 'changeGold' && action.camp === 'crown' && action.value === 10)));
     assert.ok(arsenalTriggers.every(trigger => trigger.do.some(action => action.kind === 'spawnUnits' && action.units.length === 2)));
-    assert.ok(triggerById.get('take_north_powder').do.some(action => action.statMods?.atkPct === 0.3));
+    assert.ok(triggerById.get('take_north_powder').do.some(action => action.statMods?.atkPct === 30));
     assert.ok(triggerById.get('take_south_axles').do.some(action => action.statMods?.spdFlat === 2 && action.statMods?.hpFlat === 40));
     assert.ok(counterstroke.when.some(condition => condition.kind === 'unitHpCompare' && condition.value === 55));
     assert.ok(counterstroke.do.some(action => action.kind === 'applyEffect'
         && action.target?.unit === 'varo_iron_guard'
-        && action.statMods?.atkPct === 0.3
+        && action.statMods?.atkPct === 30
         && action.duration === 2));
 });
 
