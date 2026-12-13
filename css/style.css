@@ -4691,55 +4691,6 @@ body {
     animation: turnFadeIn 1s ease;
 }
 
-/* 战役剧情开场遮罩文字 */
-.campaign-intro-subtitle {
-    font-size: 14px;
-    color: rgba(255, 215, 0, 0.7);
-    letter-spacing: 4px;
-    margin-bottom: 12px;
-    animation: turnFadeIn 0.9s ease;
-}
-.campaign-intro-title {
-    font-size: 42px;
-    font-weight: bold;
-    color: #ede6d4;
-    letter-spacing: 6px;
-    text-shadow: 0 0 30px rgba(255, 215, 0, 0.15);
-    margin-bottom: 28px;
-    animation: campaignTitleIn 1s ease;
-}
-.campaign-intro-hint {
-    font-size: 12px;
-    color: #d8b78a;
-    letter-spacing: 3px;
-    animation: turnFadeIn 1.6s ease;
-}
-.campaign-briefing {
-    width: min(580px, 86vw);
-    font: 16px/1.95 'Noto Serif SC', 'Microsoft YaHei', serif;
-    color: #efe5d4;
-    margin-bottom: 22px;
-    text-wrap: pretty;
-}
-.campaign-briefing p { margin: 0; }
-.campaign-briefing p:first-child { padding-bottom: 16px; margin-bottom: 16px; border-bottom: 1px solid #d3ac674a; }
-.campaign-briefing p + p { display: grid; grid-template-columns: 5em 1fr; margin-top: 8px; font-size: 15px; }
-.campaign-briefing strong { color: #e5b876; font-weight: 700; }
-.turn-transition-overlay:has(.campaign-briefing) { overflow-y: auto; justify-content: safe center; padding: 20px 0; box-sizing: border-box; }
-.turn-transition-overlay:has(.campaign-briefing) > * { flex-shrink: 0; }
-@media (max-height: 560px), (max-width: 620px) {
-    .campaign-briefing { font-size: 14px; line-height: 1.65; margin-bottom: 12px; }
-    .campaign-briefing p + p { font-size: 13px; }
-    .campaign-briefing p:first-child { padding-bottom: 9px; margin-bottom: 8px; }
-    .campaign-intro-title { font-size: 26px; letter-spacing: 2px; margin-bottom: 10px; }
-    .campaign-intro-subtitle { letter-spacing: 1px; font-size: 12px; margin-bottom: 4px; }
-}
-
-@keyframes campaignTitleIn {
-    0%   { opacity: 0; transform: translateY(12px); }
-    100% { opacity: 1; transform: translateY(0); }
-}
-
 /* ---- 训练场教程 v2：严格状态机引导 ---- */
 #tutorialOverlay {
     position: fixed;

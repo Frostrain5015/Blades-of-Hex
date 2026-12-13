@@ -8,7 +8,6 @@ import {
     present,
     owned,
     compare,
-    record,
     round,
     set,
     mark,
@@ -25,13 +24,12 @@ import {
 } from './mission.js';
 
 import { petra } from './petra.js';
-const m = mission(4, 18, petra, {
+const m = mission(4, petra, {
     player: 'petra',
     enemy: 'expedition',
     home: 'petraAutonomy',
     away: 'aureliaKingdom',
-    budget: 22,
-    timeout: '东道口已被包围，最后一辆车没能出城。'
+    budget: 22
 });
 const home = (id, q, r, type, actor) => squad(id, 'petra', [q, r], type, 1, 100, actor);
 const red = (id, q, r, type, rank = 0) => squad(id, 'expedition', [q, r], type, rank);
@@ -54,9 +52,9 @@ m.deploy(
 m.variables({ evacuated: false }, 'campaign');
 m.variables({ held: false });
 m.briefing(
-    '这一关换个立场——你不再指挥攻城的王军，而是佩特拉城里的守军。围城第三十七天，城已是孤城。守将卡托心里清楚：王军破城后要找的，是那些帮过他、给过他粮的人。只要城里的税册、军籍、家书还在，士兵就能照着名册挨家挨户抓人。他要在城破前烧掉这些能指认人的档案，再给趁夜撤离的百姓点一条出路。',
-    '你指挥黄旗守军，两件事并行：让卡托或伊蕾妮走到税库、军籍处、信件室销毁三处档案；派守军点亮北、南两座烽火台给百姓指路。都办完后，送伊蕾妮带密匣从东边密道出城，并让卡托回主城西侧接应、守到第 11 轮。',
-    '主城中心不能落到王军手里，卡托和伊蕾妮必须活着，西门可以放弃。最早第 11 轮才能完成。送船户带百姓从南渡撤离是可选支线，每点一座烽火台，船户走得更快。'
+    '佩特拉被围的第三十七天，西门里又排起了长队。最早来的人天没亮就守在门洞里，怀里揣着家人的衣裳，等着认一认从城外送回来的伤兵。',
+    '在王都发来的公文里，佩特拉是一座抗命不肯交粮的城。守将卡托手里也有一本账。哪家开过仓，哪家借过车，哪家的儿子上了城墙，城里靠着这些人撑到今天，欠他们的每一笔，他都让书记仔细记下了。',
+    '这几天，来找卡托的人渐渐换了问法。先前还问欠下的饷钱几时能发，如今只问，等王军进了城，他们一家老小还能不能留在家里。'
 );
 m.objective(
     'papers',
@@ -218,8 +216,8 @@ m.ending(
     say('captain', '明早王军进来，头一个看见的就是这扇门！'),
     say('cato', '好。第一行刻大些，刻我的名字。')
 );
-m.star('boats', '送船户过南渡', record('evacuated'));
-m.star('guard', '西门守备队生还', alive('petra_gate_guard'));
+m.sideStar('boats', 'boat');
+m.holdStar('guard', '西门守备队生还', '保护西门守备队直到本关结束。可以让他们撤离西门。', 'hold', alive('petra_gate_guard'));
 
 export const config = m.finish({
     papers: { actors: ['cato_defender', 'irene_courier'], required: 3 },

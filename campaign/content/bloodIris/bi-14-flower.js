@@ -34,7 +34,6 @@ import {
 // 街垒可以分批拿下，居民要从两侧走回西门。停火与追击在这里兑现。
 const m = mission(
     14,
-    27,
     {
         placeNames: [
             { q: 0, r: -4, text: '北街' },
@@ -87,7 +86,7 @@ const m = mission(
             [4, 0]
         ]
     },
-    { weather: 'rain', budget: 28, locals: '外城住户', timeout: '内廷关门，最后一趟接人的车没能进城。' }
+    { weather: 'rain', budget: 28, locals: '外城住户' }
 );
 m.deploy(
     friend('marcus', -7, 0, 'infantry', 3),
@@ -117,9 +116,9 @@ m.deploy(
 m.variables({ varo_spared: false, civilians_safe: false, surrender_taken: false }, 'campaign');
 m.variables({ safe: 0, lost: 0 });
 m.briefing(
-    '王军穿过外城。几乎每户窗台都摆了一盆鸢尾，士兵们以为是欢迎国王的礼节。一位染坊主拦下马库斯，指着楼上几扇没打开的窗子——花盆朝外，是屋里有个走不动的人。每一盆花，就是一个等着接的人。',
-    '攻下南北两处街垒，获救的住户会听你指挥：送磨坊主去西北棚、染坊主去西南棚，至少一户，两户多一星；夺东边钟楼广场；让国王敲钟解除宵禁。马库斯去白旗旁受降是可选支线。',
-    '保护国王和马库斯，27 轮内完成。第 15 轮仍未脱困的住户会失散，两户都失散即失败。别攻击举白旗的队伍。'
+    '穿过外城门，队伍慢了下来。王都下起了雨，顺着屋檐淌下来的水把街面冲得干干净净。马库斯回头看了一眼，身后的士兵还在低头跨过门槛，谁也没催前头的人快走。',
+    '上回他们从东境回来，走的也是这条街。那天卖酒的小贩一路追着队伍跑，非要往每个路过的士兵手里塞一杯酒。如今铺子都上了门板，街边那几张长凳也收了进去。',
+    '提图斯倒还记得那家酒铺。他走到街角，抬头去找二楼那块画着葡萄的招牌。就在这时，他看见了窗台上的花。'
 );
 m.objective(
     'streets',
@@ -289,8 +288,8 @@ m.ending(
 );
 m.protect('marcus', '街垒失守。');
 m.protect('adrian', '国王没能走到钟楼。');
-m.star('homes', '两户全部安全撤出', record('civilians_safe'));
-m.star('truce', '接受降兵', record('surrender_taken'));
+m.sideStar('homes', ['mill', 'loom'], '两户全部安全撤出');
+m.sideStar('truce', 'truce');
 
 export const config = m.finish({
     bell: { actors: ['adrian'] },

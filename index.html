@@ -417,14 +417,12 @@
                                 <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 4 12 12M16 4 4 16"/></svg>
                             </button>
                         </header>
-                        <div class="mission-clock">
-                            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 2h12M4 18h12M6 2v4l8 8v4M14 2v4l-8 8v4"/></svg>
-                            <span id="missionRound"></span>
-                            <span class="mission-clock-rule"></span>
-                            <span id="missionRemaining"></span>
-                        </div>
                         <div id="missionGroups" class="mission-scroll" role="tabpanel" aria-labelledby="missionTasksTab" tabindex="0"></div>
                         <div id="campaignMissionBrief" class="mission-scroll" role="tabpanel" aria-labelledby="missionBriefToggle" tabindex="0" hidden></div>
+                        <footer id="missionOpening" hidden>
+                            <span id="missionStep"></span>
+                            <button type="button" id="missionContinue">继续 <span aria-hidden="true">›</span></button>
+                        </footer>
                     </div>
                 </dialog>
                 <div class="board-notifications">
@@ -434,7 +432,7 @@
                             <svg viewBox="0 0 32 32"><path d="M8 27V5m0 3c6-6 11 4 18-1l-3 6 3 5c-7 5-12-5-18 1M5 27h6"/></svg>
                         </span>
                         <span class="mission-summary">
-                            <span class="mission-overline">任务目标<span id="campaignObjectiveRound"></span></span>
+                            <span class="mission-overline">任务目标</span>
                             <strong id="campaignObjectiveTitle"></strong>
                         </span>
                         <svg class="mission-expand" viewBox="0 0 16 16" aria-hidden="true"><path d="m5 3 5 5-5 5"/></svg>

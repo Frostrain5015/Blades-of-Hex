@@ -235,8 +235,7 @@ for (const level of chronicle.scenarios) {
             (config.turnLimit ? config.turnLimit + ' 轮内' : '无回合上限') +
             '*'
     );
-    const { story, mission, caution } = config.intro.briefing;
-    paragraphs.push('#### 战前简报', story, '**本关任务**　' + mission, '**提醒**　' + caution);
+    paragraphs.push('#### 战前简报', config.intro.briefing.story);
     for (const [id, title] of Object.entries(headings)) {
         const cue = cues.get(id);
         if (!cue) throw Error(level.id + ' missing ' + id);

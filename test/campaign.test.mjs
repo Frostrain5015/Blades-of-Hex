@@ -682,7 +682,7 @@ export async function run(browser) {
         R.assert((await page.textContent('.campaign-level-card')).includes('花与剑'), '战役大厅展示当前正式教学关《花与剑》');
         R.assert(await page.locator('.campaign-start-btn').count() === 0, '关卡卡片直接进入战役，不再渲染重复的进入按钮');
         const { passed, failures } = await page.evaluate(exerciseIris);
-        R.assert(!failures.length && passed.length === 23, '四章主线、分支和两种结局均可到达 ' + JSON.stringify(failures));
+        R.assert(!failures.length && passed.length === 25, '四章主线、分支、限时加星和两种结局均可到达 ' + JSON.stringify(failures));
         const sequentialLock = await page.evaluate(async () => {
             const storageKey = 'bladesOfHex.campaign.bloodIris';
             const { refreshCampaignLobbyProgress } = await import('/campaign/lobby.js');
@@ -755,7 +755,23 @@ export async function run(browser) {
             return faction?.flagUrl === 'img/flags/aurelia-kingdom.svg' && !faction.flagEmoji;
         });
         R.assert(campaignFlagLock, '战役模式忽略标准对局的本地旗帜偏好，强制使用关卡指定剧情旗帜');
-        await page.click('#turnTransitionOverlay');
+        await page.waitForSelector('#campaignObjectivePanel[open] #campaignMissionBrief');
+        R.assert(!await page.isVisible('#turnTransitionOverlay') && !await page.isVisible('#missionClose')
+            && !await page.isVisible('#tutorialCoach') && await page.isVisible('#missionContinue'),
+        '进入关卡直接打开棋盘战前简报，不另设遮罩和提前播放对白');
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('e');
+        await page.click('#missionContinue');
+        R.assert(await page.isVisible('#missionGroups') && !await page.isVisible('#campaignMissionBrief')
+            && !await page.isVisible('#tutorialCoach') && await page.locator('#missionGroups .mission-entry').count() === 3
+            && await page.evaluate(async () => (await import('/js/state.js')).gameState.turnCounter === 0),
+        '第一次继续显示本关初始任务，阅读期间不会误结束回合');
+        R.assert(await page.locator('#missionGroups .mission-reward').count() === 2
+            && (await page.innerText('[data-objective="star_bell"] .mission-metric')).includes('14 轮')
+            && await page.locator('.mission-clock, #campaignObjectiveRound, #missionRemaining').count() === 0,
+        '次要目标注明加星条件，面板和胶囊均无全局倒计时');
+        await page.click('#missionContinue');
+        await page.locator('#campaignObjectivePanel').waitFor({state:'hidden'});
         await waitFor(() => page.evaluate(() => document.getElementById('campaignSpeakerCard')?.classList.contains('show')), 5000, '开场计时对白');
         R.assert((await page.textContent('#campaignSpeakerName')).trim() === '马库斯', '《花与剑》开场正确显示马库斯对白');
         const firstNotice = await page.innerText('#objectiveToast.show');
@@ -854,6 +870,9 @@ export async function run(browser) {
         });
         await page.click('#campaignObjectiveHud');
         const panel = page.locator('#campaignObjectivePanel');
+        R.assert(!await page.isVisible('#missionContinue') && await page.isVisible('#missionClose')
+            && await page.isVisible('#missionGroups') && !await page.isVisible('#campaignMissionBrief'),
+        '手动重开直接显示目标，恢复普通关闭和页签浏览');
         R.assert(await panel.evaluate(el => {
             const board = document.getElementById('gameCanvas').getBoundingClientRect();
             const sheet = el.getBoundingClientRect();
@@ -923,7 +942,19 @@ export async function run(browser) {
         R.assert((await page.innerText('#matchStatsSummary')).length > 0,
             '战役结算可打开本局复盘统计');
         await page.click('#matchStatsCloseBtn');
+        await page.click('#campaignRetryBtn');
+        await page.waitForSelector('#campaignObjectivePanel[open] #campaignMissionBrief', { timeout: 8000 });
+        R.assert(await page.isVisible('#missionContinue') && !await page.isVisible('#missionGroups')
+            && await page.innerText('#missionStep') === '1 / 2' && !await page.isVisible('#tutorialCoach'),
+        '重新挑战从战前简报开始，不沿用上局任务记录');
+        await page.click('#missionContinue');
+        R.assert(await page.locator('#missionGroups [data-status="completed"]').count() === 0,
+            '新一局只展示本局的任务进度');
+        await page.click('#missionContinue');
+        await panel.waitFor({ state: 'hidden', timeout: 2000 });
+        await page.waitForSelector('#campaignSpeakerCard.show');
         const standardTopbarAfterCampaign = await page.evaluate(async () => {
+            (await import('/js/campaignController.js')).stopCampaignRuntime();
             const state = await import('/js/state.js');
             const { updateUI } = state;
             state.resetGameState();

@@ -10,7 +10,7 @@ export async function exerciseIris() {
     const passed = [],
         failures = [];
     const runs = new Map();
-    for (const order of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 2, 5, 7, 8, 10, 13, 15, 15]) {
+    for (const order of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 2, 5, 7, 8, 10, 13, 15, 15, 1, 6]) {
         const repeat = runs.get(order) || 0;
         runs.set(order, repeat + 1);
         const { config } = await chronicle.scenarios[order - 1].load();
@@ -67,6 +67,12 @@ export async function exerciseIris() {
             }
             turn(1);
             check(!result, 'early result');
+            const initial = { ...gs.objectiveStates };
+            for (const [key, task] of Object.entries(config.objectives)) {
+                if (!task.main) gs.objectiveStates[key] = 'completed';
+            }
+            check(level.calculateResult(true, api).stars === 3, 'all secondary tasks must award three stars');
+            Object.assign(gs.objectiveStates, initial);
             const move = (id, q, r) => {
                 log.push([id, q, r]);
                 const u = unit(id),
@@ -126,6 +132,7 @@ export async function exerciseIris() {
                     move('first', -7, 5);
                     move('third', -6, 5);
                     visit('pay', 'titus');
+                    turn(repeat ? 15 : 14);
                     move('titus', 0, -2);
                     move('nia', 1, -2);
                     move('elian', -1, -2);
@@ -192,6 +199,8 @@ export async function exerciseIris() {
                     visit('postern');
                     visit('mud');
                     visit('market');
+                    turn(repeat ? 20 : 13);
+                    check(!result, 'a missed star must not end the mission');
                     visit('desk');
                     break;
                 case 7:
@@ -309,6 +318,7 @@ export async function exerciseIris() {
             check(step?.next?.startsWith('__read_'), 'no closing narrative');
             flow.onAdvance(step.next);
             check(result?.stars && !result.error, 'missing victory');
+            if (order === 1 || order === 6) check(result.stars === (repeat ? 2 : 3), 'timed star boundary');
             passed.push({ order, stars: result.stars, ending: result.text });
         } catch (e) {
             failures.push({ order, error: e.message, line, steps: log.slice(-3), states: gs.objectiveStates, result });

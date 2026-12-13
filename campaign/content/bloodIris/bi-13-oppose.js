@@ -4,7 +4,6 @@ import {
     tile,
     either,
     not,
-    status,
     active,
     picked,
     dead,
@@ -36,7 +35,7 @@ import {
 } from './mission.js';
 
 // 保留外门地貌、两支工兵、前堡和十九格城郭。守方这次会兑现秋操的迂回。
-const m = mission(13, 32, {}, { enemy: 'regency', budget: 32, difficulty: 0.78, timeout: '王都集结完毕，外城再度封闭。' });
+const m = mission(13, {}, { enemy: 'regency', budget: 32, difficulty: 0.78 });
 const NORTH_TOWER = tile([1, -6]),
     SOUTH_TOWER = tile([-6, 6]);
 const FORWARD_CITY = tile([-2, 0]),
@@ -481,9 +480,9 @@ m.team('royal_assault', 'north_sappers', 'south_sappers', 'royal_vanguard', 'roy
 m.variables({ towers_silenced: 0, arsenals_secured: 0, gate_breached: false });
 m.variables({ varo_spared: false, drill_flank: false, levy: false }, 'campaign');
 m.briefing(
-    '秋季演习早已结束。如今站在王都城下的，是国王亲自率领的军队。城头的瓦罗认出了阿德里安，也认出了马库斯，却仍按摄政府的命令关着城门。当年赌洗衣服的两个人，这回赌的是命。',
-    '摧毁南北两座守城塔、夺中间前堡（可招募）；派工兵接管南北两库；攻入王都外城中心；攻击瓦罗到 20% 逼他停手；马库斯取回誓章后，在北门与南门之间做出最后抉择。',
-    '国王、马库斯、炮队长都必须活着，32 轮内完成。第 9 轮敌军绕袭西营，留两队护住伤员车。北门南门只能选一，抵达即不可反悔。'
+    '那年秋操过后，马库斯和瓦罗还在同一顶帐篷里住了很久。后来各自领兵，偶尔在王都碰面，隔着老远就能听见瓦罗问他，欠下的衣裳洗干净了没有。',
+    '如今两人又隔着这道城墙。塞维鲁的紫旗挂在城头，城下的金鸢尾旗下站着阿德里安。一路从渡口跟来的人都想看看，国王亲自回来，守门的将军会怎样迎接他。',
+    '马库斯知道瓦罗的眼力。秋操那回，他躲在坡后的草丛里，只露出半截靴子，就让瓦罗一眼认了出来。今天他们站在这么近的地方，连彼此的脸都看得清。'
 );
 m.objective(
     'silence_towers',
@@ -756,8 +755,8 @@ m.ending(
 m.on('siege_engine_destroyed', dead('siege_engine'), fail('炮队被击溃，外城攻势中断。'));
 m.protect('marcus_guard', '马库斯倒在阿克罗斯。');
 m.protect('king_adrian', '王军失去了国王。');
-m.star('arsenals', '同时接管两座军械库', compare('arsenals_secured', 2));
-m.star('rear', '第九轮保护西营伤员车', status('rear'));
+m.sideStar('arsenals', 'secure_arsenals');
+m.sideStar('rear', 'rear');
 
 export const config = m.finish({
     secure_arsenals: { actors: ['north_sappers', 'south_sappers'], required: 2 },

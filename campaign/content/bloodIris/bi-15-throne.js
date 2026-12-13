@@ -39,7 +39,6 @@ import { DEEDS, QUORUM } from './chronicle.js';
 // 每次进入终局重新核算前十四关的决定。藏品和星级都不参与裁决。
 const m = mission(
     15,
-    36,
     {
         placeNames: [
             { q: -2, r: 0, text: '外廷' },
@@ -103,7 +102,7 @@ const m = mission(
             [0, 4]
         ]
     },
-    { budget: 36, weather: 'rain', difficulty: 0.8, timeout: '议事钟响，近卫军重新封锁王宫。国王没能走完长阶。' }
+    { budget: 36, weather: 'rain', difficulty: 0.8 }
 );
 m.deploy(
     friend('adrian', -8, 0, 'infantry', 2),
@@ -142,9 +141,9 @@ m.variables(
 );
 
 m.briefing(
-    '王宫的大门开了。塞维鲁仍坐在王座旁，手边放着这十五年的账簿。伊蕾妮带来的旧案能揭开先王死去那夜的真相，也会让全城看见马库斯在佩特拉签过的字。公开，还是封存，得由国王自己定。',
-    '护送国王攻入外廷、走上台阶；去北边书记处公开旧案，或去南库封存——两条路代价不同；夺长阶两堡；攻击塞维鲁到 10% 逼他交权；最后让国王登上王座。北书房锡盒、南库发饷是可选支线。',
-    '国王和马库斯都必须活着，36 轮内完成。召开庭议需至少六项出庭记录且本关公开旧案。留意欠饷对军心的影响。'
+    '钟楼的钟声传到西门，避难棚里也有人敲钟应和。阿德里安站在雨里，听了好一会儿。自从猎宫那一夜，马库斯还是头一回见他笑得像个十七岁的孩子。',
+    '往前再走一条街，就是他长大的地方。三年前父亲去世，阿德里安病了一场，高烧中攥着塞维鲁的袖子喊过父亲。这件事是塞维鲁亲口告诉马库斯的。那天国王刚刚失踪，老人最惦记的是他出门没带厚衣裳。',
+    '如今阿德里安回来了。随他一同回宫的，还有伊蕾妮保存的那份遗诏。纸上写着先王要罢免摄政的命令。阿德里安把这几行字读过许多遍，今天，他终于能当面问一问那个守在他病床边的人。'
 );
 m.objective(
     'court',
@@ -373,7 +372,7 @@ m.ending(
 );
 m.protect('marcus', '王座厅的证人没能出庭。');
 m.protect('adrian', '国王倒在亲政之前。');
-m.star('publish', '将旧案交给抄写员', record('published'));
-m.star('pay', '补发欠饷', checked('pay'));
+m.sideStar('box', 'box');
+m.sideStar('pay', 'pay');
 
 export const config = m.finish({ court: { actors: ['adrian'] }, vote: { actors: ['adrian'] }, steps: { actors: ['adrian'] } });

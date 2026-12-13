@@ -1421,10 +1421,9 @@ function _launchScenario(scenario) {
 	updateButtonColors();
 	renderGame();
 
-	_showCampaignIntro(scenario.intro, () => {
+	_campaignController.start(() => {
 		startBattleBGM();
 		playSound('turnEnd');
-		_campaignController.start();
 	});
 }
 // 初始化大厅：设置 _activeLobbyView、注册 BGM 交互监听、同步静音按钮
@@ -2839,69 +2838,6 @@ function startGame() {
     if (isNetworkGame()) {
         window.setTimeout(() => _maybeResumeNetworkAiTurn(), 0);
     }
-}
-
-// ---- 战役剧情开场遮罩（通用接口） ----
-// config: { campaignTitle: '将星列传 · 我心如火', scenarioSubtitle: '序 雨幕下的孤城' }
-// onDismiss: 点击遮罩后回调，此时遮罩已淡出
-function _showCampaignIntro(config, onDismiss) {
-	const overlay = document.getElementById('turnTransitionOverlay');
-	const textEl = document.getElementById('turnTransitionText');
-	const subEl = overlay.querySelector('.turn-transition-sub');
-	if (!overlay) { onDismiss(); return; }
-
-	// 隐藏原始子元素，注入 campaign 内容
-	textEl.style.display = 'none';
-	if (subEl) subEl.style.display = 'none';
-	overlay.querySelectorAll('.campaign-intro-subtitle, .campaign-intro-title, .campaign-intro-hint, .campaign-briefing').forEach(el => el.remove());
-
-	const subtitle = document.createElement('div');
-	subtitle.className = 'campaign-intro-subtitle';
-	subtitle.textContent = config.campaignTitle + (config.chapterTitle ? '  ·  ' + config.chapterTitle : '');
-
-	const title = document.createElement('div');
-	title.className = 'campaign-intro-title';
-	title.textContent = config.scenarioSubtitle || '';
-
-	const hint = document.createElement('div');
-	hint.className = 'campaign-intro-hint';
-	hint.textContent = '点击开始';
-
-	overlay.appendChild(subtitle);
-	overlay.appendChild(title);
-	const briefing = document.createElement('div');
-	if (config.briefing) {
-		briefing.className = 'campaign-briefing';
-		for (const [part, heading] of [['story', ''], ['mission', '本关任务'], ['caution', '提醒']]) {
-			const paragraph = document.createElement('p');
-			if (heading) {
-				const label = document.createElement('strong');
-				label.textContent = heading;
-				paragraph.append(label);
-			}
-			paragraph.append(config.briefing[part]);
-			briefing.append(paragraph);
-		}
-		overlay.append(briefing);
-	}
-	overlay.appendChild(hint);
-
-	overlay.classList.add('show');
-	overlay.style.cursor = 'pointer';
-	overlay.onclick = function handler() {
-		overlay.classList.remove('show');
-		overlay.style.opacity = '';
-		overlay.onclick = null;
-		// 移除 campaign 元素，恢复原始子元素
-		subtitle.remove();
-		title.remove();
-		briefing.remove();
-		hint.remove();
-		textEl.style.display = '';
-		if (subEl) subEl.style.display = '';
-		// 给淡出留时间再启动
-		setTimeout(() => onDismiss(), 350);
-	};
 }
 
 // ==== 多人游戏大厅 ===================

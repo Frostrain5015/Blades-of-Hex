@@ -70,7 +70,6 @@ export const add = (variable, value = 1) => set(variable, value, 'add');
 export const mark = (objective, status = 'completed') => ({ kind: 'setObjectiveStatus', objective, status });
 export const enable = (interactable, state = 'available') => ({ kind: 'setInteractionState', interactable, state });
 export const open = (id, ...points) => [...points.map(p => enable(p)), mark(id, 'active')];
-export const close = (id, ...points) => [...points.map(p => enable(p, 'disabled')), mark(id, 'hidden')];
 export const state = (id, state, value = false) => ({ kind: 'setUnitState', target: ref(id), state, value });
 export const remove = id => ({ kind: 'removeUnits', target: ref(id), mode: 'despawn' });
 export const join = (id, camp = 'crown') => ({ kind: 'changeUnitFaction', target: ref(id), camp });
@@ -163,7 +162,7 @@ function landscape({
     };
 }
 
-export function mission(order, turns, map, options = {}) {
+export function mission(order, map, options = {}) {
     const { id, label, title, chapterTitle } = SCENARIOS[order - 1];
     const player = options.player || 'crown';
     const enemy = options.enemy || 'guard';
@@ -199,7 +198,7 @@ export function mission(order, turns, map, options = {}) {
         displayId,
         chronicleId: 'blood-iris',
         seed: 8200 + order,
-        turnLimit: turns,
+        turnLimit: 0,
         intro: { campaignTitle: '染血的鸢尾花', chapterTitle, scenarioSubtitle: displayId + ' ' + title },
         weather: options.weather || 'clear',
         localPlayerCamp: player,
@@ -263,9 +262,27 @@ export function mission(order, turns, map, options = {}) {
         objective(id, label, detail, [pos], enabled, false);
         on('visit_' + id, picked(id), ...actions, mark(id));
     }
-    function star(id, text, ...when) {
+    // 结算、星级与面板共用本局目标状态，避免旧存档的剧情选择影响重玩评分。
+    function sideStar(id, targets, label) {
+        const ids = [targets].flat();
+        const text = label || config.objectives[ids[0]].title;
+        const when = ids.map(key => status(key));
         config.optionalObjectives.push({ id, text, when });
         config.result.starRules.push({ when });
+    }
+    function holdStar(id, text, detail, finalObjective, ...conditions) {
+        const key = 'star_' + id;
+        objective(key, text, detail, [], true, false);
+        on(key + '_lost', [active(key), not(all(...conditions))], mark(key, 'failed'));
+        on(key + '_kept', [active(key), status(finalObjective), ...conditions], mark(key));
+        sideStar(id, key);
+    }
+    function actionStar(id, text, detail, condition, missed) {
+        const key = 'star_' + id;
+        objective(key, text, detail, [], true, false);
+        on(key + '_done', condition, mark(key));
+        if (missed) on(key + '_lost', [active(key), missed, not(condition)], mark(key, 'failed'));
+        sideStar(id, key);
     }
     function variables(values, scope = 'level') {
         for (const [id, initial] of Object.entries(values)) config.variables.push({ id, initial, type: typeof initial, scope });
@@ -308,19 +325,20 @@ export function mission(order, turns, map, options = {}) {
             const commander = config.storyCommanders.find(c => c.id === spec.storyCommander);
             if (commander?.archetype) config.commanders[spec.camp] ??= commander.archetype;
         }
-        if (turns) on('deadline', round(turns + 1), fail(options.timeout || '第' + turns + '轮结束，任务未完成。'));
         return config;
     }
     return {
         config,
-        briefing(story, mission, caution) {
-            config.intro.briefing = { story, mission, caution };
+        briefing(...paragraphs) {
+            config.intro.briefing = { story: paragraphs.join('\n\n') };
         },
         on,
         objective,
         point,
         side,
-        star,
+        sideStar,
+        holdStar,
+        actionStar,
         variables,
         ending,
         finish,

@@ -47,7 +47,10 @@ function metricSources(config, id) {
     const expiry = triggers.find(t => t.do.some(action => action.kind === 'setObjectiveStatus' &&
         action.objective === id && ['failed', 'hidden'].includes(action.status)) && t.when?.[0]?.kind === 'turnStarted');
     const times = [];
-    if (expiry) times.push({ condition: expiry.when[0], label: '剩余' });
+    // 仅在尚未解救时才触发的截止事件，不再约束已解救后的护送阶段。
+    if (expiry && !expiry.when.some(c => c.kind === 'objectiveStatusIs' && c.objective === id && c.status === 'hidden')) {
+        times.push({ condition: expiry.when[0], label: '剩余' });
+    }
     // 有的守城任务先由计时器设置旗标，再等待护送或驻军到位。
     for (const condition of requirements) {
         if (condition.kind !== 'variableCompare' || condition.value !== true) continue;

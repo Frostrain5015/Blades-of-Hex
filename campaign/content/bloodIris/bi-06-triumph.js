@@ -12,7 +12,7 @@ import {
     mark,
     enable,
     open,
-    close,
+    active,
     state,
     remove,
     weather,
@@ -25,7 +25,6 @@ import {
 // 没有敌军的宵禁。封口会改变人流，因而也会改变其余街口的成本。
 const m = mission(
     6,
-    18,
     {
         placeNames: [
             { q: 2, r: -6, text: '王宫' },
@@ -66,7 +65,7 @@ const m = mission(
             [2, -3]
         ]
     },
-    { static: true, name: '节庆人群', weather: 'clear', timeout: '晨钟响了。还有被堵在街上的市民，搜查令已经贴满了广场。' }
+    { static: true, name: '节庆人群', weather: 'clear' }
 );
 m.deploy(
     friend('marcus', 0, -3),
@@ -87,9 +86,9 @@ m.team('crowd', 'barrel', 'bench', 'tent', 'girl', 'father', 'boy');
 m.variables({ sealed: 0, notes: 0, found: 0, late: false });
 m.variables({ square_safe: false, knows_postern_opened_inside: false }, 'campaign');
 m.briefing(
-    '东征军凯旋当晚，十七岁的国王阿德里安失踪了。王宫放话：旧卫统领阿格里乌斯劫走了国王。可广场上几千百姓还等着看国王露面，马库斯奉命宵禁搜查。他心里存着疑——侧门像是从里面开的。你指挥他的七支巡逻队，一边疏散人群，一边查清国王究竟是怎么离开的。',
-    '先派三队同时守住西、南、东三个街口，交班后人群散去；再查马厩、侧门、泥滩三处现场；让书记去南市录裁缝的口供，最后送进宫门交卷。第 7 轮撤棚前找到走散的父女是可选支线。',
-    '灰旗是人群，不能攻击，靠走动和值守完成。保护马库斯和书记，只有书记能交证词。18 轮内完成。三处街口须同时有人，下一轮才交班。'
+    '东征军回到王都，城里足足热闹了一整天。沿街的窗户上挂满彩带，孩子们骑在父亲肩头，一见到金鸢尾旗就伸长了脖子，想从盔甲底下认出自家人来。',
+    '马库斯也在人群里找过几张熟面孔。可队伍刚走过广场，他就接到了留值的命令。士兵们盼了一路的那顿团圆饭，只好再等一等。',
+    '按照庆典的安排，十七岁的国王阿德里安要在入夜时登上露台，亲自向东征归来的将士致意。天色早已暗透，广场上的人唱完了整支凯旋曲，又从头唱了一遍。露台上依旧空着。'
 );
 m.objective(
     'seal',
@@ -161,11 +160,12 @@ m.on(
     say('titus', '他找着闺女了！一路喊得嗓子都哑了，见了面，倒先给她屁股上来了一下。'),
     say('nia', '你瞧。挨打的没哭，打人的哭得直不起腰了。')
 );
+for (const id of ['wine', 'stage']) m.on('missed_' + id, [round(7), active(id)], mark(id, 'failed'));
 m.on(
     'clear',
     [round(7), not(record('square_safe'))],
-    close('wine', 'wine'),
-    close('stage', 'stage'),
+    enable('wine', 'disabled'),
+    enable('stage', 'disabled'),
     remove('girl'),
     remove('father'),
     note('酒棚拆了。寻亲的人挤到了南街，名册上添了一行失散。')
@@ -233,8 +233,8 @@ m.ending(
 );
 m.protect('clerk', '书记没能带回裁缝的口供。');
 m.protect('marcus', '宵禁还没结束，巡夜队失去了指挥。');
-m.star('family', '撤棚前让父女团聚', record('square_safe'));
-m.on('toll', round(14), set('late'));
-m.star('toll', '在第十三轮结束前交卷', compare('late', false));
+m.sideStar('family', ['wine', 'stage'], '撤棚前让父女团聚');
+m.on('toll', round(14), set('late'), mark('star_toll', 'failed'));
+m.holdStar('toll', '在第十三轮结束前交卷', '第 13 轮结束前，让书记把证词送进宫门。超过时限仍可交卷。', 'report', compare('late', false));
 
 export const config = m.finish({ search: { required: 3 }, report: { actors: ['clerk'], required: 2 } });

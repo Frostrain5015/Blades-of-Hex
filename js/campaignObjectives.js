@@ -1,4 +1,3 @@
-import { getRound } from '../rules/turns.js';
 import { currentMainObjective } from '../campaign/runtime/objectiveHighlights.js';
 import { createObjectiveProgress } from '../campaign/runtime/objectiveProgress.js';
 
@@ -46,7 +45,7 @@ function renderMetrics(metrics) {
     return list;
 }
 
-function taskRow({ id, task, status, metrics }) {
+function taskRow({ id, task, status, metrics, reward }) {
     const row = element('li', 'mission-entry');
     row.dataset.objective = id;
     row.dataset.status = status;
@@ -57,6 +56,7 @@ function taskRow({ id, task, status, metrics }) {
     const name = element('h4', '', task.title || task.detail || id);
     line.append(name, element('span', 'mission-state', statusText[status]));
     copy.append(line);
+    if (reward) copy.append(element('span', 'mission-reward', reward));
     if (task.detail && task.detail !== name.textContent) copy.append(element('p', '', task.detail));
     if (metrics.length) copy.append(renderMetrics(metrics));
     row.append(symbol, copy);
@@ -85,11 +85,16 @@ export function createCampaignObjectives(state) {
     const tasksTab = byId('missionTasksTab');
     const brief = byId('campaignMissionBrief');
     const toggle = byId('missionBriefToggle');
+    const opening = byId('missionOpening');
+    const next = byId('missionContinue');
+    const closeButton = byId('missionClose');
+    const locked = [];
+    let begin = null;
     const summary = byId('campaignObjectiveTitle');
-    const roundLabel = byId('campaignObjectiveRound');
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
     toast.style.setProperty('--notice-time', NOTICE_MS + 'ms');
     const history = new Map();
+    const rewards = new Map();
     const changes = new Map();
     let scenario, metricsFor, timer, motion, pending, finished;
 
@@ -134,6 +139,7 @@ export function createCampaignObjectives(state) {
     function showBrief(visible) {
         groups.hidden = visible;
         brief.hidden = !visible;
+        if (begin) byId('missionStep').textContent = toggle.hidden ? '' : visible ? '1 / 2' : '2 / 2';
         for (const tab of [tasksTab, toggle]) {
             const selected = (tab === toggle) === visible;
             tab.setAttribute('aria-selected', String(selected));
@@ -142,10 +148,6 @@ export function createCampaignObjectives(state) {
     }
 
     function renderPanel() {
-        const round = getRound(state);
-        const limit = scenario.turnLimit;
-        byId('missionRound').textContent = '第 ' + round + (limit ? ' / ' + limit : '') + ' 轮';
-        byId('missionRemaining').textContent = limit ? '含本轮剩余 ' + Math.max(0, limit - round + 1) + ' 轮' : '不限轮次';
         const entries = [];
         for (const [id, task] of Object.entries(scenario.objectives)) {
             const status = state.objectiveStates[id];
@@ -154,6 +156,7 @@ export function createCampaignObjectives(state) {
         }
         const main = entries.filter(entry => entry.task.main !== false);
         const secondary = entries.filter(entry => entry.task.main === false);
+        for (const entry of secondary) entry.reward = rewards.get(entry.id);
         const sections = [];
         if (main.length) sections.push(taskGroup(main, true));
         if (secondary.length) sections.push(taskGroup(secondary, false));
@@ -168,8 +171,6 @@ export function createCampaignObjectives(state) {
         pill.classList.toggle('show', !pill.hidden);
         const task = objectives[id];
         const title = task?.title || task?.detail || '查看任务记录';
-        const round = '第 ' + getRound(state) + (scenario.turnLimit ? '/' + scenario.turnLimit : '') + ' 轮';
-        if (roundLabel.textContent !== round) roundLabel.textContent = round;
         if (summary.textContent !== title) summary.textContent = title;
         if (panel.open) renderPanel();
         showChanges();
@@ -217,13 +218,29 @@ export function createCampaignObjectives(state) {
         return motion;
     }
 
+    function endOpening() {
+        begin = null;
+        opening.hidden = true;
+        closeButton.hidden = false;
+        toggle.textContent = '关卡简报';
+        for (const node of locked) node.inert = false;
+        locked.length = 0;
+    }
+
     function close(immediate = false) {
         if (!panel.open) return;
+        if (!immediate && panel.classList.contains('is-closing')) return;
         motion?.cancel();
         const done = () => {
             panel.close();
             panel.classList.remove('is-closing');
             pill.setAttribute('aria-expanded', 'false');
+            if (begin) {
+                const ready = begin;
+                endOpening();
+                ready();
+                refresh();
+            }
         };
         if (immediate) return done();
         panel.classList.add('is-closing');
@@ -232,18 +249,30 @@ export function createCampaignObjectives(state) {
         else done();
     }
 
-    pill.addEventListener('click', () => {
+    function openPanel() {
         if (!scenario || finished || panel.open) return;
         const start = pill.getBoundingClientRect();
-        resetNotice();
-        showBrief(false);
+        if (!begin) resetNotice();
+        showBrief(!!begin && !toggle.hidden);
         renderPanel();
         pill.setAttribute('aria-expanded', 'true');
         panel.show();
         groups.scrollTop = brief.scrollTop = 0;
-        animatePanel(true, start);
+        if (begin) next.focus();
+        else animatePanel(true, start);
+    }
+    pill.addEventListener('click', openPanel);
+    next.addEventListener('click', () => {
+        if (!begin || panel.classList.contains('is-closing')) return;
+        if (!brief.hidden) {
+            showBrief(false);
+            if (!reduced.matches) groups.animate([
+                { opacity: 0, transform: 'translateX(24px)' },
+                { opacity: 1, transform: 'none' }
+            ], { duration: 240, easing: 'ease-out' });
+        } else close();
     });
-    byId('missionClose').addEventListener('click', () => close());
+    closeButton.addEventListener('click', () => close());
     tasksTab.addEventListener('click', () => showBrief(false));
     toggle.addEventListener('click', () => showBrief(true));
     panel.querySelector('.mission-tabs').addEventListener('keydown', event => {
@@ -254,14 +283,17 @@ export function createCampaignObjectives(state) {
         (openBrief ? toggle : tasksTab).focus();
     });
     document.addEventListener('pointerdown', event => {
-        if (panel.open && !panel.contains(event.target)) close(true);
+        if (!begin && panel.open && !panel.contains(event.target)) close(true);
     });
+    document.addEventListener('keydown', event => {
+        if (begin && !panel.contains(event.target)) event.stopPropagation();
+    }, true);
     // 面板内的回车和 Esc 不得传给战场快捷键。
     panel.addEventListener('keydown', event => {
         event.stopPropagation();
         if (event.key === 'Escape') {
             event.preventDefault();
-            close();
+            if (!begin) close();
         }
     });
     pill.addEventListener('keydown', event => {
@@ -271,9 +303,11 @@ export function createCampaignObjectives(state) {
     function stop() {
         pending = null;
         finished = true;
+        endOpening();
         close(true);
         resetNotice();
         history.clear();
+        rewards.clear();
         pill.hidden = true;
         pill.classList.remove('show', 'is-result');
         toast.replaceChildren();
@@ -281,28 +315,51 @@ export function createCampaignObjectives(state) {
         scenario = metricsFor = null;
     }
 
-    function start(nextScenario, flow) {
+    function start(nextScenario, flow, onContinue) {
         stop();
         scenario = nextScenario;
         finished = false;
         metricsFor = createObjectiveProgress(scenario._config || scenario, state, flow?.remainingTurns);
+        for (const rule of (scenario._config || scenario).result?.starRules || []) {
+            const conditions = rule.when || [];
+            if (!conditions.every(c => c.kind === 'objectiveStatusIs' && c.status === 'completed')) continue;
+            for (const c of conditions) {
+                rewards.set(c.objective, conditions.length === 1 ? '★ +1' : '★ ' + conditions.length + ' 项全部完成 +1');
+            }
+        }
         const briefing = scenario.intro?.briefing;
-        toggle.hidden = !briefing;
         brief.replaceChildren();
         if (briefing) {
-            for (const line of [briefing.story, briefing.mission, briefing.caution]) {
+            for (const line of [...(briefing.story || '').split(/\r?\n\s*\r?\n/), briefing.mission, briefing.caution]) {
                 if (line) brief.append(element('p', '', line));
             }
         }
+        toggle.hidden = !brief.childElementCount;
         byId('missionScenario').textContent = [scenario.displayId, scenario.title].filter(Boolean).join('　');
         for (const id of Object.keys(scenario.objectives)) {
             const status = state.objectiveStates[id];
             if (status && status !== 'hidden') change(id, status, 'hidden');
         }
+        if (onContinue) {
+            begin = onContinue;
+            opening.hidden = false;
+            closeButton.hidden = true;
+            toggle.textContent = '战前简报';
+            // 开场期间仅面板可操作，关卡计时、对白和 AI 在收起后启动。
+            for (let node = panel; node && node.id !== 'gameWrapper'; node = node.parentElement) {
+                for (const sibling of node.parentElement.children) {
+                    if (sibling === node || sibling.inert) continue;
+                    sibling.inert = true;
+                    locked.push(sibling);
+                }
+            }
+            openPanel();
+        }
         refresh();
     }
 
     function finish() {
+        endOpening();
         close(true);
         pending = null;
         finished = true;

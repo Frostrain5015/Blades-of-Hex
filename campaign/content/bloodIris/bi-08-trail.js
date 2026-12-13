@@ -27,7 +27,6 @@ import {
 
 const m = mission(
     8,
-    20,
     {
         placeNames: [
             { q: -6, r: 2, text: '渡口' },
@@ -81,7 +80,7 @@ const m = mission(
             [6, -2]
         ]
     },
-    { name: '旧卫队', weather: 'fog', fog: true, budget: 16, timeout: '入夜后风盖住了足迹，猎宫的信号也熄了。' }
+    { name: '旧卫队', weather: 'fog', fog: true, budget: 16 }
 );
 m.deploy(
     friend('marcus', 0, 5, 'infantry', 2),
@@ -108,9 +107,9 @@ m.team('front', 'station', 'north', 'ford', 'west', 'cairn', 'east');
 m.area('fire', disk([3, -6], 3));
 m.area('valley', disk([-6, 2], 3));
 m.briefing(
-    '吹号的值更人三年前就被写进了阵亡名册，如今他指给马库斯三处地方，说沿着这些痕迹就能找到国王。可摄政府已经替马库斯写好了军报，只等他签上「劫驾」二字。这一回，马库斯不想再闭着眼签字。',
-    '查渡口、驿站、火塘三处线索——任选两处即可推进；夺取北面哨屋、集结四队；再由马库斯亲自选一处岗哨送出军报。',
-    '马库斯必须生还，20 轮内完成。查第一处会引来追兵，给调查的人留个帮手。第 8 轮风起，第 12 轮雪停。想说出不一样的话，得先攒够凭据。'
+    '昨夜点名，书记的笔在纸上停了好一会儿。队伍里多了个吹号的值更人，马库斯却叫他把那一行空着。',
+    '三年前，这个人在王宫当值。他告诉马库斯，同一班守夜的弟兄，早就一齐上了阵亡名册。他儿子靠着那份抚恤熬过了两个冬天。有一回，他偷偷回去看孩子，父子俩在街上打了个照面，他转身就跑了。',
+    '天亮后，马库斯照着值更人指的方向，带队走上了北边的旧路。几道山梁和那人用树枝在雪地上画的一模一样。倘若国王也走了这条路，他们和阿德里安之间，就只隔着眼前这片山林了。'
 );
 m.objective(
     'trace',
@@ -243,7 +242,7 @@ m.ending(
     say('titus', '那您早跟我说啊……我还以为，您又要烧了它。')
 );
 m.protect('marcus', '军报没能送出。');
-m.star('truth', '查清三处后改写军报', record('honest_report'));
-m.star('riders', '两队骑兵存活', alive('elian'), alive('rider'));
+m.sideStar('remaining', 'remaining');
+m.holdStar('riders', '两队骑兵存活', '保护艾利安和另一队骑兵，直到军报送出。', 'dispatch', alive('elian'), alive('rider'));
 
 export const config = m.finish({ trace: { required: 2 }, dispatch: { actors: ['marcus'] }, remaining: { required: 3 } });

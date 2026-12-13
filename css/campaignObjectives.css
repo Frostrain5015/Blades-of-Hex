@@ -57,7 +57,6 @@
 .mission-summary { flex: 1; min-width: 0; }
 .mission-overline, #campaignObjectiveTitle { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mission-overline { color: var(--brass); font-size: 11px; font-weight: 600; letter-spacing: .06em; }
-#campaignObjectiveRound { padding-left: 9px; letter-spacing: 0; color: #d5bca3; }
 #campaignObjectiveTitle { font-size: 14px; margin-top: 3px; font-weight: 800; }
 .mission-expand { width: 14px; color: var(--brass); }
 .board-notifications:has(#campaignObjectiveHud.is-result:not([hidden])) { z-index: 21001; }
@@ -149,12 +148,41 @@ body:has(#campaignObjectivePanel[open]) #tutorialOverlay { visibility: hidden; }
 }
 .mission-sheet {
     display: grid;
-    grid-template-rows: auto auto minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
     height: 100%;
     --gutter: max(5cqw, (100cqw - 800px) / 2);
     padding-bottom: 3cqh;
     animation: mission-content .32s .09s ease-out both;
 }
+#missionOpening {
+    grid-row: 3;
+    margin: 0 var(--gutter);
+    padding-top: clamp(6px, 1.8cqh, 16px);
+    border-top: 1px solid var(--divider);
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 18px;
+    color: var(--muted);
+    font-size: 14px;
+}
+#missionContinue {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    min-width: 124px;
+    min-height: clamp(34px, 6cqh, 46px);
+    background: linear-gradient(#f5d298, #d8a761);
+    color: #321c0d;
+    border: 1px solid #f8d8a4;
+    border-radius: 6px;
+    cursor: pointer;
+    font: 700 16px var(--font-cn-serif);
+}
+#missionContinue span { font: 22px/1 Georgia, serif; }
+#missionContinue:hover { filter: brightness(1.1); }
+#campaignObjectivePanel #missionContinue:focus-visible { outline-color: #603a1b; }
 #campaignObjectivePanel.is-closing .mission-sheet { animation: mission-content .17s ease-in reverse both; }
 @keyframes mission-content { from { opacity: 0; transform: translateX(42px); } }
 .mission-header {
@@ -213,12 +241,9 @@ body:has(#campaignObjectivePanel[open]) #tutorialOverlay { visibility: hidden; }
 }
 #missionClose { display: grid; place-items: center; width: 34px; padding: 0; margin-bottom: 16px; border-radius: 50%; }
 #missionClose svg { width: 17px; }
-.mission-clock { display: flex; align-items: center; gap: 9px; color: var(--muted); padding: 16px var(--gutter) 4px; font-size: 13px; }
-.mission-clock svg { width: 16px; color: var(--brass); }
-#missionRound { color: var(--cream); }
-.mission-clock-rule, .mission-group-rule { flex: 1; height: 1px; background: var(--divider); }
+.mission-group-rule { flex: 1; height: 1px; background: var(--divider); }
 .mission-scroll {
-    grid-area: 3 / 1;
+    grid-area: 2 / 1;
     padding: 0 var(--gutter) 12px;
     overflow-y: auto;
     min-height: 0;
@@ -252,6 +277,8 @@ body:has(#campaignObjectivePanel[open]) #tutorialOverlay { visibility: hidden; }
 .mission-entry-line { display: flex; gap: 12px; align-items: baseline; justify-content: space-between; }
 .mission-entry h4 { font: 700 17px/1.4 var(--font-cn-serif); color: var(--cream); }
 .mission-state { font-size: 12px; color: var(--signal); white-space: nowrap; }
+.mission-reward { display: inline-block; margin-top: 4px; color: var(--brass); font-size: 13px; }
+.mission-entry[data-status="failed"] .mission-reward { color: #a19892; text-decoration: line-through; }
 .mission-entry p, #campaignMissionBrief p { color: #dac8b7; margin-top: 6px; font: 14px/1.75 var(--font-cn-serif); }
 #campaignMissionBrief p { margin-top: 16px; font-size: 16px; }
 .mission-metrics, .mission-metric { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
@@ -268,7 +295,6 @@ body:has(#campaignObjectivePanel[open]) #tutorialOverlay { visibility: hidden; }
     .mission-seal { flex-basis: 32px; height: 32px; }
     .mission-seal svg { width: 20px; }
     .mission-overline { font-size: 10px; letter-spacing: 0; }
-    #campaignObjectiveRound { padding-left: 4px; }
     #campaignObjectiveTitle { font-size: 12px; }
     .mission-expand { display: none; }
 }
@@ -277,7 +303,6 @@ body:has(#campaignObjectivePanel[open]) #tutorialOverlay { visibility: hidden; }
     .mission-header { padding: 11px 15px 0; gap: 8px; }
     .mission-tabs { gap: 17px; }
     .mission-tabs [role="tab"] { font-size: 17px; }
-    .mission-clock { padding: 10px 11px 0; font-size: 12px; }
     .mission-scroll { padding: 0 11px 12px; }
     .mission-entry { gap: 9px; padding: 10px 0; }
     .mission-entry h4 { font-size: 15px; }

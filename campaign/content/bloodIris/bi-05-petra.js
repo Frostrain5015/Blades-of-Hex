@@ -8,7 +8,6 @@ import {
     hp,
     owned,
     compare,
-    record,
     round,
     set,
     mark,
@@ -28,13 +27,12 @@ import {
 
 import { petra } from './petra.js';
 
-const m = mission(5, 28, petra, {
+const m = mission(5, petra, {
     player: 'expedition',
     enemy: 'petra',
     away: 'petraAutonomy',
     budget: 32,
-    skills: true,
-    timeout: '增援接管了城门。特使在你抵达前封存了全部现场。'
+    skills: true
 });
 const red = (id, q, r, type, rank = 1, actor) => squad(id, 'expedition', [q, r], type, rank, 100, actor);
 const yellow = (id, q, r, type, rank = 0) => squad(id, 'petra', [q, r], type, rank);
@@ -64,9 +62,9 @@ m.team('command', 'marcus_assault', 'titus_assault', 'nia_assault', 'elian_assau
 m.variables({ evidence_taken: false, claims_paid: false }, 'campaign');
 m.variables({ cool: false });
 m.briefing(
-    '镜头回到城外。围城第三十七天，佩特拉西门破了，你重新指挥马库斯的王军。可士兵在门板上发现一排刚刻上去的名字——那是卡托昨夜刻下的欠饷。塞维鲁派来的特使随后就到，要王军活捉卡托、把城里文件一概烧毁。马库斯得在特使封门之前，决定要不要抢下那点证据。',
-    '从西门攻入：先摧毁两侧堡垒，再占主城、夺东堡，逼卡托停手。卡托倒下后，趁档案厅灰烬未冷，派一名同伴进去搜查。南市替家属兑付欠饷、北坡查粮仓是可选支线。',
-    '马库斯必须活着，28 轮内完成。卡托倒下三轮后特使封门，证据就再也拿不到——想抢证据，提前派人到主城南侧档案厅附近等候。错过证据也能过关。'
+    '从城外望去，佩特拉的西门只剩下半扇，还斜斜地挂在门轴上。昨夜守城的人在门板上刻字时，马库斯和他的士兵就在一道墙外，裹着湿透的毯子，轮流睡了片刻。',
+    '围城这三十七天里，他们把西门看得太熟了。哪一段墙垛缺了角，哪一处砖缝里长着草，提图斯闭着眼也能指出来。至于穿过门洞往哪儿走，街上住着些什么人，他跟刚到东境那天一样，一无所知。',
+    '天亮时，进城的命令传到了前队。马库斯收起毯子，叫醒了身边的新兵。提图斯抹了一把脸，第一个爬了起来。'
 );
 m.objective(
     'wall',
@@ -203,7 +201,7 @@ m.ending(
     say('marcus', '提图斯，回来。求你帮我一回。刚才门上那些名字……你还记得几个？')
 );
 m.protect('marcus_assault', '前卫失去指挥，东堡重新落闩。');
-m.star('silk', '在档案厅封闭前拿到帛片', record('evidence_taken'));
-m.star('claims', '替家属兑付饷票', record('claims_paid'));
+m.sideStar('granary', 'granary');
+m.sideStar('claims', 'payment');
 
 export const config = m.finish({ ashes: { actors: ['marcus_assault', 'titus_assault', 'nia_assault', 'elian_assault'] } });

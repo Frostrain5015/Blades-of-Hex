@@ -24,7 +24,6 @@ import {
 // 校场先做一次有提示的操作，随后在没有脚本接管的情况下分队、救援、夺旗和合练。
 const m = mission(
     1,
-    0,
     {
         placeNames: [{ q: -4, r: -3, text: '饷房' }],
         cities: [[0, -4, 'player1']],
@@ -80,9 +79,9 @@ m.team('cadets', ...recruits);
 m.team('targets', 'straw', 'west', 'east', 'north', 'rear');
 m.area('line', parade);
 m.briefing(
-    '奥雷利亚是个年轻的王国：国王阿德里安还未成年，国玺握在摄政塞维鲁手里。东境的佩特拉城拒缴粮税、不听王令，摄政决意出兵。百夫长马库斯明天就要带六个昨天才放下锄头的新兵开赴东境——今天，他们连齐步走到校场另一头都做不到。你替马库斯带这六个人：练会走、练会打，再让他们站到授章台前，把名字按进名册。',
-    '你指挥红旗下的六队新兵。先点选提图斯练移动和攻击，再分队击倒四面旗靶、东北和西南两面旗旁各留两队值守，最后把六队都调进北边授章台的金色光圈宣誓。想给家里留一张领饷的存根，趁宣誓前去西北角的饷房。',
-    '演习不限回合，新兵不会真的阵亡。点对白读下一句。点右上角「任务目标」，可切换到「关卡简报」重读。六队必须齐全才能宣誓。'
+    '奥雷利亚王国的旗上绣着一朵金色的鸢尾花。提图斯从小就认得它。母亲在铺子里替人缝军旗，偶尔把活计带回家来，他就坐在一旁，替她把一绺绺金线绕上木轴。',
+    '如今，那面旗就飘在他头顶。东境的佩特拉城迟迟不肯交纳粮税，几道王令送过去，都没能让城里开仓。国王阿德里安年纪尚轻，代他执政的塞维鲁决定出兵。征兵的人一路走到了提图斯家的磨坊。',
+    '明天一早，百夫长马库斯就要带这批新兵东行。临行前，人人都得在校场上当着摄政的面宣誓。趁人还没到齐，马库斯翻开了新领来的花名册。才看了几行，他就抬起头，在队伍里找起人来。'
 );
 m.objective(
     'lesson',
@@ -179,7 +178,7 @@ m.side(
     true
 );
 m.variables({ late: false });
-m.on('third_bell', round(15), set('late'));
+m.on('third_bell', round(15), set('late'), mark('star_bell', 'failed'));
 m.ending(
     'signed',
     [active('oath'), { ...count('line', 6, 'player1'), target: { group: 'cadets' } }],
@@ -192,7 +191,7 @@ m.ending(
     say('severus', '笑什么。这小伙子比我手底下那帮大臣仔细。来，我替王冠按。你母亲叫什么名字？'),
     say('titus', '米拉。磨坊的米拉。大人，您按重一点儿，印子深些——她眼睛不好，得让她看得清。')
 );
-m.star('pay', '为家里取回存根', checked('pay'));
-m.star('bell', '十四轮内列队', compare('late', false));
+m.sideStar('pay', 'pay');
+m.holdStar('bell', '十四轮内列队', '第 14 轮结束前，让六队新兵全部进入授章台的金圈。超时仍可完成演习。', 'oath', compare('late', false));
 
 export const config = m.finish({ lesson: { actors: ['titus'] }, practice: { actors: ['titus'] }, oath: { zone: true } });

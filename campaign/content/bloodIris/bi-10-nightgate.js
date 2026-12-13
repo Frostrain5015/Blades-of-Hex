@@ -27,7 +27,6 @@ import {
 // 弑君夜。两条门路只能选一条，分别改变撤离阶段的追兵和伤员负担。
 const m = mission(
     10,
-    21,
     {
         placeNames: [
             { q: 0, r: -4, text: '北门' },
@@ -71,7 +70,7 @@ const m = mission(
             [4, -2]
         ]
     },
-    { name: '封宫近卫', away: 'regency', budget: 12, timeout: '宫门落闩，国玺留在了王都。' }
+    { name: '封宫近卫', away: 'regency', budget: 12 }
 );
 m.deploy(
     friend('agrius', -5, 0, 'infantry', 3, 62),
@@ -94,9 +93,9 @@ m.team('barrier', 'bar', 'sentry', 'door');
 m.variables({ sealed: false, night_north: false }, 'campaign');
 m.variables({ strike: false });
 m.briefing(
-    '猎宫的火熄了，阿格里乌斯要把三年前那一夜从头说起。这一关回到那个夜晚：先王病危，瓦罗奉命封锁王宫，医官被关在门外，卡托和伊蕾妮带着国玺困在里面。你指挥年轻的阿格里乌斯，从西边门廊突围，替他们开路，把国玺带出王宫。',
-    '先让阿格里乌斯用主动技能「泣血」（耗 30% 当前生命换强击），才能打伤门卫；击败门廊三队守卫；让伊蕾妮选一扇门（两扇门后各不相同）；攻下正门让卡托交玺；最后三人分别从三个出口撤离。',
-    '阿格里乌斯、卡托、伊蕾妮都必须活着离开，21 轮内完成。北门和南门只能选一扇。北值房的换班记录是可选支线。'
+    '猎宫的火势渐渐小了。阿德里安终于走出了那扇门，亲口承认是自己离开了王宫。伊蕾妮也打开了从佩特拉带出来的匣子。先王临终前曾下诏罢免塞维鲁，她手里留着一份抄本。',
+    '马库斯的书记坐在湿漉漉的台阶上，照国王的意思，把刚才发生的事一字一句记了下来。他正要合上本子，旧卫统领阿格里乌斯请他再留一页。',
+    '他要讲的那一夜在三年前。那时正值暮夏，先王病重，十四岁的阿德里安守在父亲床前。阿格里乌斯当晚也在宫里。多年以后，他还记得寝宫门外那条长廊上，谁站在哪一盏灯下。'
 );
 m.objective(
     'skill',
@@ -240,8 +239,8 @@ m.ending(
     say('agrius', '可我没能进去。'),
     say('adrian', '我知道。我坐在门后，听你在外面哭。')
 );
-m.star('skill', '由阿格里乌斯亲自打破封锁', compare('strike'));
-m.star('watch', '核对换更簿', checked('watch'));
+m.actionStar('skill', '让阿格里乌斯攻击封锁线上的守军', '让阿格里乌斯亲自攻击一次封锁线上的守军，再清除剩余守军。', compare('strike'), active('fork'));
+m.sideStar('watch', 'watch');
 
 export const config = m.finish({
     skill: { actors: ['agrius'] },

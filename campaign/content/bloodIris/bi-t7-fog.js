@@ -1,7 +1,6 @@
 import {
     say,
     note,
-    not,
     active,
     checked,
     picked,
@@ -29,7 +28,6 @@ import {
 
 const m = mission(
     7,
-    19,
     {
         placeNames: [
             { q: 0, r: 0, text: '旧营' },
@@ -84,9 +82,9 @@ m.deploy(
 m.team('column', 'titus', 'west', 'nia', 'south', 'elian', 'marcus');
 m.variables({ saw_the_deserters: false, knows_postern_opened_inside: false }, 'campaign');
 m.briefing(
-    '马库斯不信「劫驾」的说法——侧门是从里面开的。他带人沿北路追出去，一场浓雾把队伍冲成三路，远处又传来两道不同的集合号，一真一假。吹号的人曾在宫门值夜，可能亲眼见过国王。你得把分散的队伍带回旧营，辨出哪道号声是真的。',
-    '先查西、南、东三处路标辨刻痕；再让五队人回到旧营两格内会合；然后去号桩找吹号人——两处号声一真一假，歪树下或许有线索。最后替值更人选一条回营路，护送他回旧营。',
-    '雾里只能看清附近。保护马库斯和值更人，队伍少于五支即失败，19 轮内完成。快的路未必安全。'
+    '广场上的人都散了，王宫里还亮着灯。马库斯临走时，塞维鲁仍在念叨阿德里安出门穿得太单薄。书记摊在桌上的那份公文倒是已经写妥了，连劫走国王的人都填上了姓名。',
+    '旧卫统领阿格里乌斯。马库斯一路上反复琢磨着这个名字。宫里的侧门从里面开过，马厩和泥地里留下的痕迹也都指向北方。至于国王是怎么走出那道门的，他答应过塞维鲁，要亲口问一问阿德里安。',
+    '北路上有一座旧军营，马库斯从前在那里驻过防。出城时他还跟新兵们说，等看见那几棵歪脖子树，就快到了。走着走着，雾气漫过林间，身前那匹马渐渐只剩下了蹄声。'
 );
 m.objective(
     'stones',
@@ -250,8 +248,8 @@ m.ending(
     say('titus', '百夫长，点到他的时候，我该怎么念？'),
     say('marcus', '先空一格。等他父子俩自己商量。')
 );
-m.star('echo', '没有踏进西北假号伏击', not(checked('echo')));
-m.star('rescue', '六名行军队员都回来', group('column', 'allAlive'));
+m.sideStar('arrow', 'arrow');
+m.holdStar('rescue', '六名行军队员全部生还', '保护开场的六支队伍，直到值更人回到营地。', 'rescue', group('column', 'allAlive'));
 
 export const config = m.finish({
     stones: { required: 3 },

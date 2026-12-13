@@ -393,7 +393,7 @@ export function createCampaignController({ onRetry, onReturn }) {
         activeFlow = scenario?.createFlow ? scenario.createFlow(api) : null;
     }
 
-    function start() {
+    function start(onReady) {
         if (!activeScenario) return;
         const firstTurnKey = gameState.turnOrder?.[0];
         if (gameState.campaignMode && firstTurnKey) {
@@ -402,11 +402,17 @@ export function createCampaignController({ onRetry, onReturn }) {
             gameState.aiOpponentCamp = null;
             updateUI();
         }
-        active = true;
         resultShown = false;
-        objectives.start(activeScenario, activeFlow);
         resultOverlay.classList.remove('show');
         resultOverlay.setAttribute('aria-hidden', 'true');
+        objectives.start(activeScenario, activeFlow, () => {
+            onReady?.();
+            beginFirstTurn(firstTurnKey);
+        });
+    }
+
+    function beginFirstTurn(firstTurnKey) {
+        active = true;
         // initialStep 已废弃；开场启用且条件为空的触发器会在首次统一求值时执行。
         activeFlow?.onLevelStarted?.();
         if (gameState.campaignMode && firstTurnKey) {

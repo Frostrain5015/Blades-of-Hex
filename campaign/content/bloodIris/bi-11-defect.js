@@ -10,7 +10,6 @@ import {
     dead,
     count,
     owned,
-    compare,
     record,
     round,
     set,
@@ -34,7 +33,6 @@ import {
 
 const m = mission(
     11,
-    24,
     {
         placeNames: [
             { q: -7, r: 0, text: '西城' },
@@ -91,7 +89,7 @@ const m = mission(
             [-5, 0]
         ]
     },
-    { budget: 24, locals: '东境未归籍者', timeout: '渡船收缆，紫旗援军切断了通往集结地的路。' }
+    { budget: 24, locals: '东境未归籍者' }
 );
 m.deploy(
     friend('adrian', 8, 0),
@@ -129,9 +127,9 @@ m.variables(
 m.variables({ allies: 0 });
 m.area('host', disk([-7, 0], 2));
 m.briefing(
-    '阿德里安决定回王都，当面追问摄政。渡口聚着两支没有归属的东境队伍：北岸的人要知道卡托究竟犯了什么罪，南岸的家属只想知道，拖了三年的抚恤还有谁肯认账。国王得先听他们说完，才有人肯跟他过河。',
-    '护送国王去北岸公开遗诏抄本，或去南岸签收家属联署——至少一处，两处都可；再渡河向西，北桥或南滩选一；攻下西城、集结五队；最后让国王去集结台点名。',
-    '保护国王和马库斯，24 轮内完成。黄旗队伍中立：满足请求、清除附近紫旗卫兵，他们才会表态。每岸的承诺独立生效。第 12 轮有援军。'
+    '阿格里乌斯讲完那一夜，阿德里安才告诉他，隔着宫门，自己也听见了他的哭声。两个人离得那么近，却过了整整三年，才有机会把这句话说给对方听。',
+    '如今阿德里安要回王都去。他带着父亲的遗诏，也带着马库斯的书记在猎宫记下的那几页纸。沿途的岗哨已经换了旗，摄政府下令，凡是仍听塞维鲁调遣的军队，一律改挂紫旗。',
+    '到了渡口，河两岸却都看不见紫旗。聚在那里的许多人来自东境，身上还穿着佩特拉的旧军服。听说国王本人来了，岸边的人纷纷往前挤，连等着上船的队伍都散了。'
 );
 m.objective(
     'council',
@@ -269,8 +267,8 @@ m.ending(
 );
 m.protect('adrian', '王旗倒在渡口。');
 m.protect('marcus', '马库斯未能抵达集结地。');
-m.star('allies', '两位队长都加入王军', compare('allies', 2));
-m.star('agrius', '阿格里乌斯生还', alive('agrius'));
+m.sideStar('north', 'north');
+m.sideStar('south', 'south');
 
 export const config = m.finish({
     council: { actors: ['adrian'] },

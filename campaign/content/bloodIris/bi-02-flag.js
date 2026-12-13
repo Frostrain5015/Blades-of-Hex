@@ -27,7 +27,6 @@ import {
 
 const m = mission(
     2,
-    19,
     {
         placeNames: [
             { q: -3, r: -4, text: '北村' },
@@ -67,7 +66,7 @@ const m = mission(
             [5, 1]
         ]
     },
-    { name: '东境巡道队', away: 'petraAutonomy', budget: 12, timeout: '峡口已经封闭，粮车被困在山下。' }
+    { name: '东境巡道队', away: 'petraAutonomy', budget: 12 }
 );
 m.deploy(
     friend('marcus', -7, 0, 'infantry', 1),
@@ -90,9 +89,9 @@ m.team('watch', 'aulus', 'flag', 'picket');
 m.team('escort', 'titus', 'nia', 'elian', 'marcus', 'rear', 'flank');
 m.variables({ road_mercy: false }, 'campaign');
 m.briefing(
-    '你随马库斯的前卫押着一车军粮东进，去接济围城的队伍。峡口以西，一队佩特拉巡兵拦住了去路——怪的是，他们穿着佩特拉军服，手里却攥着和王室一模一样的通行文书。同一批粮，两边都说奉了王命。前方几百人等着这车粮下锅，马库斯得先弄清怎么回事，再把粮送过去。',
-    '护送粮车过路障、南渡渡口、送进东库。路障可谈可打：想谈，先去北村找磨坊主借通行凭据，再让马库斯出面交涉，且三队巡兵不能减员；想打，击败守路巡兵即可。随后夺下东边驿站，把粮交到东库，并调三队到驿站附近会合。',
-    '马库斯和粮车都必须平安抵达，任一失陷即失败；须在 19 轮内送达，否则峡口封闭。一旦伤了巡兵，交涉就再也谈不成，只能硬闯。'
+    '出城那天，提图斯逢人就说，摄政大人亲口问过他母亲的名字。头两回还有人羡慕，等走到第三座驿站，连赶车的老头都能抢在他前面答上一句，米拉，磨坊的米拉。',
+    '越往东走，路上往来的驿骑就越多。前方催粮的信一天来了两封。围在佩特拉城外的几百张嘴，正等着马库斯押送的这车粮下锅。',
+    '连日的雨把驿道泡成了泥塘。每逢上坡，连骑兵都得下马帮着推车。好容易过了最难走的一段，远远地已经能望见峡口，前头探路的人却拨转马头，朝粮车疾驰而来。'
 );
 m.objective(
     'road',
@@ -210,7 +209,7 @@ m.ending(
 );
 m.protect('marcus', '前卫失去指挥。');
 m.protect('cart', '粮车失陷。');
-m.star('mercy', '巡兵全员在场时交还路凭', record('road_mercy'));
-m.star('escort', '六支护卫全部生还', group('escort', 'allAlive'));
+m.sideStar('receipt', 'receipt');
+m.holdStar('escort', '六支护卫全部生还', '把六支护卫都带到本关结束。受伤的队伍可以留在后方。', 'deliver', group('escort', 'allAlive'));
 
 export const config = m.finish({ road: { actors: ['marcus'] }, ford: { actors: ['cart'] }, deliver: { actors: ['cart'] } });

@@ -32,7 +32,6 @@ import {
 
 const m = mission(
     9,
-    26,
     {
         placeNames: [
             { q: 2, r: -5, text: '猎宫正厅' },
@@ -75,7 +74,7 @@ const m = mission(
             [4, -3]
         ]
     },
-    { name: '无籍旧卫', weather: 'fog', budget: 28, skills: true, timeout: '屋顶塌下来，门后的人没能走出来。' }
+    { name: '无籍旧卫', weather: 'fog', budget: 28, skills: true }
 );
 m.deploy(
     friend('marcus', 0, 5, 'infantry', 2),
@@ -105,9 +104,9 @@ m.team('witnesses', ...witnesses);
 m.variables({ evidence_taken: false, clue_roster: false, clue_seal: false, clue_strap: false }, 'campaign');
 m.variables({ water: false, smoke: false, witness: false });
 m.briefing(
-    '追到猎宫，马库斯终于见到了被指控「劫驾」的阿格里乌斯。统领挡在正厅门外，身后的屋顶却已经着火，有人还困在里面。他不像劫匪，倒像个守着门不肯让开的人。马库斯得先救火，再让他停手，亲自去开那扇门。',
-    '先开左下水井和右边蓄水池两处水闸救火；夺取正厅；集中攻击阿格里乌斯到 25% 生命逼他停手；最后让马库斯走到正厅门前开门。西侧厅的手抄本要在第 9 轮塌顶前抢出。',
-    '保住马库斯，26 轮内完成。第 5 轮西廊起烟，每轮掉士气，开两闸才散。至少留一名旧卫活着，就有人能为今夜作证。'
+    '送军报的驿骑走了。马库斯留在路口，目送那匹马沿着车辙往回跑，直到林子里再也听不见铜铃声，才招呼大家上路。',
+    '从王都追出来这么远，他们总算知道阿德里安去了哪里。北边的猎宫原是王室避暑的地方，入冬以后，往常只有几个看屋子的人留在山上。阿格里乌斯带着国王来这里做什么，雪地里留下的那几行脚印说不清楚。',
+    '翻过最后一道山梁，提图斯先闻到了一股呛人的焦味。他拉起围巾捂住口鼻。山下，猎宫的屋脊在一片浓烟里时隐时现。'
 );
 m.objective(
     'wells',
@@ -266,7 +265,7 @@ m.ending(
     say('agrius', '也给我留一页。三年前在王宫，我也隔着一扇门。')
 );
 m.protect('marcus', '百夫长倒在阶前，没人听见开门声。');
-m.star('codex', '抢出侧厅私录', checked('copied_codex'));
-m.star('witness', '至少保留一名旧卫作证', compare('witness'));
+m.sideStar('codex', 'copied_codex');
+m.actionStar('witness', '至少保留一名旧卫作证', '让至少一名旧卫活到阿格里乌斯停手。', compare('witness'), group('witnesses'));
 
 export const config = m.finish({ wells: { required: 2 }, parley: { actors: ['marcus'] } });

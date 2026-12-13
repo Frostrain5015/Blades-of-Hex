@@ -54,13 +54,25 @@ test('四章十五关按目录加载，每关有两项加星条件、独立遗�
             level.triggers.some(t => t.do.some(a => a.kind === 'endScenario' && a.result === 'win')),
             entry.id
         );
-        if (level.turnLimit) assert.ok(level.triggers.some(t => t.id === 'deadline' && t.when[0].turn === level.turnLimit));
+        assert.equal(level.turnLimit, 0, level.id);
+        assert.ok(!level.triggers.some(t => t.id === 'deadline'), level.id);
+        const secondary = Object.keys(level.objectives).filter(key => !level.objectives[key].main);
+        const awards = level.result.starRules.flatMap(rule => rule.when.map(condition => {
+            assert.equal(condition.kind, 'objectiveStatusIs', level.id);
+            assert.equal(condition.status, 'completed', level.id);
+            return condition.objective;
+        }));
+        assert.deepEqual(awards.sort(), secondary.sort(), level.id);
+        assert.deepEqual(level.optionalObjectives.map(o => o.when), level.result.starRules.map(rule => rule.when));
     }
 });
 
 test('各关简报和任务进度引用实机数据，佩特拉攻守两关沿用同一套地名', () => {
     for (const level of levels) {
-        for (const field of ['story', 'mission', 'caution']) assert.ok(level.intro.briefing[field].trim(), level.id);
+        const { story, mission, caution } = level.intro.briefing;
+        assert.ok(story.split('\n\n').length >= 2, level.id);
+        assert.ok(!mission && !caution, level.id);
+        assert.doesNotMatch(story, /第\s*\d+\s*轮|回合|点击|点选|光圈|本关|可选支线|加星|移动力/, level.id);
         assert.ok(level.board.placeNames.length > 0, level.id);
         for (const task of Object.values(level.objectives)) {
             assert.ok(task.detail && task.detail !== task.title, level.id);

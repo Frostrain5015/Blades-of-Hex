@@ -690,6 +690,8 @@ export function createTriggerFlow(config, api) {
         dispatch,
         remainingTurns(condition) {
             const start = state.turnStarts?.get(condition);
+            if (!state.levelStarted && condition.turn > 0 && triggers.some(t =>
+                enabled.get(t._id) !== false && t.when?.[0] === condition)) return Number(condition.turn);
             if (start == null || start < 0) return null;
             return Math.max(0, start + condition.turn - getRound(gameState));
         },

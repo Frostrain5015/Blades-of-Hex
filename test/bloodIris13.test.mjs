@@ -141,15 +141,15 @@ test('誓章后的停手与追击是两个互斥战场命令并写入结局变�
     assert.ok(pursue.do.some(action => action.kind === 'setInteractionState' && action.interactable === 'order_spare_varo' && action.state === 'disabled'));
 });
 
-test('三十二轮攻城期内有五批援军与西营反扑', () => {
+test('攻城没有全局时限，保留五批援军与西营反扑', () => {
     const waves = level.triggers.filter(trigger => trigger.id.startsWith('purple_wave_'));
     const waveText = waves.flatMap(trigger => trigger.do)
         .filter(action => action.kind === 'showStep')
         .map(action => action.text)
         .join('\n');
 
-    assert.equal(level.turnLimit, 32);
-    assert.equal(triggerById.get('deadline').when[0].turn, level.turnLimit);
+    assert.equal(level.turnLimit, 0);
+    assert.equal(triggerById.has('deadline'), false);
     assert.equal(triggerById.get('covered').when[1].area, 'camp');
     assert.equal(waves.length, 5);
     assert.deepEqual(waves.map(trigger => trigger.when[0].turn), [2, 4, 6, 8, 10]);
