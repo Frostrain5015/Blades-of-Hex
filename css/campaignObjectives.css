@@ -1,4 +1,4 @@
-/* 与战场通知共用队列，任务变更展开时自动把后续横幅向下推。 */
+/* 胶囊常驻战场通知队首，变更时只切换徽章和文字。 */
 #campaignObjectiveHud, #campaignObjectivePanel {
     --brass: #eec37c;
     --cream: #fff0d2;
@@ -12,8 +12,12 @@
 #campaignObjectiveHud {
     display: flex;
     align-items: center;
-    width: fit-content;
-    max-width: min(320px, 100%);
+    --title-size: 14px;
+    --signal: var(--brass);
+    --enamel: #731e10;
+    width: calc(94px + var(--mission-chars, 10) * var(--title-size));
+    max-width: 100%;
+    box-sizing: border-box;
     margin-bottom: 5px;
     pointer-events: auto;
     min-width: 0;
@@ -41,91 +45,45 @@
     stroke-width: 1.8;
     flex-shrink: 0;
 }
+#campaignObjectiveHud[data-notice="primary"] { --signal: #ffcf7a; --enamel: #9b3c10; }
+#campaignObjectiveHud[data-notice="secondary"] { --signal: #a8d9f4; --enamel: #234968; }
+#campaignObjectiveHud[data-notice="completed"] { --signal: #95ebb0; --enamel: #176044; }
+#campaignObjectiveHud[data-notice="failed"] { --signal: #ff9082; --enamel: #981e25; }
 .mission-seal {
     display: grid;
     place-items: center;
     flex: 0 0 34px;
     height: 34px;
-    border: 1px solid #d49959;
+    border: 1px solid var(--signal);
     border-radius: 50%;
-    color: #ffda8d;
-    background: radial-gradient(circle at 50% 20%, #ae4822, #731e10 69%, #470f07);
+    color: var(--signal);
+    background: radial-gradient(circle at 50% 20%, #fff1aa30, transparent 58%, #15070570) var(--enamel);
     box-shadow: 0 0 0 3px #1f10085e, inset 0 0 0 3px #4814078c;
+    transition: background-color .35s, color .28s, border-color .28s;
 }
-.mission-seal svg { width: 22px; }
-.mission-seal path { fill: #ffcf701f; }
+.mission-seal svg { grid-area: 1 / 1; width: 22px; }
+.mission-flag { transform-origin: 30% 80%; transition: opacity .18s, scale .24s; }
+.mission-flag path { fill: #ffcf701f; }
+.mission-seal:has(.mission-mark) .mission-flag { opacity: 0; scale: .75; }
+.mission-mark path {
+    stroke-width: 3;
+    stroke-dasharray: 1;
+    animation: mission-mark .38s .12s ease-out both;
+}
+.mission-mark path + path { animation-delay: .29s; }
+@keyframes mission-mark { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+
 .mission-summary { flex: 1; min-width: 0; }
 .mission-overline, #campaignObjectiveTitle { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mission-overline { color: var(--brass); font-size: 11px; font-weight: 600; letter-spacing: .06em; }
-#campaignObjectiveTitle { font-size: 14px; margin-top: 3px; font-weight: 800; }
+.mission-overline { color: var(--signal); font-size: 11px; font-weight: 600; letter-spacing: .06em; transition: color .25s; }
+#campaignObjectiveTitle { font-size: var(--title-size); margin-top: 3px; font-weight: 800; }
 .mission-expand { width: 14px; color: var(--brass); }
 .board-notifications:has(#campaignObjectiveHud.is-result:not([hidden])) { z-index: 21001; }
-#campaignObjectiveHud.is-result { pointer-events: none; visibility: hidden; }
-#campaignObjectiveHud.is-result #objectiveToast.show { visibility: visible; }
-#campaignObjectiveHud:has(#objectiveToast.show) {
-    max-width: min(510px, 100%);
-    padding: 0;
-    border: none;
-    background: none;
-    box-shadow: none;
-}
-#campaignObjectiveHud:has(#objectiveToast.show) > :not(#objectiveToast) { display: none; }
-#objectiveToast {
-    position: relative;
-    display: none;
-    gap: 4px;
-    align-content: center;
-    min-width: 0;
-    min-height: 50px;
-    padding: 9px 16px 9px 22px;
-    border: 1px solid #dbad6f;
-    border-radius: 28px 0 0 28px;
-    background: linear-gradient(110deg, #472515, #231610 48%, #180f0a);
-    box-shadow: 0 7px 24px #13090666, inset 0 0 0 3px #0d090629;
-    overflow: hidden;
-    transform-origin: right center;
-    animation: mission-pop .38s cubic-bezier(.19,.86,.21,1.04);
-}
-#objectiveToast.show { display: grid; }
-#campaignObjectiveHud.show:not(:has(#objectiveToast.show)) {
-    transform-origin: right;
-    animation: mission-pop .27s ease-out;
-}
-@keyframes mission-pop { from { opacity: .5; transform: translateX(12px) scaleX(.85); } }
-.mission-change, .mission-entry { --signal: #f7c073; }
-[data-status="completed"]:is(.mission-change, .mission-entry) { --signal: #85dc9d; }
-[data-status="failed"]:is(.mission-change, .mission-entry) { --signal: #ff8070; }
-.mission-change {
-    display: grid;
-    align-items: center;
-    grid-template-columns: 20px max-content minmax(0,1fr);
-    gap: 9px;
-    font-size: 13px;
-    line-height: 1.5;
-    animation: mission-change-in .36s ease both;
-}
-.mission-change svg { color: var(--signal); width: 20px; }
-.mission-change strong { color: var(--signal); font-size: 12px; white-space: nowrap; }
-.mission-change > span { overflow-wrap: anywhere; }
-#objectiveToast.is-single .mission-change { grid-template-columns: 34px minmax(0,1fr); gap: 0 13px; font-weight: 700; font-size: 15px; }
-#objectiveToast.is-single svg { grid-row: span 2; width: 33px; }
-.mission-change[data-status="active"] svg { animation: mission-signal .75s cubic-bezier(.15,.7,.28,1) both; }
-.mission-change:not([data-status="active"]) path { stroke-dasharray: 1; stroke-width: 3; animation: mission-mark .42s .15s ease-out both; }
-.mission-change[data-status="failed"] path + path { animation-delay: .35s; }
-.mission-lifetime {
-    position: absolute;
-    bottom: 1px;
-    left: 24px;
-    right: 24px;
-    height: 2px;
-    background: #efc178;
-    transform-origin: right;
-    animation: mission-timeout var(--notice-time, 5s) linear forwards;
-}
-@keyframes mission-change-in { from { opacity: 0; transform: translateX(18px); } }
-@keyframes mission-signal { 0% { transform: rotate(-45deg) scale(.25); } 62% { transform: scale(1.2); filter: drop-shadow(0 0 5px #fda839); } }
-@keyframes mission-mark { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
-@keyframes mission-timeout { to { transform: scaleX(0); } }
+#campaignObjectiveHud.is-result { pointer-events: none; }
+#campaignObjectiveHud.is-result .mission-expand { visibility: hidden; }
+.mission-entry { --signal: #f7c073; }
+.mission-entry[data-status="completed"] { --signal: #85dc9d; }
+.mission-entry[data-status="failed"] { --signal: #ff8070; }
 
 /* 与棋盘共用尺寸。遮罩内只滚动正文，页签和关闭按钮留在原位。 */
 #canvasStage:has(#campaignObjectivePanel[open]) .board-notifications,
@@ -145,6 +103,22 @@ body:has(#campaignObjectivePanel[open]) #tutorialOverlay { visibility: hidden; }
     background: linear-gradient(120deg, #1e100afa, #180f0bdc 45%, #100b09c7);
     backdrop-filter: blur(4px);
     container-type: size;
+}
+@property --mission-radius {
+    syntax: "<length>";
+    inherits: true;
+    initial-value: 0px;
+}
+#campaignObjectivePanel::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: radial-gradient(circle at var(--mission-origin),
+        transparent calc(var(--mission-radius) - 10px),
+        color-mix(in srgb, var(--mission-rim) 18%, transparent) calc(var(--mission-radius) - 2px),
+        var(--mission-rim) calc(var(--mission-radius) - 1.4px),
+        transparent var(--mission-radius));
 }
 .mission-sheet {
     display: grid;
@@ -184,7 +158,7 @@ body:has(#campaignObjectivePanel[open]) #tutorialOverlay { visibility: hidden; }
 #missionContinue:hover { filter: brightness(1.1); }
 #campaignObjectivePanel #missionContinue:focus-visible { outline-color: #603a1b; }
 #campaignObjectivePanel.is-closing .mission-sheet { animation: mission-content .17s ease-in reverse both; }
-@keyframes mission-content { from { opacity: 0; transform: translateX(42px); } }
+@keyframes mission-content { from { opacity: 0; transform: translateY(6px); } }
 .mission-header {
     display: flex;
     position: relative;
@@ -291,11 +265,10 @@ body:has(#campaignObjectivePanel[open]) #tutorialOverlay { visibility: hidden; }
 .mission-entry[data-status="completed"] h4 { text-decoration: line-through; }
 .mission-entry:not([data-status="active"]) .mission-meter { display: none; }
 @media (max-width: 1020px) {
-    #campaignObjectiveHud { gap: 6px; padding: 4px 9px; max-width: min(250px, 100%); }
+    #campaignObjectiveHud { --title-size: 12px; gap: 6px; padding: 4px 9px; width: calc(64px + var(--mission-chars, 10) * var(--title-size)); }
     .mission-seal { flex-basis: 32px; height: 32px; }
     .mission-seal svg { width: 20px; }
     .mission-overline { font-size: 10px; letter-spacing: 0; }
-    #campaignObjectiveTitle { font-size: 12px; }
     .mission-expand { display: none; }
 }
 @container (max-width: 600px) or (max-height: 480px) {
@@ -309,11 +282,6 @@ body:has(#campaignObjectivePanel[open]) #tutorialOverlay { visibility: hidden; }
     .mission-entry p, #campaignMissionBrief p { font-size: 13px; }
     .mission-group-head { padding-top: 10px; }
 }
-@media (max-width: 600px), (max-height: 560px) {
-    .mission-change { font-size: 12px; gap: 5px; }
-    #objectiveToast { padding: 8px 14px; }
-}
 @media (prefers-reduced-motion: reduce) {
-    #campaignObjectiveHud, #objectiveToast, #objectiveToast *, .mission-sheet { animation: none !important; transition: none !important; }
-    .mission-lifetime { display: none; }
+    #campaignObjectiveHud, #campaignObjectiveHud *, .mission-sheet { animation: none !important; transition: none !important; }
 }

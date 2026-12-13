@@ -429,14 +429,13 @@
                     <button type="button" id="campaignObjectiveHud" aria-haspopup="dialog" aria-controls="campaignObjectivePanel"
                             aria-expanded="false" hidden>
                         <span class="mission-seal" aria-hidden="true">
-                            <svg viewBox="0 0 32 32"><path d="M8 27V5m0 3c6-6 11 4 18-1l-3 6 3 5c-7 5-12-5-18 1M5 27h6"/></svg>
+                            <svg class="mission-flag" viewBox="0 0 32 32"><path d="M8 27V5m0 3c6-6 11 4 18-1l-3 6 3 5c-7 5-12-5-18 1M5 27h6"/></svg>
                         </span>
-                        <span class="mission-summary">
+                        <span id="objectiveToast" class="mission-summary" role="status" aria-live="polite" aria-atomic="true">
                             <span class="mission-overline">任务目标</span>
                             <strong id="campaignObjectiveTitle"></strong>
                         </span>
                         <svg class="mission-expand" viewBox="0 0 16 16" aria-hidden="true"><path d="m5 3 5 5-5 5"/></svg>
-                        <span id="objectiveToast" role="status" aria-live="polite" aria-atomic="true" aria-hidden="true"></span>
                     </button>
                     <div id="opponentTurnBanner" class="top-banner">
                         <span>⏳</span><span>等待对手行动...</span>

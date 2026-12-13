@@ -93,7 +93,8 @@ body {
 #canvasStage {
     position: relative;
     display: block;
-    overflow: hidden;
+    /* 面板按钮获得焦点时，屏外待命的通知不应让整块棋盘跟着滚动。 */
+    overflow: clip;
     border-radius: var(--radius-md);
     box-shadow:
         0 0 32px rgba(0, 0, 0, 0.85),

@@ -79,7 +79,9 @@ function taskGroup(tasks, main) {
 export function createCampaignObjectives(state) {
     const byId = id => document.getElementById(id);
     const pill = byId('campaignObjectiveHud');
-    const toast = byId('objectiveToast');
+    const overline = pill.querySelector('.mission-overline');
+    const seal = pill.querySelector('.mission-seal');
+    const flag = seal.querySelector('.mission-flag');
     const panel = byId('campaignObjectivePanel');
     const groups = byId('missionGroups');
     const tasksTab = byId('missionTasksTab');
@@ -92,47 +94,55 @@ export function createCampaignObjectives(state) {
     let begin = null;
     const summary = byId('campaignObjectiveTitle');
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
-    toast.style.setProperty('--notice-time', NOTICE_MS + 'ms');
     const history = new Map();
     const rewards = new Map();
     const changes = new Map();
+    const notices = [];
     let scenario, metricsFor, timer, motion, pending, finished;
 
-    function resetNotice() {
-        clearTimeout(timer);
-        toast.classList.remove('show');
-        toast.setAttribute('aria-hidden', 'true');
-        changes.clear();
+    function updateText(node, text) {
+        if (node.textContent === text) return;
+        node.textContent = text;
+        if (!reduced.matches && !panel.open) node.animate([
+            { opacity: 0, transform: 'translateY(3px)' },
+            { opacity: 1, transform: 'none' }
+        ], { duration: 240, easing: 'ease-out' });
     }
 
-    function showChanges() {
-        if (panel.open || !changes.size) return;
-        // 一次行动常会同时完成旧任务和开启下一阶段，按类型合并，不用互相覆盖的计时器。
-        const batches = new Map();
-        for (const [id, status] of changes) {
-            const task = scenario.objectives[id];
-            const message = status === 'active' ? (task.main === false ? '新的次要任务目标' : '新的主要任务目标')
-                : '任务目标' + statusText[status];
-            if (!batches.has(message)) batches.set(message, { status, titles: [] });
-            batches.get(message).titles.push(task.title || task.detail || id);
+    function renderPill() {
+        if (timer != null) return;
+        const notice = !panel.open && notices.shift();
+        const id = notice ? notice[0] : currentMainObjective(scenario, state.objectiveStates) ||
+            Object.keys(scenario.objectives).find(key => state.objectiveStates[key] === 'active');
+        pill.hidden = !notice && (finished || (!id && !history.size));
+        pill.classList.toggle('show', !pill.hidden);
+        if (pill.hidden) return;
+        const task = scenario.objectives[id];
+        updateText(summary, task?.title || task?.detail || id || '查看任务记录');
+        seal.querySelector('.mission-mark')?.remove();
+        if (!notice) {
+            delete pill.dataset.notice;
+            updateText(overline, '任务目标');
+            return;
         }
-        changes.clear();
-        const rows = [];
-        for (const [message, { status, titles }] of batches) {
-            const line = element('span', 'mission-change');
-            line.dataset.status = status;
-            line.append(glyph(status), element('strong', '', message), element('span', '', titles.join('、')));
-            rows.push(line);
+        const status = notice[1];
+        if (status === 'active') {
+            const secondary = task.main === false;
+            pill.dataset.notice = secondary ? 'secondary' : 'primary';
+            updateText(overline, secondary ? '新的次要任务目标' : '新的主要任务目标');
+            if (!reduced.matches) flag.animate([
+                { transform: 'rotate(0)' }, { transform: 'rotate(-12deg)' }, { transform: 'rotate(0)' }
+            ], { duration: 480, easing: 'ease-in-out' });
+        } else {
+            pill.dataset.notice = status;
+            updateText(overline, '任务目标' + statusText[status]);
+            const mark = glyph(status);
+            mark.classList.add('mission-mark');
+            seal.append(mark);
         }
-        rows.sort((a, b) => Number(a.dataset.status === 'active') - Number(b.dataset.status === 'active'));
-        toast.classList.toggle('is-single', rows.length === 1);
-        toast.replaceChildren(...rows, element('i', 'mission-lifetime'));
-        toast.setAttribute('aria-hidden', 'false');
-        toast.classList.add('show');
-        clearTimeout(timer);
         timer = setTimeout(() => {
-            resetNotice();
-            if (finished) pill.hidden = true;
+            timer = null;
+            renderPill();
         }, NOTICE_MS);
     }
 
@@ -164,16 +174,13 @@ export function createCampaignObjectives(state) {
     }
 
     function render() {
-        const { objectives } = scenario;
-        const id = currentMainObjective(scenario, state.objectiveStates) ||
-            Object.keys(objectives).find(key => state.objectiveStates[key] === 'active');
-        pill.hidden = !id && !history.size;
-        pill.classList.toggle('show', !pill.hidden);
-        const task = objectives[id];
-        const title = task?.title || task?.detail || '查看任务记录';
-        if (summary.textContent !== title) summary.textContent = title;
         if (panel.open) renderPanel();
-        showChanges();
+        // 同一步先报完成或失败，再报新目标。后续操作只追加，不打断正在显示的通知。
+        if (changes.size) {
+            notices.push(...[...changes].sort((a, b) => Number(a[1] === 'active') - Number(b[1] === 'active')));
+            changes.clear();
+        }
+        renderPill();
     }
 
     function refresh() {
@@ -195,25 +202,43 @@ export function createCampaignObjectives(state) {
             const metrics = metricsFor(id).filter(metric => !metric.time);
             history.set(id, { id, task, status, metrics });
         }
-        if (status === 'hidden') changes.delete(id);
-        else if (!panel.open && statusText[status]) changes.set(id, status);
+        if (status === 'hidden') {
+            changes.delete(id);
+            for (let i = notices.length - 1; i >= 0; i--) {
+                if (notices[i][0] === id) notices.splice(i, 1);
+            }
+        } else if (statusText[status]) changes.set(id, status);
         refresh();
     }
 
-    function animatePanel(opening, start = pill.getBoundingClientRect()) {
+    function animatePanel(opening) {
+        // 展开途中按 Esc，沿当前圆弧直接收回。
+        if (!opening && !reduced.matches && motion?.playState === 'running') {
+            motion.reverse();
+            return motion;
+        }
         motion?.cancel();
         if (reduced.matches) return null;
-        const end = panel.getBoundingClientRect();
-        // 从实际胶囊边缘展开遮罩。只裁切背景，正文始终按棋盘宽度排版。
-        const inset = [start.top - end.top, end.right - start.right, end.bottom - start.bottom, start.left - end.left]
-            .map(value => Math.max(0, value) + 'px').join(' ');
+        // 面板打开后通知层仅隐藏可见性，徽章仍保留实际位置和当前状态色。
+        const start = seal.getBoundingClientRect();
+        if (!start.width) return null;
+        const board = panel.getBoundingClientRect();
+        const x = start.left + start.width / 2 - board.left;
+        const y = start.top + start.height / 2 - board.top;
+        const origin = `${x}px ${y}px`;
+        const radius = Math.hypot(Math.max(x, board.width - x), Math.max(y, board.height - y));
+        panel.style.setProperty('--mission-origin', origin);
+        panel.style.setProperty('--mission-rim', getComputedStyle(seal).borderTopColor);
+        // 同一个动画驱动裁切和描边，最后让整道圆环越过最远的棋盘角。
+        const circle = r => ({ clipPath: `circle(${r}px at ${origin})`, '--mission-radius': r + 'px' });
         const frames = [
-            { clipPath: 'inset(' + inset + ' round 28px 0 0 28px)' },
-            { clipPath: 'inset(0px 0px 0px 0px round 0px)' }
+            { ...circle(start.width / 2), backdropFilter: 'none' },
+            { offset: opening ? .85 : .15, backdropFilter: 'none' },
+            { ...circle(Math.ceil(radius) + 10), backdropFilter: getComputedStyle(panel).backdropFilter }
         ];
         motion = panel.animate(opening ? frames : frames.reverse(), {
-            duration: opening ? 410 : 270,
-            easing: opening ? 'cubic-bezier(.18,.8,.23,1)' : 'cubic-bezier(.6,0,.8,.42)'
+            duration: opening ? 500 : 320,
+            easing: opening ? 'cubic-bezier(.32,.12,.24,1)' : 'cubic-bezier(.65,0,.68,.88)'
         });
         return motion;
     }
@@ -230,7 +255,6 @@ export function createCampaignObjectives(state) {
     function close(immediate = false) {
         if (!panel.open) return;
         if (!immediate && panel.classList.contains('is-closing')) return;
-        motion?.cancel();
         const done = () => {
             panel.close();
             panel.classList.remove('is-closing');
@@ -241,8 +265,12 @@ export function createCampaignObjectives(state) {
                 ready();
                 refresh();
             }
+            renderPill();
         };
-        if (immediate) return done();
+        if (immediate) {
+            motion?.cancel();
+            return done();
+        }
         panel.classList.add('is-closing');
         const effect = animatePanel(false);
         if (effect) effect.onfinish = done;
@@ -251,15 +279,15 @@ export function createCampaignObjectives(state) {
 
     function openPanel() {
         if (!scenario || finished || panel.open) return;
-        const start = pill.getBoundingClientRect();
-        if (!begin) resetNotice();
+        clearTimeout(timer);
+        timer = null;
         showBrief(!!begin && !toggle.hidden);
         renderPanel();
         pill.setAttribute('aria-expanded', 'true');
         panel.show();
         groups.scrollTop = brief.scrollTop = 0;
         if (begin) next.focus();
-        else animatePanel(true, start);
+        else animatePanel(true);
     }
     pill.addEventListener('click', openPanel);
     next.addEventListener('click', () => {
@@ -305,12 +333,16 @@ export function createCampaignObjectives(state) {
         finished = true;
         endOpening();
         close(true);
-        resetNotice();
+        clearTimeout(timer);
+        timer = null;
+        delete pill.dataset.notice;
+        seal.querySelector('.mission-mark')?.remove();
+        changes.clear();
+        notices.length = 0;
         history.clear();
         rewards.clear();
         pill.hidden = true;
         pill.classList.remove('show', 'is-result');
-        toast.replaceChildren();
         groups.replaceChildren();
         scenario = metricsFor = null;
     }
@@ -319,6 +351,9 @@ export function createCampaignObjectives(state) {
         stop();
         scenario = nextScenario;
         finished = false;
+        // 开局确定整关的文字区宽度，切换目标时不挤动徽章和箭头。
+        const lengths = Object.values(scenario.objectives).map(task => (task.title || task.detail || '').length);
+        pill.style.setProperty('--mission-chars', Math.min(15, Math.max(10, ...lengths)));
         metricsFor = createObjectiveProgress(scenario._config || scenario, state, flow?.remainingTurns);
         for (const rule of (scenario._config || scenario).result?.starRules || []) {
             const conditions = rule.when || [];
@@ -364,8 +399,7 @@ export function createCampaignObjectives(state) {
         pending = null;
         finished = true;
         pill.classList.add('is-result');
-        if (changes.size) render();
-        else { resetNotice(); pill.hidden = true; }
+        render();
     }
 
     return { start, stop, finish, change, refresh };

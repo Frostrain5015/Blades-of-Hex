@@ -774,9 +774,26 @@ export async function run(browser) {
         await page.locator('#campaignObjectivePanel').waitFor({state:'hidden'});
         await waitFor(() => page.evaluate(() => document.getElementById('campaignSpeakerCard')?.classList.contains('show')), 5000, '开场计时对白');
         R.assert((await page.textContent('#campaignSpeakerName')).trim() === '马库斯', '《花与剑》开场正确显示马库斯对白');
-        const firstNotice = await page.innerText('#objectiveToast.show');
-        R.assert(firstNotice.includes('新的主要任务目标') && firstNotice.includes('新的次要任务目标'),
-            '开场的主次目标合并通知，互不覆盖');
+        // 以棋盘外框为准，避免画布和胶囊一起滚动时漏检。
+        const pillBounds = () => page.locator('#campaignObjectiveHud').evaluate(el => {
+            const board = document.getElementById('canvasStage').getBoundingClientRect();
+            const pill = el.getBoundingClientRect();
+            return { right: board.right - pill.right, top: pill.top - board.top, width: pill.width, height: pill.height };
+        });
+        const initialBox = await pillBounds();
+        async function checkNotice(kind, message, title) {
+            const current = page.locator('#campaignObjectiveHud' + (kind ? `[data-notice="${kind}"]` : ':not([data-notice])'));
+            await current.getByText(title, { exact: true }).waitFor({ timeout: 7000 });
+            const box = await pillBounds();
+            R.assert(await current.locator('.mission-overline').innerText() === message
+                && await current.locator('#campaignObjectiveTitle').innerText() === title
+                && await current.locator('.mission-lifetime').count() === 0
+                && await current.locator('.mission-mark').count() === (kind === 'completed' || kind === 'failed' ? 1 : 0)
+                && Math.abs(box.right) <= 1 && box.top >= 9 && box.top <= 12
+                && Object.keys(initialBox).every(key => Math.abs(initialBox[key] - box[key]) < 1),
+            `「${message} · ${title}」独立显示，胶囊位置和尺寸保持不变`);
+        }
+        await checkNotice('primary', '新的主要任务目标', '选中提图斯');
         const openingCharacterPresentation = await page.evaluate(async () => {
             const { gameState } = await import('/js/state.js');
             const severus = gameState.tileMap.get('0,-4')?.unit;
@@ -851,6 +868,10 @@ export async function run(browser) {
         '阵营列表隐藏空备注并显示外交 emoji；SVG 旗帜以无圆角 3:2 大尺寸呈现');
         await page.click('#factionListClose');
 
+        await checkNotice('secondary', '新的次要任务目标', '替家人领一张存根');
+        await checkNotice('secondary', '新的次要任务目标', '十四轮内列队');
+        await checkNotice(null, '任务目标', '选中提图斯');
+
         const stacked = await page.evaluate(async () => {
             const { showTargetingBanner, notify } = await import('/js/state.js');
             showTargetingBanner('请选择目标');
@@ -870,6 +891,20 @@ export async function run(browser) {
         });
         await page.click('#campaignObjectiveHud');
         const panel = page.locator('#campaignObjectivePanel');
+        R.assert(await panel.evaluate(el => {
+            const seal = document.querySelector('#campaignObjectiveHud .mission-seal');
+            const badge = seal.getBoundingClientRect();
+            const board = el.getBoundingClientRect();
+            const frames = el.getAnimations()[0]?.effect.getKeyframes();
+            if (!frames?.[0].clipPath?.startsWith('circle(')) return false;
+            const [r, x, y] = frames[0].clipPath.match(/[\d.]+(?=px)/g).map(Number);
+            const end = parseFloat(frames.at(-1).clipPath.slice(7));
+            return Math.abs(x + board.left - badge.left - badge.width / 2) < 1
+                && Math.abs(y + board.top - badge.top - badge.height / 2) < 1
+                && Math.abs(r - badge.width / 2) < 1
+                && el.style.getPropertyValue('--mission-rim') === getComputedStyle(seal).borderTopColor
+                && [0, board.width].every(u => [0, board.height].every(v => Math.hypot(x - u, y - v) <= end));
+        }), '任务遮罩从徽章边框原位展开，沿用徽章颜色并覆盖棋盘四角');
         R.assert(!await page.isVisible('#missionContinue') && await page.isVisible('#missionClose')
             && await page.isVisible('#missionGroups') && !await page.isVisible('#campaignMissionBrief'),
         '手动重开直接显示目标，恢复普通关闭和页签浏览');
@@ -912,9 +947,9 @@ export async function run(browser) {
             && selectionFlagPresentation?.borderRadius === '0px'
             && selectionFlagPresentation?.objectFit === 'contain',
         '左上角属性栏直接使用原始 900×600 SVG，保持无圆角 3:2 矢量显示');
-        const nextNotice = await page.innerText('#objectiveToast.show');
-        R.assert(nextNotice.includes('任务目标已完成') && nextNotice.includes('新的主要任务目标'),
-            '选中提图斯后同时提示完成和下一项任务');
+        await checkNotice('completed', '任务目标已完成', '选中提图斯');
+        await checkNotice('primary', '新的主要任务目标', '让提图斯走到木桩旁');
+        await checkNotice(null, '任务目标', '让提图斯走到木桩旁');
         await page.click('#campaignObjectiveHud');
         R.assert(await panel.evaluate(el => {
             const entry = el.querySelector('[data-objective="lesson"][data-status="completed"] h4');
