@@ -93,7 +93,7 @@ function returningRegent(c,f) {
         if (!arrived) drawSkyRay(c,at,false,23);
     }
     c.translate(at.x,at.y);
-    drawUnitBadge(c,{royalBadge:'regent',hpRatio:fill,relationColor:'#ee606c'});
+    drawUnitBadge(c,{royalBadge:'regent',hpRatio:0,relationColor:'#ee606c'});
     if (arrived && !quiet) {
         ring(c,0,1,20,'#f1cb73',2.3,fill);
         ring(c,0,1,22.4,'#bc82f4',1.4,fill);

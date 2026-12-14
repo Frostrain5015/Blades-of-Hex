@@ -271,12 +271,13 @@ try {
     console.log('✓ Adrian: no flight, lock shatters into 18 motes, one white pulse, full action ring, oath and reduced motion');
 
     // Exercise both real lethal hits, including P2 -> P3 when the boss is
-    // already on the throne. A fresh top pass with visible troops must be
+    // already on the throne. A fresh top pass with the depleted boss and his escorts must be
     // shown on the board before the full-screen novel may cover it.
     for (const phase of [2,3]) {
         const transition=await p.evaluate(async phase=>{
             const {gameState:s}=await import('/js/state.js');
             const {registerFxLayer}=await import('/js/fxRegistry.js');
+            const {PHASES}=await import('/campaign/content/irisBlood/palaceRules.js');
             const find=id=>s.tiles.find(t=>t.unit?.id===id).unit;
             const boss=find('severus'),throne=s.tileMap.get('6,0');
             const start=performance.now(),initial=boss.tile.q;
@@ -286,7 +287,8 @@ try {
                 hidden ||= !!boss._campaignHidden;
                 unlocked ||= !s._campaignInputLock;
                 if (boss._regentPhase===phase && !boss._campaignHidden && boss.tile===throne &&
-                    boss.hp===boss.maxHp && s.tiles.filter(t=>t.unit?.id?.startsWith('bodyguard-'+phase+'-')).length===phase+1) {
+                    boss.hp===1 && boss._campaignTargetable===false &&
+                    s.tiles.filter(t=>t.unit?.id?.startsWith('bodyguard-'+phase+'-')).length===PHASES[phase].guards.length) {
                     clear=true;
                 }
             },1100);

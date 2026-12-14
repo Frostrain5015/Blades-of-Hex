@@ -159,6 +159,19 @@ try {
     }),[-.2,0,true,true,false]);
     console.log('✓ 247 palace cells, 260 shared wall HP, opening, P1 morale and independent Petra defense');
 
+    const sampleFloor=async (q,r)=>p.evaluate(([q,r])=>{
+        const tile=at(q,r), canvas=document.createElement('canvas');
+        canvas.width=canvas.height=1;
+        const ctx=canvas.getContext('2d');
+        ctx.translate(-tile.x,-tile.y);
+        s._campaignCamera.floor(ctx);
+        return Array.from(ctx.getImageData(0,0,1,1).data).slice(0,3);
+    },[q,r]);
+    const [goldR,goldG,goldB]=await sampleFloor(-5,4);
+    assert.ok(goldR>=goldG && goldG>goldB+20,'Petra floor should be golden');
+    const [violetR,,violetB]=await sampleFloor(8,-3);
+    assert.ok(violetB>violetR,'Guard floor stays purple');
+
     const treasury=await p.evaluate(()=>{
         const vault=at(-1,-4),c=s.factions.crown,g=s.factions.guard;
         const prior=s.playerGold.crown;
@@ -172,10 +185,11 @@ try {
     assert.equal(await hit(),false);
     await scene('throne');
     const p2=await p.evaluate(()=>[find('severus').hp,find('severus').tile===at(6,0),guardReport(2)]);
-    assert.equal(p2[0],Math.round(288*1.6));assert.equal(p2[1],true);
+    assert.equal(p2[0],1,'the regent stays depleted during the P2 cutscene');assert.equal(p2[1],true);
     assert.equal(await p.evaluate(()=>panelDefense(find('severus'))),35);assert.equal(p2[2].length,2);
     assert.ok(p2[2].every(([_,rank,d])=>rank===2&&d<=3));
     await skip();await talk();await ready();
+    assert.equal(await p.evaluate(()=>find('severus').hp),Math.round(288*1.6));
     assert.deepEqual(await p.evaluate(()=>[find('agrius')._irisLock,logic.getMovableTiles(find('agrius')).length,explosions]),[3,0,1]);
     await p.evaluate(()=>{
         const u=find('agrius');u.hp=60;u.canAct=false;u.remainingMP=0;
@@ -200,12 +214,13 @@ try {
     });
     await hit();await scene('throne');
     const p3=await p.evaluate(()=>[find('severus').hp,guardReport(3)]);
-    assert.equal(p3[0],Math.round(288*1.9));assert.equal(p3[1].length,2);
+    assert.equal(p3[0],1,'the regent stays depleted during the P3 cutscene');assert.equal(p3[1].length,2);
     assert.equal(await p.evaluate(()=>panelDefense(find('severus'))),35);
     assert.ok(p3[1].every(([type,rank,d])=>rank===(type==='fieldGun'?2:3)&&d<=3));
     assert.ok(await p.evaluate(()=>s.tiles.filter(t=>String(t.unit?.id).startsWith('bodyguard-3-')&&t.unit?.specializationKey==='fieldGun')
         .some(t=>t.unit.type==='archer'&&t.unit._rank===2&&!t.unit._campaignEffects.some(e=>e.id==='royal-gun'))));
     await skip();await talk();await ready();
+    assert.equal(await p.evaluate(()=>find('severus').hp),Math.round(288*1.9));
     assert.deepEqual(await p.evaluate(()=>[find('volunteer').camp.id,explosions]),['guard',2]);
     await p.evaluate(async()=>{
         // Keep only named Crown units to exercise the P3 fallback separately
@@ -269,10 +284,29 @@ try {
         s.turnCounter=s.turnOrder.length*18;
     });
     assert.equal(await p.evaluate(()=>at(6,0).camp.id),'guard');
+    await p.evaluate(async()=>{
+        const {Unit}=await import('/js/Unit.js');
+        const tile=[at(8,-3),at(8,3),at(8,0)].find(t=>!t.unit);
+        new Unit('infantry',s.factions.guard,tile,false,'last-guard');
+        s._campaignCamera.zoomAt(500,375,2);
+        window.endStarted=performance.now();
+    });
     assert.equal(await hit(),true);
+    await p.waitForFunction(()=>find('last-guard').camp===s.factions.neutral);
+    assert.deepEqual(await p.evaluate(()=>[!!find('severus'),s.gameOver,
+        s.tiles.every(t=>t.camp===s.factions.crown),s.campBorderEdges.length,
+        find('last-guard').canAct,find('last-guard')._campaignTargetable,
+        find('last-guard').camp.color===s.factions.neutral.color,s._campaignInputLock]),
+        [false,false,true,0,false,false,true,true]);
+    assert.equal(await theatreCount(),0);
+    const [redR,redG,redB]=await sampleFloor(8,-3);
+    assert.ok(redR>redG+25 && redR>redB+20,'territory actually renders red before the epilogue');
+    await scene('dawn');
+    assert.ok(await p.evaluate(()=>performance.now()-endStarted>=2200
+        && s._campaignCamera.view.zoom===s._campaignCamera.home.zoom));
     for(const id of ['dawn','investiture','tomb']) {
         await scene(id);
-        assert.deepEqual(await p.evaluate(()=>[!!find('severus'),s.gameOver,at(6,0).camp.id]),[false,true,'guard']);
+        assert.deepEqual(await p.evaluate(()=>[!!find('severus'),s.gameOver,at(6,0).camp.id]),[false,true,'crown']);
         assert.equal(await stars(),1);
         assert.equal(await bossMusicPlaying(),false);
         await skip();
@@ -283,7 +317,7 @@ try {
     assert.equal(await stars(),1);
     assert.equal(await p.locator('#campaignResultStars').innerText(),'★☆☆');
     assert.deepEqual(errors,[]);
-    console.log('✓ the last hit immediately wins and saves without capturing the throne; the three epilogues follow');
+    console.log('✓ the last hit neutralizes surviving guards and recolors the full palace before the three epilogues');
 
     for (const [id,name] of [
         ['adrian','阿德里安·塞雷利亚'],['marcus','马库斯'],['agrius','阿格利乌斯']

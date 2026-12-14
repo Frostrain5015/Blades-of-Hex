@@ -1,4 +1,5 @@
 import { Unit } from '../../../js/Unit.js';
+import { computeCampBorders } from '../../../js/HexTile.js';
 import { AI_ACTION_DELAY_MS } from '../../../ai/presentationTiming.js';
 import { waitForFactionSynergyPresentations } from '../../../js/factionSynergyPresentation.js';
 import { emit } from '../../../js/eventBus.js';
@@ -141,6 +142,30 @@ export function createFinaleFlow(state,api) {
         await talk(battleLines.catoFall);
     }
 
+    function surrenderPalace() {
+        const neutral=state.factions.neutral;
+        for (const tile of state.tiles) {
+            const unit=tile.unit;
+            if (unit?.camp===guard() && unit.hp>0) {
+                // Change the actual unit faction without transferring its city
+                // to neutral as the ordinary changeUnitCamp path would.
+                unit.camp=neutral;
+                unit.canAct=false;
+                unit.remainingMP=unit.displaySpeed=0;
+                unit.movePath=null;
+                unit._campaignTargetable=false;
+                unit._campaignCanMove=unit._campaignCanAttack=false;
+                unit._campaignNoCounter=true;
+            }
+            tile.setCampWithFade(crown());
+            if (tile.installation) tile.installation.campKey=crown().id;
+            if (tile.fieldFortification) tile.fieldFortification.campKey=crown().id;
+        }
+        state.campBorderEdges=computeCampBorders(state.tiles,state.tileMap);
+        invalidateBoard();
+        updateUI();
+    }
+
     function finishRegent() {
         defeated=true;
         const inTime=getRound(state)<=18;
@@ -156,9 +181,18 @@ export function createFinaleFlow(state,api) {
             status('throne','completed');
             if(state.objectiveStates.chapel!=='failed')status('chapel','completed');
             status('time',inTime?'completed':'failed');
-            stopBattleBGM();
-            api.win();
             epilogue.run(async closingSignal => {
+                const camera=state._campaignCamera, from={...camera.view};
+                const reduced=settings.reducedMotion || globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+                surrenderPalace();
+                if (!reduced) await animate(340,t=>camera.pan(from,camera.home,t/340),closingSignal);
+                if (closingSignal.aborted) return;
+                camera.reset();
+                // Leave the full board visible before a result or dialogue can cover it.
+                await delay(reduced?2500:2160,closingSignal);
+                if (!active || failed || closingSignal.aborted || state.gameOver) return;
+                stopBattleBGM();
+                api.win();
                 for (const scene of [scenes.empty,scenes.print,scenes.tomb]) {
                     if (!active || closingSignal.aborted) return;
                     await theatre(scene,closingSignal);
@@ -171,7 +205,7 @@ export function createFinaleFlow(state,api) {
         const phase=boss._regentPhase+1;
         const restoreView=await fx.transfer(throne,()=>{
             relocate(state,boss,throne);
-            setPhase(boss,phase);
+            setPhase(boss,phase,{refill:false});
             for (const [i,point] of planBodyguard(state,phase).entries()) {
                 spawn(point.spec,point.tile,'bodyguard-'+phase+'-'+i);
             }
@@ -180,7 +214,16 @@ export function createFinaleFlow(state,api) {
         if(!valid())return;
         try {
             await theatre(phase===2?scenes.edict:scenes.letter);
-        } finally { restoreView(); }
+            if (!valid()) return;
+            boss._campaignRefilling=true;
+            boss.hp=boss.maxHp;
+            const reduced=settings.reducedMotion || globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+            if (!reduced) await delay(640,signal);
+            boss.displayHp=boss.maxHp;
+        } finally {
+            delete boss._campaignRefilling;
+            restoreView();
+        }
         if(!valid())return;
         fx.showFocus([]);
         boss.godMode=false; boss._campaignTargetable=true; boss._campaignNoCounter=false;

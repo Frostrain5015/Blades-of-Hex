@@ -226,11 +226,12 @@ export function createPalaceFloor(state) {
         bevel.lineTo(x+W/2-.7,y-H/2+.4);
         if (Math.abs(r)===6 && q%2===0) emblems.push({x,y});
     }
-    let owners=[],forts=[],crown,stairs;
+    let owners=[],forts=[],crown,petra,stairs;
     function refresh() {
         if (!crown || tiles.some((tile,i)=>owners[i]!==tile.camp)) {
             owners=tiles.map(tile=>tile.camp);
             crown=region(tiles.filter(tile=>tile.camp===state.factions.crown));
+            petra=region(tiles.filter(tile=>tile.camp===state.factions.petra));
         }
         if (!stairs || tiles.some((tile,i)=>forts[i]!==tile.fortification)) {
             forts=tiles.map(tile=>tile.fortification);
@@ -260,6 +261,7 @@ export function createPalaceFloor(state) {
             c.fillStyle='#50455f'; c.fill(footprint);
             c.save(); c.clip(footprint);
             c.fillStyle='#87474d'; c.fill(crown,'evenodd');
+            c.fillStyle='#a88648'; c.fill(petra,'evenodd');
             c.fillStyle='#ffe6c40e'; c.fill(bright);
             c.fillStyle='#17132915'; c.fill(dark);
             c.drawImage(slab,left,top,width,height);
@@ -272,6 +274,7 @@ export function createPalaceFloor(state) {
             stroke(c,rosette,'#edc58961',1.25);
             c.fillStyle='#50204a'; c.fill(cloth);
             c.save(); c.clip(crown,'evenodd'); c.fillStyle='#7b2433'; c.fill(cloth); c.restore();
+            c.save(); c.clip(petra,'evenodd'); c.fillStyle='#876023'; c.fill(cloth); c.restore();
             stroke(c,weave,'#f3c49045',1.3);
             stroke(c,trim,'#ddb16cce',1.2);
             drawStairs(c,stairs);

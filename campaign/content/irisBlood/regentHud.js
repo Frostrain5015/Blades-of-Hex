@@ -34,10 +34,11 @@ export function mountRegentHud(state, boss) {
             else flag.removeAttribute('src');
         }
         // Phase transfer keeps this unit alive at 1 HP for rules bookkeeping.
-        // Show the depleted gauge until the actual landing resets both values.
+        // Show it empty until the theatre ends, then follow the board gauge.
         const betweenPhases = boss.hp === 1 && boss._campaignTargetable === false;
         const max = boss.maxHp;
-        const hp = betweenPhases ? 0 : Math.max(0, Math.min(boss.hp, max));
+        const shownHp = boss._campaignRefilling ? Math.round(boss.displayHp) : boss.hp;
+        const hp = betweenPhases ? 0 : Math.max(0, Math.min(shownHp, max));
         if (hp !== lastHp || max !== lastMax) {
             lastHp = hp;
             lastMax = max;

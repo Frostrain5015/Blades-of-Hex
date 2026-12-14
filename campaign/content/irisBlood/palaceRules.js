@@ -19,10 +19,11 @@ export const alive = (state,camp) => state.tiles.map(t=>t.unit).filter(u=>u?.hp>
 const byProximity = (a,b,tile) => hexDistance(a.tile,tile)-hexDistance(b.tile,tile);
 const byRank = (a,b) => (b._rank||0)-(a._rank||0);
 
-export function setPhase(boss,number) {
+export function setPhase(boss,number,{refill=true}={}) {
     const phase = PHASES[number];
     boss._regentPhase = number;
-    boss.hp = boss.maxHp = boss.displayHp = Math.round(boss._regentBaseHp*(100+phase.bonus)/100);
+    boss.maxHp = Math.round(boss._regentBaseHp*(100+phase.bonus)/100);
+    if (refill) boss.hp = boss.displayHp = boss.maxHp;
     boss._campaignEffects = boss._campaignEffects.filter(e=>e.id!=='regency');
     boss._campaignEffects.push({id:'regency',name:phase.name,emoji:'⚜️',
         desc:'第 '+number+' 阶段 · '+phase.ability+'。生命上限 +'+phase.bonus+'%。'});

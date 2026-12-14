@@ -92,9 +92,13 @@ try {
     for (const [previous,max,phase] of [[374,461,'宫门铁律'],[461,547,'孤臣攻心']]) {
         assert.equal(await page.evaluate(()=>damage(2000)),false);
         await scene('throne');
-        await check(max,max,'100%',[phase]);
+        await check(0,max,'0%',[phase]);
         assert.equal(await page.evaluate(old=>trace.some(([n,m])=>n==='0'&&Number(m)===old),previous),true);
+        await page.evaluate(()=>{trace.length=0;});
         await skip();
+        await check(max,max,'100%',[phase]);
+        assert.equal(await page.evaluate(max=>trace.some(([n,m])=>Number(m)===max && Number(n)>0 && Number(n)<max),max),
+            true,'the visible HUD must actually animate through intermediate values after the scene');
         await dialogue(2);
     }
     assert.equal(await page.evaluate(()=>damage(2000)),true);
