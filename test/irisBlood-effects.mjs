@@ -30,7 +30,7 @@ try {
     assert.deepEqual(crest,{flags:['⚜️','⚜️'],prints:[['⚜️',true],['⚜️',true]],strokes:[]});
     console.log('✓ both royal lenses use the original colour flag emblem');
     await p.locator('.iris-theatre .skip').click();
-    for(let i=0;i<6;i++)await p.locator('.iris-theatre .next').click();
+    for(let i=0;i<3;i++)await p.locator('.iris-theatre .next').click();
     await p.waitForFunction(()=>!document.querySelector('.iris-sequence-lock'));
 
     const aura=await p.evaluate(async()=>{
@@ -65,6 +65,19 @@ try {
     assert.deepEqual(aura.edge,aura.returned);
     console.log('✓ one translucent floor crest and only the outside of the two-hex aura, including at the gate');
 
+    await p.evaluate(()=>{
+        // Capture the real Canvas2D wake, not only the flight's math. Each row
+        // is [x at tip, x at tail, direction], in unprojected board units.
+        window.trackColumns=c=>{
+            const readings=[], gradient=c.createLinearGradient.bind(c);
+            c.createLinearGradient=(x,y,tx,ty)=>{
+                if (Math.abs(ty-y)>1) readings.push([x,tx,Math.sign(y-ty)]);
+                return gradient(x,y,tx,ty);
+            };
+            return readings;
+        };
+    });
+    await p.emulateMedia({reducedMotion:'no-preference'});
     const cast=await p.evaluate(async()=>{
         const {gameState:s}=await import('/js/state.js');
         const {drawFxLayer}=await import('/js/fxRegistry.js');
@@ -75,6 +88,7 @@ try {
         const {relocate,setPhase}=await import('/campaign/content/irisBlood/palaceRules.js');
         const unit=id=>s.tiles.find(t=>t.unit?.id===id).unit;
         const boss=unit('severus'), target=unit('agrius'), king=unit('adrian');
+        const initialTile=boss.tile;
         relocate(s,boss,s.tileMap.get('6,0')); setPhase(boss,2);
         const camera=s._campaignCamera;
         Object.assign(camera.view,{x:target.tile.x,y:target.tile.y,zoom:2});
@@ -82,9 +96,8 @@ try {
         const fx=createFinaleFx(s,boss,new AbortController().signal);
         const observe=()=>{
             const c=document.createElement('canvas').getContext('2d');
-            const tags=[], arcs=[], anchors=[];
+            const tags=[], rays=trackColumns(c), anchors=[];
             c.fillText=(g,x,y)=>{ if(g.includes('王庭禁令')) tags.push([g,x===boss.tile.x]); };
-            c.quadraticCurveTo=(_x,_y,x,y)=>arcs.push([x,y]);
             c.strokeRect=(_x,_y,w,h)=>{
                 if (w!==h) return;
                 const m=c.getTransform();
@@ -92,7 +105,7 @@ try {
             };
             drawFxLayer('aboveUnits',c,800);
             const lock=getUnitStatusIcons(target,s,1).find(icon=>icon.glyph==='🔒');
-            return {tags,arcs,anchors,count:lock?.count||'',moving:!!target._chainFalling};
+            return {tags,rays,anchors,count:lock?.count||'',moving:!!target._chainFalling};
         };
         // Feed only this isolated animation deterministic frame timestamps.
         // Never patch the running game loop or wait on real GPU timing.
@@ -100,11 +113,33 @@ try {
         let frame, hits=0;
         try {
             window.requestAnimationFrame=fn=>{frame=fn;return -1;};
+            const volley=async (kind,layer,targets,up,down)=>{
+                let hits=0;
+                const task=fx[kind](kind==='whisper'?targets:targets[0],()=>hits++);
+                const start=performance.now();
+                const sample=ms=>{
+                    frame(start+ms);
+                    const c=document.createElement('canvas').getContext('2d');
+                    const rays=trackColumns(c);
+                    drawFxLayer(layer,c,ms);
+                    return rays;
+                };
+                const rise=sample(up),fall=sample(down);
+                frame(start+805); await task;
+                return hits===1 && rise.length===1 && rise[0][0]===boss.tile.x &&
+                    rise[0][1]===boss.tile.x && rise[0][2]===-1 && fall.length===targets.length &&
+                    fall.every(([x,tx,d],i)=>x===tx && x===targets[i].tile.x && d===1);
+            };
+            const whisper=await volley('whisper','preFog',[king,target,unit('marcus')],110,240);
+            const defect=await volley('defect','aboveUnits',[target],135,270);
             const task=fx.chain(target,()=>{hits++;bindGeneral(target,3);});
             const start=performance.now();
             frame(start+210); const charge=observe();
-            frame(start+550); const flight=observe();
-            const aimed=flight.arcs.some(([x,y])=>x>target.tile.x && x<boss.tile.x && y<target.tile.y);
+            frame(start+430); const rise=observe();
+            frame(start+610); const drop=observe();
+            const aimed=rise.rays.length===1 && drop.rays.length===1 &&
+                rise.rays.every(([x,tx,d])=>x===tx && x===boss.tile.x && d===-1) &&
+                drop.rays.every(([x,tx,d])=>x===tx && x===target.tile.x && d===1);
             const framed=[boss,target].every(unit=>{
                 const {x,y}=camera.project(unit.tile.x,unit.tile.y);
                 return x>0&&x<1000&&y>0&&y<750;
@@ -116,15 +151,17 @@ try {
             const held=observe();
             releaseOrder(s,king,target);
             const freed=observe();
-            return {charge,aimed,framed,fall,hit,hits,held,freed,restored:JSON.stringify(camera.view)===JSON.stringify(original)};
+            return {whisper,defect,charge,aimed,framed,fall,hit,hits,held,freed,restored:JSON.stringify(camera.view)===JSON.stringify(original)};
         } finally {
             window.requestAnimationFrame=originalRAF;
             fx.dispose();
+            relocate(s,boss,initialTile); setPhase(boss,1);
         }
     });
     assert.deepEqual(cast.charge.tags,[['塞维鲁 · 王庭禁令',true]]);
     assert.equal(cast.charge.count,'');
-    assert.ok(cast.aimed&&cast.framed&&cast.restored);
+    assert.ok(cast.whisper && cast.defect, 'the three whispers and the lightning descend vertically on their own targets');
+    assert.ok(cast.aimed&&cast.framed&&cast.restored,JSON.stringify(cast));
     assert.equal(cast.fall.count,'');
     assert.ok(cast.fall.anchors.some(([,y])=>y < -15));
     assert.equal(cast.hits,1);
@@ -135,11 +172,10 @@ try {
     assert.equal(cast.held.moving,false);
     assert.deepEqual(cast.freed.anchors,[]);
     assert.equal(cast.freed.count,'');
-    console.log('✓ Severus casts, chain crosses the board, four anchors land once, zoom returns and royal order breaks the lock');
+    console.log('✓ Severus: three vertical casts, four chain anchors land once, zoom returns and royal order breaks the lock');
 
     // The full-route suite checks real clicks and the resulting HP/action.
     // Sample the matching visual timeline independently of the GPU frame rate.
-    await p.emulateMedia({reducedMotion:'no-preference'});
     const order=await p.evaluate(async()=>{
         const {gameState:s}=await import('/js/state.js');
         const {settings}=await import('/js/settingsRuntime.js');
@@ -149,6 +185,7 @@ try {
         const sample=(elapsed,locked=true,oath=false)=>{
             const order={unit:king,target,elapsed,applied:elapsed>=550,locked,oath};
             const c=document.createElement('canvas').getContext('2d');
+            const rays=trackColumns(c);
             let motes=0,petals=0,tip=0,flash=0,crest=0,flight=false,arc=null;
             c.ellipse=()=>motes++;
             c.arc=(_x,_y,r,from,to)=>{arc={r,from,to};};
@@ -160,20 +197,24 @@ try {
                 if (c.strokeStyle==='#ffffff' && arc?.r===16) flash=c.globalAlpha;
             };
             drawRoyalOrder(c,order);
-            return {flight,motes,petals,tip,flash,crest,jitter:chainJitter(order)};
+            return {flight,motes,petals,tip,flash,crest,jitter:chainJitter(order),
+                column:elapsed>=320?null:rays.map(([x,tx,d])=>[x===tx && x===(elapsed<156?king:target).tile.x,d])};
         };
         const before={...settings};
         try {
             Object.assign(settings,{reducedMotion:false,performanceProfile:'high',particleDensity:1});
-            const normal={start:sample(180),shake:sample(505),impact:sample(635),restored:sample(802,true,true),
+            const normal={start:sample(106),drop:sample(217),shake:sample(505),impact:sample(635),restored:sample(802,true,true),
                 ordinary:sample(802,false)};
             settings.reducedMotion=true;
-            const quiet=sample(635),stable=sample(505);
+            const quiet=sample(635),stable=sample(505),noFlight=sample(106);
             settings.reducedMotion=false;settings.performanceProfile='low';
-            return {...normal,quiet,stable,low:sample(635)};
+            return {...normal,quiet,stable,noFlight,low:sample(635)};
         } finally { Object.assign(settings,before); }
     });
     assert.ok(order.start.flight && !order.start.petals && !order.start.motes);
+    assert.deepEqual(order.start.column,[[true,-1]]);
+    assert.deepEqual(order.drop.column,[[true,1]]);
+    assert.deepEqual(order.noFlight.column,[]);
     assert.ok(order.shake.jitter && !order.shake.motes && !order.shake.tip);
     assert.equal(order.impact.petals,3);
     assert.equal(order.impact.motes,18);
@@ -187,7 +228,50 @@ try {
     assert.ok(order.quiet.petals===3 && order.quiet.tip===1 && !order.quiet.flash && !order.quiet.motes);
     assert.deepEqual(order.low,order.quiet);
     assert.deepEqual(errors,[]);
-    console.log('✓ Adrian: golden arc, three petals, 18 motes, one white pulse, full action ring, oath and reduced motion');
+    console.log('✓ Adrian: golden lift and descent, three petals, 18 motes, one white pulse, full action ring, oath and reduced motion');
+
+    // Exercise both real lethal hits, including P2 -> P3 when the boss is
+    // already on the throne. A fresh top pass with visible troops must be
+    // shown on the board before the full-screen novel may cover it.
+    for (const phase of [2,3]) {
+        const transition=await p.evaluate(async phase=>{
+            const {gameState:s}=await import('/js/state.js');
+            const {registerFxLayer}=await import('/js/fxRegistry.js');
+            const find=id=>s.tiles.find(t=>t.unit?.id===id).unit;
+            const boss=find('severus'),throne=s.tileMap.get('6,0');
+            const start=performance.now(),initial=boss.tile.q;
+            let hidden=false,clear=false,unlocked=false;
+            const off=registerFxLayer('top',()=>{
+                if (document.querySelector('.iris-theatre')) return;
+                hidden ||= !!boss._campaignHidden;
+                unlocked ||= !s._campaignInputLock;
+                if (boss._regentPhase===phase && !boss._campaignHidden && boss.tile===throne &&
+                    boss.hp===boss.maxHp && s.tiles.filter(t=>t.unit?.id?.startsWith('bodyguard-'+phase+'-')).length===phase+1) {
+                    clear=true;
+                }
+            },1100);
+            const scene=new Promise(resolve=>{
+                const observer=new MutationObserver(()=>{
+                    if (!document.querySelector('.iris-theatre[data-scene="throne"]')) return;
+                    observer.disconnect(); off();
+                    resolve({initial,hidden,clear,unlocked,ms:performance.now()-start});
+                });
+                observer.observe(document.body,{childList:true});
+            });
+            boss.applyDamage(2000,{source:'true',attacker:find('marcus')});
+            return scene;
+        },phase);
+        assert.equal(transition.initial,phase===2?0:6);
+        assert.ok(transition.hidden && transition.clear && !transition.unlocked && transition.ms>=1240,
+            'complete transfer before the novel '+JSON.stringify(transition));
+        console.log('✓ P'+phase+' throne return: restored board painted before theatre at '+Math.round(transition.ms)+' ms');
+        if (phase===2) {
+            await p.locator('.iris-theatre .skip').click();
+            for(let i=0;i<2;i++) await p.locator('.iris-theatre .next').click();
+            await p.waitForFunction(()=>!document.querySelector('.iris-sequence-lock'));
+        }
+    }
+    assert.deepEqual(errors,[]);
 } finally {
     await browser?.close();
     await vite.close();

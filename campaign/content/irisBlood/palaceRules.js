@@ -35,7 +35,7 @@ export function selectTargets(state,boss,{opening=false,previous=null}={}) {
         return crown.filter(u=>u.morale>=2).sort((a,b)=>byProximity(a,b,boss.tile)||byRank(a,b)).slice(0,3);
     }
     const ids = ['agrius','marcus','cato'];
-    const generals = crown.filter(u=>ids.includes(u.id));
+    const generals = [...crown,...(state.factions.petra ? alive(state,state.factions.petra) : [])].filter(u=>ids.includes(u.id));
     if (boss._regentPhase === 3) {
         const regular = crown.filter(u=>!u.isCommanderUnit && !u.config?.building && !u._constructionScaffold);
         if (regular.length) return regular.sort((a,b)=>byProximity(a,b,throne)||byRank(a,b)).slice(0,1);

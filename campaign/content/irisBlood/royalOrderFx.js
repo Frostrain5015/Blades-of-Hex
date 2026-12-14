@@ -4,6 +4,7 @@
 import { BOARD_RULES } from '../../../rules/constants.js';
 import { settings } from '../../../js/settingsRuntime.js';
 import { drawAureliaEmblem } from '../../../js/unitBadgeRenderer.js';
+import { drawSkyRay, skyPass, quietSky as still } from './skyFlight.js';
 
 const H = BOARD_RULES.hexSize;
 const TAU = Math.PI*2;
@@ -11,9 +12,6 @@ const gold = '#ffe885';
 const arrive = 320, release = 550, end = 1080;
 const phase = (t,a,b) => Math.min(1,Math.max(0,(t-a)/(b-a)));
 const open = p => 1-(1-p)**3;
-const motionPreference = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
-const still = () => settings.reducedMotion || settings.performanceProfile==='low' || motionPreference?.matches;
-
 // Local gradients, never a full-canvas blur. A dense formation should remain
 // readable behind the light, including the health number raised by Unit.heal.
 function light(c,x,y,r,alpha) {
@@ -56,43 +54,20 @@ export function drawOrderGround(c,order) {
     c.restore();
 }
 
-// A tapering ribbon follows the travelling point, then withdraws from the
-// caster. Bow sideways on north/south shots so they never fold into a line.
+// The same gold point exits above Adrian, then drops straight down over
+// the recipient. Neither the core nor its wake cuts across a third unit.
 function flight(c,from,to,t,quiet) {
-    const dx=to.x-from.x,dy=to.y-from.y;
-    const sx=from.x, sy=from.y-4;
-    const bx=dx/2+(dx<0?1:-1)*Math.max(0,65-Math.abs(dx));
-    // A tall arc between immediate horizontal neighbours would run right
-    // through the next row's badge and falsely suggest that unit was hit.
-    const bow=Math.min(47+Math.hypot(dx,dy)*.34,25+Math.abs(dx)*.24+Math.abs(dy)*.8);
-    const by=Math.min(dy,0)-bow;
-    const head=quiet?1:phase(t,35,arrive), tail=quiet?0:phase(t,230,485);
-    const x=sx+dx*head*head+2*bx*(1-head)*head;
-    const y=sy+dy*head*head+2*by*(1-head)*head;
+    const rising=t<156;
+    const at=rising?from:to;
+    const p=rising?phase(t,12,156):phase(t,156,arrive);
     c.save();
-    c.globalAlpha*=phase(t,0,65)*(1-phase(t,arrive,485));
-    light(c,sx,sy,35,.76*(1-head));
-    c.lineCap='round';
-    const ribbon=(lift,width,color)=>{
-        // Exact sub-curve between tail and head (quadratic subdivision).
-        const bend=by+lift;
-        const ax=sx+dx*tail*tail+2*bx*(1-tail)*tail;
-        const ay=sy+dy*tail*tail+2*bend*(1-tail)*tail;
-        c.beginPath(); c.moveTo(ax,ay);
-        c.quadraticCurveTo(ax+(head-tail)*(bx+(dx-2*bx)*tail),
-            ay+(head-tail)*(bend+(dy-2*bend)*tail),x,y+2*lift*(1-head)*head);
-        c.lineWidth=width; c.strokeStyle=color; c.stroke();
-    };
-    if (!quiet) {
-        ribbon(0,12,'#ffb22f48');
-        ribbon(-10,1.4,'#fff2adab');
-        ribbon(9,1.6,'#ffd168ad');
-    }
-    ribbon(0,4,gold);
-    ribbon(0,1.6,'#fffef1');
-    if (!quiet) {
-        light(c,x,y,23,.94);
-        star(c,x,y,13);
+    c.globalAlpha*=phase(t,0,55)*(1-phase(t,arrive,485));
+    if (quiet) {
+        light(c,at.x,at.y,33,.52);
+    } else {
+        const head=skyPass(c,{x:at.x,y:at.y-4},p,rising);
+        drawSkyRay(c,head,true,12);
+        star(c,head.x,head.y,13);
     }
     c.restore();
 }

@@ -29,15 +29,6 @@ export function flower(c,x,y,size,color) {
     drawAureliaEmblem(c,x,y,size);
 }
 
-export function arcTrail(c,from,to,progress,color,bow=-77) {
-    const tx=from.x+(to.x-from.x)*progress, ty=from.y+(to.y-from.y)*progress+2*bow*progress*(1-progress);
-    c.save(); c.beginPath(); c.moveTo(from.x,from.y);
-    c.quadraticCurveTo(from.x+(to.x-from.x)*progress/2,from.y+((to.y-from.y)*.5+bow)*progress,tx,ty);
-    c.strokeStyle = color; c.lineWidth=3; c.shadowColor=color; c.shadowBlur=15; c.stroke();
-    c.lineWidth=11; c.globalAlpha *= .23; c.stroke();
-    c.globalAlpha=1; c.fillStyle='#fff4c4'; c.beginPath(); c.arc(tx,ty,3.8,0,TAU); c.fill(); c.restore();
-}
-
 // Trace the union of playable cells once per position. In particular, the
 // bronze gate cuts through the western edge of the opening two-hex aura.
 function blessingLayer(state,adrian) {

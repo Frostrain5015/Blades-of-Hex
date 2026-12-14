@@ -64,21 +64,27 @@ try {
     assert.equal(opening.after.shaking, 0);
     assert.deepEqual(opening.challenge.blocking, opening.outcry.blocking);
     assert.deepEqual(opening.outcry.blocking, opening.first.blocking);
+    await page.emulateMedia({ reducedMotion:'reduce' });
+    await page.evaluate(async () => {
+        const { gameState } = await import('/js/state.js');
+        const camera = gameState._campaignCamera;
+        const pan = camera.pan;
+        window.panCount = 0;
+        camera.pan = (...args) => { panCount++; pan(...args); };
+        window.stopMonitoring = () => { camera.pan = pan; return panCount; };
+    });
     await skip.click();
 
-    for (const title of ['外廷正殿','王室御库','王室圣堂']) {
+    // The palace scene leads straight to the three spoken lines on the board.
+    for (const [cut, speaker] of [['150','卡托'],['151','阿格利乌斯'],['152','马库斯']]) {
         await next.waitFor();
-        assert.equal(await page.locator('.iris-theatre article b').textContent(), title);
-        await next.click();
-    }
-    for (const cut of [150,151,152]) {
-        await page.locator('.iris-theatre[data-cut="' + cut + '"] .next').waitFor();
+        assert.deepEqual(await page.evaluate(() => [host().dataset.cut, stage().querySelector('article b').textContent]), [cut, speaker]);
         assert.equal(await page.locator('.iris-theatre .stage-art').count(), 0);
         await next.click();
     }
-    await page.waitForFunction(() => !host());
+    await page.waitForFunction(() => !host() && !document.querySelector('.iris-sequence-lock'));
+    assert.equal(await page.evaluate(() => stopMonitoring()), 0, 'reduced motion keeps the board still');
     await page.setViewportSize({ width:390, height:844 });
-    await page.emulateMedia({ reducedMotion:'reduce' });
     for (const [key, scene] of Object.entries({ edict:'throne', letter:'throne', empty:'dawn', print:'investiture', tomb:'tomb' })) {
         if (key === 'letter') {
             await page.emulateMedia({ reducedMotion:'no-preference' });

@@ -233,15 +233,16 @@ test('特色兵种传入旗帜图像与裁剪框时以圆形裁剪绘制旗帜�
     assert.equal(resolveUnitBadgeGlyph('jp_samurai', true), '\u25A7');
 });
 
-test('both royal badges retain the colored fleur slightly above the gauge center', () => {
+test('royal badges retain the coloured fleur two board pixels lower on red and purple lenses', () => {
     for (const royalBadge of ['king', 'regent']) {
         const context = new RecordingContext();
         drawUnitBadge(context, { royalBadge, hpRatio: 1 });
         const crest = context.calls.find(call => call.name === 'fillText');
         assert.equal(crest?.args[0], '\u269C\uFE0F');
         assert.equal(crest?.args[1], 0);
-        const y = crest?.args[2];
-        assert.ok(y >= UNIT_BADGE_CENTER_Y - UNIT_BADGE_RADIUS * 0.1 && y <= UNIT_BADGE_CENTER_Y);
+        assert.equal(crest?.args[2], UNIT_BADGE_CENTER_Y - UNIT_BADGE_RADIUS * 0.075 + 2);
+        const midtone = context.gradients[0].stops.find(stop => stop.offset === 0.62);
+        assert.equal(midtone?.color, royalBadge === 'king' ? '#c8102e' : '#5c1f8c');
         assert.match(crest?.state.font, /Segoe UI Emoji/);
     }
 });

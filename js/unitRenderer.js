@@ -528,7 +528,6 @@ export function drawCommanderNameBadge(unit, gameState, { deathGhost = false } =
     const cc = getFlagColors(unit.camp?.colorId || unit.camp?.color);
     const isConcealedStealth = isStealthUnit(unit)
         && !(isStealthGuerrilla(unit) && hasHostileUnitNear(unit, gameState));
-    const cx = pos.x - HEX_SIZE * 0.40;
     const cy = pos.y + HEX_SIZE * 0.22;
 
     ctx.save();
@@ -542,6 +541,9 @@ export function drawCommanderNameBadge(unit, gameState, { deathGhost = false } =
     const m = ctx.measureText(text);
     const bw = m.width + 8;
     const bh = 13;
+    // Leave the bottom point of each full-colour fleur uncovered, even with
+    // different name lengths. Other commander plates keep their old centre.
+    const cx = unit._royalBadge ? pos.x - bw / 2 - UNIT_BADGE_RADIUS * 0.24 : pos.x - HEX_SIZE * 0.40;
     const bx = cx - bw / 2;
     const by = cy;
     ctx.fillStyle = 'rgba(0,0,0,0.78)';

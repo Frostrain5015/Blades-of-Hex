@@ -10,7 +10,7 @@ let browser;
 try {
     browser=await launchBrowser();
     const p=await browser.newPage({viewport:{width:1440,height:900}});
-    p.setDefaultTimeout(25000);
+    p.setDefaultTimeout(40000);
     const errors=[];
     p.on('pageerror',e=>{errors.push(e.message);console.error(e.stack);});
     p.on('response',r=>{if(r.status()>=400 && r.url().startsWith(vite.resolvedUrls.local[0]))
@@ -23,7 +23,7 @@ try {
     const next=()=>p.locator('.iris-theatre .next').click();
     const ready=()=>p.waitForFunction(()=>!s._campaignSequence && !s._campaignInputLock);
     const talk=async()=>{await scene('battle');await next();await next();};
-    const round=async n=>p.waitForFunction(n=>s.turnCounter===2*(n-1)&&!s._campaignSequence,n,{timeout:55000});
+    const round=async n=>p.waitForFunction(n=>s.currentCamp===s.factions.crown&&s.turnCounter===s.turnOrder.length*(n-1)&&!s._campaignSequence,n,{timeout:55000});
     const hit=()=>p.evaluate(()=>find('severus').applyDamage(2000,{source:'true',attacker:find('marcus')}));
     const stars=()=>p.evaluate(()=>readProgress(sc.storageKey).scenarioStars['iris-16']||0);
     const clickUnit=async id=>{
@@ -91,20 +91,49 @@ try {
     assert.ok(regentLight.glow[2]>regentLight.glow[0] && regentLight.glow[3]>regentLight.fringe[3],
         'the violet backlight softens outwards rather than adding a ring on the badge');
     assert.equal(regentLight.above[3],0,'no persistent violet glow overlays the portrait or badge');
-    const companies=roster.filter(row=>String(row[0]).startsWith('crown-'));
+    const heroRoster=await p.evaluate(()=>['marcus','agrius','cato'].map(id=>{
+        const u=find(id);
+        return [u.id,u.type,u.specializationKey,u._rank,u.commanderName,u.tile.q,u.tile.r];
+    }));
+    assert.deepEqual(heroRoster,[
+        ['marcus','cavalry','heavyCavalry',3,'马库斯',-7,0],
+        ['agrius','infantry','assaultInfantry',3,'阿格利乌斯',-7,-1],
+        ['cato','archer','fieldGun',3,'卡托',-5,4]
+    ]);
+    const companies=roster.filter(row=>/^(crown|petra)-/.test(row[0]));
     assert.equal(companies.length,8);
-    assert.deepEqual(['north','main','chapel'].map(lane=>companies.filter(row=>row[0].startsWith('crown-'+lane+'-')).length),[3,2,3]);
+    assert.deepEqual(['north','main','chapel'].map(lane=>companies.filter(row=>row[0].startsWith((lane==='chapel'?'petra-':'crown-')+lane+'-')).length),[3,2,3]);
     assert.deepEqual(Object.fromEntries(['infantry','cavalry','archer'].map(type=>[type,companies.filter(row=>row[1]===type).length])),
         {infantry:4,cavalry:2,archer:2});
     assert.ok(companies.every(row=>row[2]===2&&!row[3]&&!row[4]));
     await skip();
-    for(let i=0;i<6;i++)await next();
+    for(let i=0;i<3;i++)await next();
     await ready();
     assert.equal(await stars(),0);
-    await p.evaluate(()=>end());
+    assert.deepEqual(await p.evaluate(async()=>{
+        const {isFriendly}=await import('/rules/diplomacy.js');
+        return [s.factions.petra.controller,s.factions.petra.flagUrl,at(-5,4).camp.id,
+            isFriendly(s,s.factions.crown,s.factions.petra),s.turnOrder];
+    }),['scripted','img/flags/petra-autonomy.svg','petra',true,['crown','petra','guard']]);
+    await clickUnit('cato');
+    assert.deepEqual(await p.evaluate(()=>[s.selectedUnit?.id,s.movableTiles.length,s.attackableTiles.length]),
+        ['cato',0,0],'the player can inspect but not command Cato');
+    await p.evaluate(async()=>{
+        const {Unit}=await import('/js/Unit.js');
+        const {on}=await import('/js/eventBus.js');
+        const tile=at(-3,4);
+        const threat=new Unit('infantry',s.factions.guard,tile,false,'chapel-threat-test');
+        window.petraAttacks=[];
+        on('match:combatResolved',({attackerId,attackerCamp})=>{
+            if(attackerCamp===s.factions.petra)petraAttacks.push(attackerId);
+        });
+        on('turn:ended',({camp})=>{if(camp===s.factions.petra&&tile.unit===threat)tile.unit=null;});
+        end();
+    });
     await talk();
     await round(2);
-    assert.deepEqual(await p.evaluate(()=>[s.playerGold.crown,s.tiles.filter(t=>t.unit?.camp===s.factions.crown&&t.unit.morale===1).length]),[35,3]);
+    assert.deepEqual(await p.evaluate(()=>[petraAttacks,find('cato').tile===at(-5,4),s.playerGold.crown,s.playerGold.petra,
+        s.tiles.filter(t=>t.unit?.camp===s.factions.crown&&t.unit.morale===1).length]),[['cato'],true,29,6,3]);
     assert.deepEqual(await p.evaluate(()=>{
         const u=s.tiles.find(t=>t.unit?.camp===s.factions.crown&&t.unit.morale===1).unit;
         const normal=u.getEffectiveAttack(),defense=u.getCampaignDefenseBonus();
@@ -112,7 +141,7 @@ try {
         return [defense,u.getCampaignDefenseBonus(),normal===Math.round(u.getEffectiveAttack()*.8),
             s.cardDrawPile.length>0,s.cardDrawPile.includes('airdrop')];
     }),[-.2,0,true,true,false]);
-    console.log('✓ 247 palace cells, 260 shared wall HP, opening, P1 morale and co-controlled minister');
+    console.log('✓ 247 palace cells, 260 shared wall HP, opening, P1 morale and independent Petra defense');
 
     const treasury=await p.evaluate(()=>{
         const vault=at(-1,-4),c=s.factions.crown,g=s.factions.guard;
@@ -187,8 +216,8 @@ try {
     // The enemy still controls the throne; the final hit alone wins.
     await p.evaluate(()=>{
         logic.updateDistrictColor(at(-5,4),s.factions.guard);
-        logic.updateDistrictColor(at(-5,4),s.factions.crown);
-        s.turnCounter=36;
+        logic.updateDistrictColor(at(-5,4),s.factions.petra);
+        s.turnCounter=s.turnOrder.length*18;
     });
     assert.equal(await p.evaluate(()=>at(6,0).camp.id),'guard');
     assert.equal(await hit(),true);
@@ -211,7 +240,12 @@ try {
         ['adrian','阿德里安·塞雷利亚'],['marcus','马库斯'],['agrius','阿格利乌斯'],['cato','卡托']
     ]) {
         await p.reload({waitUntil:'domcontentloaded'});
-        await scene('palace');
+        try {
+            await scene('palace');
+        } catch (error) {
+            const info=await p.evaluate(()=>({url:location.href,scenes:[...document.querySelectorAll('.iris-theatre')].map(e=>e.dataset.scene),status:document.querySelector('#campaignResultKicker')?.textContent}));
+            throw new Error('Failed to reopen the stage for '+id+': '+JSON.stringify({info,errors}),{cause:error});
+        }
         const casualty=await p.evaluate(async id=>{
             window.s=(await import('/js/state.js')).gameState;
             const find=id=>s.tiles.find(t=>t.unit?.id===id)?.unit;

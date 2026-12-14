@@ -12,7 +12,8 @@ import { getRound } from '../../../rules/turns.js';
 import { scenes, battleLines } from './finaleScript.js';
 import { IRIS_FINALE_REQUIRED_LEADERS } from './finaleConditions.js';
 import { playTheatre } from './theatre.js';
-import { createSequence, delay } from './sequence.js';
+import { animate, createSequence, delay } from './sequence.js';
+import { settings } from '../../../js/settingsRuntime.js';
 import { enableRoyal, bindGeneral, tickPalaceLocks, refreshRoyalAura } from './royal.js';
 import { createFinaleFx } from './finaleFx.js';
 import { at, alive, PHASES, TREASURY_REWARD, selectTargets, lowerMorale, planBodyguard,
@@ -38,7 +39,7 @@ export function createFinaleFlow(state,api) {
     let active=false,transitioning=false,defeated=false,failed=false;
     let previous=null,whispered=false,raided=false;
     const valid=()=>active && !failed && !signal.aborted && !state.gameOver;
-    const crown=()=>state.factions.crown,guard=()=>state.factions.guard;
+    const crown=()=>state.factions.crown,petra=()=>state.factions.petra,guard=()=>state.factions.guard;
     const theatre=(spec,sceneSignal=signal)=>playTheatre({...spec,signal:sceneSignal});
     const talk=beats=>theatre({scene:'battle',beats});
     const spawn=(spec,tile,id)=>deploy(state,spec,tile,id);
@@ -49,22 +50,35 @@ export function createFinaleFlow(state,api) {
     async function opening() {
         await theatre(scenes.opening);
         if (!valid()) return;
-        const outer=at(state,-2,0),vault=at(state,-1,-4);
-        fx.showFocus([outer,boss.tile]);
-        await talk([{name:'外廷正殿',text:'塞维鲁 · 摄政余威　　外廷正殿（共享城防 260）'}]);
-        if (!valid()) return;
-        fx.showFocus([vault]);
-        await talk([{name:'王室御库',text:'紫方正从御库源源不断向南北卫营拨款扩军，夺取御库可大幅削弱敌方增援速度'}]);
-        if (!valid()) return;
-        fx.showFocus([chapel]);
-        await talk([{name:'王室圣堂',text:'圣堂是我军东进的南翼支点与经济枢纽，绝不可被紫方骑兵夺回；宫廷穹顶内部作战，本关全程禁用空军'}]);
-        if (!valid()) return;
-        await talk(battleLines.tour.slice(0,1));
-        fx.showFocus([at(state,-7,-1)]);
-        await talk(battleLines.tour.slice(1,2));
-        fx.showFocus([at(state,-7,0)]);
-        await talk(battleLines.tour.slice(2));
-        fx.showFocus([]);
+        const camera=state._campaignCamera, origin={...camera.view};
+        const reduced=settings.reducedMotion || globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+        const lookAt=async tiles=>{
+            fx.showFocus(tiles);
+            if (reduced) return;
+            const from={...camera.view};
+            // Leave room beneath each speaker for the dialogue strip.
+            const to=tiles.length ? {x:tiles[0].x,y:tiles[0].y+65,zoom:1.13} : origin;
+            await animate(390,t=>camera.pan(from,to,t/390),signal);
+        };
+        try {
+            // The first two views advance automatically, without explanatory cards.
+            for (const tiles of [[at(state,-2,0),boss.tile],[at(state,-1,-4)]]) {
+                await lookAt(tiles);
+                await delay(800,signal);
+                if (!valid()) return;
+            }
+            const speakers=[chapel,at(state,-7,-1),at(state,-7,0)];
+            for (const [i,beat] of battleLines.tour.entries()) {
+                await lookAt([speakers[i]]);
+                if (!valid()) return;
+                await talk([beat]);
+                if (!valid()) return;
+            }
+            await lookAt([]);
+        } finally {
+            fx.showFocus([]);
+            if (!signal.aborted) Object.assign(camera.view,origin);
+        }
     }
 
     async function passive(opening=false) {
@@ -136,13 +150,18 @@ export function createFinaleFlow(state,api) {
 
     async function shiftPhase() {
         const phase=boss._regentPhase+1;
-        relocate(state,boss,throne);
-        setPhase(boss,phase);
-        for (const [i,point] of planBodyguard(state,phase).entries()) {
-            spawn(point.spec,point.tile,'bodyguard-'+phase+'-'+i);
-        }
-        invalidateBoard();
-        await theatre(phase===2?scenes.edict:scenes.letter);
+        const restoreView=await fx.transfer(throne,()=>{
+            relocate(state,boss,throne);
+            setPhase(boss,phase);
+            for (const [i,point] of planBodyguard(state,phase).entries()) {
+                spawn(point.spec,point.tile,'bodyguard-'+phase+'-'+i);
+            }
+            invalidateBoard();
+        });
+        if(!valid())return;
+        try {
+            await theatre(phase===2?scenes.edict:scenes.letter);
+        } finally { restoreView(); }
         if(!valid())return;
         fx.showFocus([]);
         boss.godMode=false; boss._campaignTargetable=true; boss._campaignNoCounter=false;
@@ -178,13 +197,13 @@ export function createFinaleFlow(state,api) {
         await talk(battleLines.flank);fx.showFocus([]);
     }
 
-    async function guardActionReady(earliest) {
+    async function scriptedActionReady(earliest,camp) {
         // Match the standard AI: pause before every visible order, including a
         // follow-up attack by the same unit, and respect queued hero animations.
         await delay(Math.max(0,Math.ceil(earliest-performance.now())),signal);
         if (!valid() || transitioning || defeated) return false;
         await waitForFactionSynergyPresentations();
-        return valid() && !transitioning && !defeated && state.currentCamp===guard();
+        return valid() && !transitioning && !defeated && state.currentCamp===camp;
     }
 
     async function waitForGuardMovement(unit) {
@@ -192,6 +211,33 @@ export function createFinaleFlow(state,api) {
         const now=performance.now();
         const endsAt=(unit.movePathStart || now)+unit.movePathDuration;
         await delay(Math.max(16,Math.ceil(endsAt-now)+32),signal);
+    }
+
+    async function petraTurn() {
+        // Independent, stationary fire support. Never chase, recruit, or
+        // attack a city. The garrison fires only at threats to its chapel.
+        let earliest=performance.now()+AI_ACTION_DELAY_MS;
+        let issued=false;
+        const targetFor=unit=>getAttackableTiles(unit,{forAiAction:true})
+            .filter(tile=>tile.unit?.camp===guard() && hexDistance(tile,chapel)<=3)
+            .sort((a,b)=>hexDistance(a,chapel)-hexDistance(b,chapel) || a.unit.hp-b.unit.hp)[0]?.unit;
+        for(const unit of alive(state,petra())) {
+            if(!valid() || transitioning || defeated)break;
+            if(!unit.canAct || !targetFor(unit))continue;
+            if(!(await scriptedActionReady(earliest,petra())))break;
+            const target=targetFor(unit);
+            if(!unit.canAct || !target)continue;
+            state.aiActing=true;
+            issued=true;
+            try {
+                attackUnit(unit,target,{forAiAction:true,holdPosition:true});
+                await waitForGuardMovement(unit);
+            } finally {
+                if(!signal.aborted)state.aiActing=false;
+            }
+            earliest=performance.now()+AI_ACTION_DELAY_MS;
+        }
+        if(issued && valid() && !transitioning && !defeated)await scriptedActionReady(earliest,petra());
     }
 
     async function guardTurn() {
@@ -214,7 +260,8 @@ export function createFinaleFlow(state,api) {
             for(const unit of units) {
                 if(!valid() || transitioning || defeated)break;
                 if(unit.hp<=0 || !unit.canAct || unit._campaignCanAct===false)continue;
-                const enemies=alive(state,crown()).sort((a,b)=>hexDistance(unit.tile,a.tile)-hexDistance(unit.tile,b.tile));
+                const enemies=[...alive(state,crown()),...alive(state,petra())]
+                    .sort((a,b)=>hexDistance(unit.tile,a.tile)-hexDistance(unit.tile,b.tile));
                 const raid=unit._chapelRaid && chapel.camp!==guard();
                 const goal=raid?chapel:enemies[0]?.tile;
                 if(!goal)continue;
@@ -226,7 +273,7 @@ export function createFinaleFlow(state,api) {
                     const destination=getMovableTiles(unit).sort((a,b)=>hexDistance(a,goal)-hexDistance(b,goal)
                         ||Math.abs(a.r-goal.r)-Math.abs(b.r-goal.r))[0];
                     if(destination && hexDistance(destination,goal)<hexDistance(unit.tile,goal)) {
-                        if (!(await guardActionReady(nextOrderAt))) break;
+                        if (!(await scriptedActionReady(nextOrderAt,guard()))) break;
                         if (!unit.canAct || unit.hp<=0 || !getMovableTiles(unit).includes(destination)) continue;
                         issuedOrder=true; moveUnit(unit,destination);
                         await waitForGuardMovement(unit);
@@ -236,7 +283,7 @@ export function createFinaleFlow(state,api) {
                 if(raid && !raided && hexDistance(unit.tile,chapel)<=3)await flank();
                 if(!valid() || transitioning || !unit.canAct || unit.hp<=0)continue;
                 if(!target())continue;
-                if (!(await guardActionReady(nextOrderAt))) break;
+                if (!(await scriptedActionReady(nextOrderAt,guard()))) break;
                 if(!unit.canAct || unit.hp<=0)continue;
                 const tile=target();
                 if(!tile)continue;
@@ -246,7 +293,7 @@ export function createFinaleFlow(state,api) {
                 nextOrderAt=performance.now()+AI_ACTION_DELAY_MS;
             }
             // No double pauses between attacks; only hold the remaining interval.
-            if(issuedOrder && valid() && !transitioning && !defeated) await guardActionReady(nextOrderAt);
+            if(issuedOrder && valid() && !transitioning && !defeated) await scriptedActionReady(nextOrderAt,guard());
         } finally {
             if(!signal.aborted) {
                 state.aiActing=false;
@@ -266,10 +313,11 @@ export function createFinaleFlow(state,api) {
         onTurnStarted({campKey}) {
             if(!valid())return;
             if(getRound(state)>18)status('time','failed');
+            if(campKey==='petra' && !defeated)sequence.run(petraTurn);
             if(campKey==='guard' && !defeated)sequence.run(guardTurn);
         },
         onTurnEnded({camp}) {
-            if(valid() && camp===crown())tickPalaceLocks(state,camp);
+            if(valid() && (camp===crown() || camp===petra()))tickPalaceLocks(state,camp);
         },
         onUnitHpChanged,
         onUnitKilled({unitId}) {
@@ -292,7 +340,7 @@ export function createFinaleFlow(state,api) {
         },
         onCityCaptured({cityTile,camp}) {
             if(!valid())return;
-            if(cityTile===chapel && camp!==crown())status('chapel','failed');
+            if(cityTile===chapel && camp!==petra() && camp!==crown())status('chapel','failed');
             if(cityTile===at(state,-1,-4) && takeTreasury(state,state._campaignFlags)) {
                 const text='王室御库 · 缴获战时军费 +$'+TREASURY_REWARD;
                 notify(text,'info');logMessage(text);playSound('goldEarn');updateUI();

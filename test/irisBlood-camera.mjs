@@ -69,13 +69,33 @@ try {
     });
     assert.deepEqual(await view(), initial);
     assert.ok(await page.evaluate(() => matchState._campaignInputLock && !matchState.selectedTile));
+    await page.evaluate(() => {
+        window.shots = [];
+        const pan = camera.pan;
+        camera.pan = (from, to, p) => {
+            pan(from, to, p);
+            if (p === 1) shots.push({ ...camera.view, locked: matchState._campaignInputLock });
+        };
+        window.stopMonitoring = () => { camera.pan = pan; };
+    });
     await page.locator('.iris-theatre .skip').click();
     await page.waitForFunction(() => {
         if (!matchState._campaignInputLock) return true;
         document.querySelector('.iris-theatre')?.shadowRoot?.querySelector('.next:not([disabled])')?.click();
         return false;
     }, null, { polling: 120 });
-    assert.deepEqual(await view(), initial, 'the tour still owns its scripted camera and returns home');
+    const tour = await page.evaluate(() => {
+        stopMonitoring();
+        return {
+            stops: shots.map(s => [s.x, s.y, s.zoom > camera.home.zoom, !!s.locked]),
+            expected: ['-2,0','-1,-4','-5,4','-7,-1','-7,0'].map(key =>
+                [tile(key).x, tile(key).y + 65, true, true])
+        };
+    });
+    assert.equal(tour.stops.length, 6);
+    assert.deepEqual(tour.stops.slice(0,5), tour.expected, 'outer hall and regent, treasury, chapel, Agrius, Marcus');
+    assert.deepEqual(await view(), initial, 'opening restores the initial camera framing');
+    console.log('✓ Palace: five opening views locked through the tour, no extra cards and an exact camera return');
 
     // Render only the world-space palace pass, with no opaque canvas behind it.
     // Test all three edge directions at a fractional camera offset; separately

@@ -148,8 +148,8 @@ function flagAxisSegments(start, span, imageSize, destStart, destSize) {
  */
 // 颜色独立于阵营小旗；不会把普通谋士替换成终章专属棋子。
 const ROYAL_PALETTES = Object.freeze({
-    king: { highlight: '#fff3c4', light: '#ffe082', main: '#d4a034', dark: '#7a5310',
-        outline: '#fff6db', crestShadow: '#553208' },
+    king: { highlight: '#ffd1c6', light: '#ee5261', main: '#c8102e', dark: '#590817',
+        outline: '#500b1b', crestShadow: '#460612' },
     regent: { highlight: '#d9b3ff', light: '#ae72ed', main: '#5c1f8c', dark: '#1a062b',
         outline: '#251034', crestShadow: '#300447' }
 });
@@ -301,16 +301,14 @@ export function drawUnitBadge(context, options = {}) {
         context.stroke();
 
         if (royal) {
-            // Different lenses, identical insignia: a small dark cast shadow
-            // separates the gold-on-gold mark without painting over its colours.
+            // The royal lenses differ; both carry the original full-colour mark.
             context.save();
             context.fillStyle = '#ffd861';
             context.shadowColor = royal.crestShadow;
             context.shadowBlur = radius * 0.18;
             context.shadowOffsetY = radius * 0.055;
-            // The commander plate begins 6.6 board pixels below the
-            // centre; reserve its space so it cannot hide the stem.
-            drawAureliaEmblem(context, 0, centerY - radius * 0.075, radius * 1.04);
+            // Lower only badge crests by two board pixels, before camera scaling.
+            drawAureliaEmblem(context, 0, centerY - radius * 0.075 + 2, radius * 1.04);
             context.restore();
         } else {
             // Ordinary units keep their monochrome military-map symbols.

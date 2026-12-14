@@ -29,15 +29,17 @@ const scenario = scenarioFromConfig({
     intro:{campaignTitle:'染血的鸢尾花',chapterTitle:'第五幕 · 鸢尾落处'},
     airForce:false, factionRuleMode:'synergy', weather:'clear', turnLimit:0,
     mechanics:{airCommands:false,fogOfWar:false,weatherEffects:false},
-    localPlayerCamp:'crown', turnOrder:['crown','guard'],
+    localPlayerCamp:'crown', turnOrder:['crown','petra','guard'],
     factions:[
         {id:'crown',name:'奥雷利亚王国',color:'red',controller:'human',flagUrl:'img/flags/aurelia-kingdom.svg',
             active:true,participatesInTurns:true,canRecruit:true,airfieldCap:0},
+        {id:'petra',name:'佩特拉自治领',color:'yellow',controller:'scripted',flagUrl:'img/flags/petra-autonomy.svg',
+            active:true,participatesInTurns:true,canRecruit:false,airfieldCap:0},
         {id:'guard',name:'摄政府',color:'purple',controller:'scripted',flagUrl:'img/flags/aurelia-regency.svg',
             active:true,participatesInTurns:true,canRecruit:false,airfieldCap:0}
     ],
-    diplomacy:{crown:{guard:'enemy'},guard:{crown:'enemy'}},
-    gold:{crown:24,guard:24}, hands:{crown:[],guard:[]},
+    diplomacy:{crown:{petra:'ally',guard:'enemy'},petra:{crown:'ally',guard:'enemy'},guard:{crown:'enemy',petra:'enemy'}},
+    gold:{crown:24,petra:0,guard:24}, hands:{crown:[],petra:[],guard:[]},
     storyCommanders:[
         {id:'adrian',name:IRIS_FINALE_REQUIRED_LEADERS.adrian,portrait:'adrian'},
         {id:'marcus',name:IRIS_FINALE_REQUIRED_LEADERS.marcus,archetype:'centurion'},
@@ -47,16 +49,16 @@ const scenario = scenarioFromConfig({
     ],
     board:{
         layout:'hex',axialBounds:{q:9,r:6},
-        cities:locations.slice(0,7).map(([q,r],i)=>({q,r,districtId:i+1,camp:i<2?'crown':'guard',
+        cities:locations.slice(0,7).map(([q,r],i)=>({q,r,districtId:i+1,camp:i===0?'crown':i===1?'petra':'guard',
             radius:i===3?1:0,...(i===3?{hp:260}:{})})),
         placeNames:locations.map(([q,r,text])=>({q,r,text})),
         fortifications:[-1,0,1].map(r=>({q:2,r,type:'trench'}))
     },
     units:[
         unit('adrian','infantry','crown',-8,0,0,null,'adrian'),
-        unit('marcus','infantry','crown',-7,0,3,'assaultInfantry','marcus'),
+        unit('marcus','cavalry','crown',-7,0,3,'heavyCavalry','marcus'),
         unit('agrius','infantry','crown',-7,-1,3,'assaultInfantry','agrius'),
-        unit('cato','infantry','crown',-5,4,3,'garrisonInfantry','cato'),
+        unit('cato','archer','petra',-5,4,3,'fieldGun','cato'),
         // North column: infantry screen, artillery and cavalry towards the treasury.
         regular('crown-north-assault','infantry',-7,-3,'assaultInfantry'),
         regular('crown-north-gun','archer',-8,-4,'fieldGun'),
@@ -64,10 +66,10 @@ const scenario = scenarioFromConfig({
         // Central column: two infantry support the commanders; artillery starts on the flanks.
         regular('crown-main-assault','infantry',-6,0,'assaultInfantry'),
         regular('crown-main-screen','infantry',-6,1,'garrisonInfantry'),
-        // Southern column: the chapel has its own screen and mobile reserve.
-        regular('crown-chapel-screen','infantry',-6,4,'garrisonInfantry'),
-        regular('crown-chapel-gun','archer',-6,5,'fieldGun'),
-        regular('crown-chapel-horse','cavalry',-7,5,'heavyCavalry'),
+        // Petra's yellow-banner garrison holds its positions around the chapel.
+        unit('petra-chapel-screen','infantry','petra',-6,4,2,'garrisonInfantry'),
+        unit('petra-chapel-gun','archer','petra',-6,5,2,'fieldGun'),
+        unit('petra-chapel-horse','cavalry','petra',-7,5,2,'heavyCavalry'),
         unit('severus','infantry','guard',0,0,4,'garrisonInfantry','severus'),
         watch('outer-watch',-2,0), watch('treasury-watch',-1,-4),
         unit('north-arch','mgNest','guard',3,-2,0),
@@ -77,7 +79,7 @@ const scenario = scenarioFromConfig({
     ],
     objectives:{
         throne:{title:'击败塞维鲁',detail:'夺取王室御库可削弱增援。阿德里安可以治疗并解除友军控制。'+IRIS_FINALE_DEFEAT_CONDITION,main:true,active:true},
-        chapel:{title:conditions[0].text,detail:'由佩特拉盟军卡托驻守，防止敌骑切断南翼。',active:true,main:false},
+        chapel:{title:conditions[0].text,detail:'佩特拉盟军自行守卫圣堂，只攻击进入附近的敌军。',active:true,main:false},
         time:{title:conditions[1].text,detail:'超过 18 回合仍可完成任务。',active:true,main:false}
     },
     optionalObjectives:conditions,
@@ -115,8 +117,9 @@ export default {
                 prepareKing(unit);
                 unit._campaignNameplate = '阿德里安';
             }
+            if (unit.camp === state.factions.petra) unit._campaignCanMove = false;
             if (unit.id === 'cato') unit._campaignEffects.push({id:'petra',name:'佩特拉盟军',
-                emoji:'⚜️',desc:'与王军共同行动，驻守王室圣堂时发动屯田。'});
+                emoji:'⚜️',desc:'独立守卫王室圣堂；屯田收入归佩特拉。'});
             if (unit.id === 'severus') {
                 unit._royalBadge = 'regent';
                 unit._regentBaseHp = unit.maxHp;

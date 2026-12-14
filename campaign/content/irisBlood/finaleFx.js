@@ -2,11 +2,12 @@ import { HEX_SIZE as H } from '../../../js/config.js';
 import { particles, VisualParticle } from '../../../js/effects.js';
 import { registerFxLayer } from '../../../js/fxRegistry.js';
 import { playSound } from '../../../js/audio.js';
-import { UNIT_BADGE_CENTER_Y, UNIT_BADGE_RADIUS } from '../../../js/unitBadgeRenderer.js';
+import { drawUnitBadge, UNIT_BADGE_CENTER_Y, UNIT_BADGE_RADIUS } from '../../../js/unitBadgeRenderer.js';
 import { settings } from '../../../js/settingsRuntime.js';
 import { getUnitVisualPos } from '../../../js/unitRenderer.js';
 import { animate } from './sequence.js';
-import { TAU, clamp, gold, purple, polygon, flower, ring, arcTrail } from './royalFx.js';
+import { TAU, clamp, gold, purple, polygon, flower, ring } from './royalFx.js';
+import { quietSky, skyFrame, skyPass, drawSkyRay } from './skyFlight.js';
 import { planEdict, edictFrame, drawEdict, EDICT_IMPACT, EDICT_DURATION } from './edictFx.js';
 import { PHASES } from './palaceRules.js';
 
@@ -51,16 +52,69 @@ function drawRegentBacklight(c,boss,now) {
     }
 }
 
+// The last visual beat belongs to the board. Give the game loop a full
+// submitted frame with the real, unhidden regent before mounting the novel.
+function boardPainted(signal) {
+    if (signal.aborted || typeof requestAnimationFrame==='undefined') return Promise.resolve();
+    return new Promise(resolve=>{
+        let id=requestAnimationFrame(()=>{id=requestAnimationFrame(finish);});
+        function finish() {
+            cancelAnimationFrame(id);
+            signal.removeEventListener('abort',finish);
+            resolve();
+        }
+        signal.addEventListener('abort',finish,{once:true});
+    });
+}
+
+function returningRegent(c,f) {
+    const {from,to,quiet,landAt,revealAt,elapsed:t}=f;
+    if (t>=revealAt) return;
+    const arrived=t>=landAt,fill=prog(t,landAt,revealAt-landAt);
+    const rising=t<460;
+    if (!quiet && !rising) {
+        // The glint marks the throne even on the second return, when the
+        // origin and destination can be exactly the same board coordinate.
+        const p=prog(t,460,200);
+        c.save(); c.globalAlpha*=p*(1-fill);
+        ring(c,to.x,to.y,H*(1.55-.55*p),'#d09aff',2.2);
+        ring(c,to.x,to.y,H*(1.29-.55*p),'#f7d392',1.25);
+        c.restore();
+        if (t<660) return;
+    }
+    let at;
+    if (quiet) {
+        at=arrived?to:from;
+        c.globalAlpha*=arrived?fill:1-t/landAt;
+    } else {
+        const p=rising?prog(t,0,460):prog(t,660,landAt-660);
+        at=skyPass(c,rising?from:to,p,rising);
+        if (!arrived) drawSkyRay(c,at,false,23);
+    }
+    c.translate(at.x,at.y);
+    drawUnitBadge(c,{royalBadge:'regent',hpRatio:fill,relationColor:'#ee606c'});
+    if (arrived && !quiet) {
+        ring(c,0,1,20,'#f1cb73',2.3,fill);
+        ring(c,0,1,22.4,'#bc82f4',1.4,fill);
+    }
+}
+
 function whispers(c,f) {
-    const {source,targets,elapsed:t}=f,p=clamp(t/350);
+    const {source,targets,elapsed:t,quiet}=f;
     c.globalAlpha=1-clamp((t-350)/450);
+    if (quiet) {
+        ring(c,source.x,source.y,H,'#c38efc',2);
+        for (const {tile} of targets) ring(c,tile.x,tile.y,H*.83,'#d7adff',2.5);
+        return;
+    }
+    if (t<160) drawSkyRay(c,skyPass(c,source,prog(t,0,160),true));
     for (let i=0;i<3;i++) {
         const n=prog(t,i*72,550);
         if(n)ring(c,source.x,source.y,H*(.5+n*2.7),'#571780',4*(1-n)+.8);
     }
     for (const target of targets) {
         const {x,y}=target.tile;
-        arcTrail(c,source,target.tile,p,'#591284',-64);
+        if (t>=160 && t<350) drawSkyRay(c,skyPass(c,target.tile,prog(t,160,190),false));
         if (t>350) {
             const a=prog(t,350,450);
             for (let i=0;i<18;i++) {
@@ -73,15 +127,25 @@ function whispers(c,f) {
 }
 
 function lightning(c,f) {
-    const {source,target,elapsed:t}=f,{x,y}=target.tile;
+    const {source,target,elapsed:t,quiet}=f,{x,y}=target.tile;
+    if (quiet) {
+        c.globalAlpha*=1-prog(t,650,150);
+        ring(c,source.x,source.y,H,'#c38efc',2);
+        if (t>=200) ring(c,x,y,H*.84,t<400?'#c38efc':'#f8d7ff',3.3);
+        return;
+    }
+    if (t<200) drawSkyRay(c,skyPass(c,source,prog(t,0,200),true));
     if (t<600) {
         c.save();c.globalAlpha=.68*Math.sin(Math.PI*t/600);
         c.shadowColor=purple;c.shadowBlur=24;flower(c,source.x,source.y-61,115,'#b673fa');c.restore();
     }
     if(t>=200 && t<610) {
-        c.beginPath();c.moveTo(x,y-470);
-        for(let i=15;i>0;i--) c.lineTo(x+Math.sin(i*51+Math.floor(t/48))*19,y-i*26);
-        c.lineTo(x,y);c.shadowColor='#6c1fb2';c.shadowBlur=19;c.strokeStyle='#270432';c.lineWidth=12;c.stroke();
+        const ray=skyPass(c,target.tile,prog(t,200,200),false);
+        if (t<400) drawSkyRay(c,ray);
+        const top=skyPass(c,target.tile,0,false).y;
+        c.beginPath();c.moveTo(x,top);
+        for (let i=1;top+i*26<ray.y;i++) c.lineTo(x+Math.sin(i*51+Math.floor(t/48))*19,top+i*26);
+        c.lineTo(x,ray.y);c.shadowColor='#6c1fb2';c.shadowBlur=19;c.strokeStyle='#270432';c.lineWidth=12;c.stroke();
         c.strokeStyle='#ab63f1';c.lineWidth=4;c.stroke();
         c.strokeStyle='#eee0ff';c.lineWidth=1.3;c.stroke();
     }
@@ -131,23 +195,55 @@ export function createFinaleFx(state,boss,signal) {
             if (!active)return;
             c.save();
             if(active.kind==='whisper')whispers(c,active);
-            if(active.kind==='defect' && active.elapsed>400) {
+            if(active.kind==='defect' && !active.quiet && active.elapsed>400) {
                 const p=prog(active.elapsed,400,400),{x,y}=active.target.tile;
                 c.globalAlpha=1-p;ring(c,x,y,18+p*48,purple,3);
             }
             c.restore();
-        },192)
+        },192),
+        registerFxLayer('top',c=>{
+            if(active?.kind!=='transfer') return;
+            c.save();
+            returningRegent(c,active);
+            c.restore();
+        },999)
     ];
     async function perform(kind,ms,fields,step) {
         const effect = active = {kind,elapsed:0,...fields};
-        await animate(ms,t=>{effect.elapsed=t;step?.(t,effect);},signal);
-        if(active===effect)active=null;
+        try {
+            await animate(ms,t=>{effect.elapsed=t;step?.(t,effect);},signal);
+        } finally {
+            if(active===effect)active=null;
+        }
     }
     return {
         showFocus(tiles) {focus=tiles;},
+        async transfer(to,land) {
+            const from=getUnitVisualPos(boss), prior={...camera.view};
+            const quiet=quietSky();
+            const frame=quiet ? null : skyFrame(from,to,prior,88);
+            const landAt=quiet?155:980, revealAt=quiet?290:1180;
+            let landed=false;
+            const restore=()=>{ if (frame && !signal.aborted) Object.assign(camera.view,prior); };
+            boss._campaignHidden=true;
+            try {
+                await perform('transfer',quiet?360:1250,{from,to,quiet,landAt,revealAt},t=>{
+                    if (frame) camera.pan(prior,frame,prog(t,0,240));
+                    if (!landed && t>=landAt) {
+                        landed=true;
+                        land();
+                    }
+                    if (t>=revealAt) delete boss._campaignHidden;
+                });
+                await boardPainted(signal);
+            } finally {
+                delete boss._campaignHidden;
+            }
+            return restore;
+        },
         async whisper(targets,effect) {
             let applied=false;
-            await perform('whisper',800,{source:boss.tile,targets},t=>{
+            await perform('whisper',800,{source:boss.tile,targets,quiet:quietSky()},t=>{
                 if(t>=350&&!applied){applied=true;effect();}
             });
         },
@@ -177,7 +273,7 @@ export function createFinaleFx(state,boss,signal) {
         },
         async defect(target,effect) {
             let lightningPlayed=false,impactPlayed=false;
-            await perform('defect',800,{source:boss.tile,target},t=>{
+            await perform('defect',800,{source:boss.tile,target,quiet:quietSky()},t=>{
                 if(!lightningPlayed&&t>=200){lightningPlayed=true;playSound('lightning');}
                 if(!impactPlayed&&t>=400){impactPlayed=true;playSound('explosion');}
                 if(t===800)effect();

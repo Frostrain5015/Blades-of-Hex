@@ -2,6 +2,7 @@
 // callback. All coordinates are in board space, including the flying links.
 import { BOARD_RULES } from '../../../rules/constants.js';
 import { drawAureliaEmblem } from '../../../js/unitBadgeRenderer.js';
+import { quietSky, skyFrame, skyPass, drawSkyRay } from './skyFlight.js';
 
 const H = BOARD_RULES.hexSize;
 const TAU = 2*Math.PI;
@@ -76,7 +77,7 @@ export function crossedChains(c,{x,y},progress=1,jitter=0) {
 
 export function gear(c,{x,y},now) {
     c.save();
-    c.translate(x,y); c.rotate(now/3100);
+    c.translate(x,y); if (!quietSky()) c.rotate(now/3100);
     c.shadowColor='#ad4afe'; c.shadowBlur=6;
     circle(c,0,0,25); c.lineWidth=5; c.strokeStyle='#32114d'; c.stroke();
     c.shadowBlur=0;
@@ -90,50 +91,19 @@ export function gear(c,{x,y},now) {
     c.restore();
 }
 
-// Sample by travelled distance, not just curve parameter. This keeps the
-// chain links interlocked even when the two units are vertically aligned.
 export function planEdict(source,target) {
-    const start = {x:source.x,y:source.y-1.6*H};
-    const end = {x:target.x,y:target.y-2.75*H};
-    const span = Math.abs(start.x-end.x);
-    const bend = {x:(start.x+end.x)/2+Math.max(0,120-span),
-        y:Math.min(start.y,end.y)-Math.min(190,72+span*.19)};
-    const point = t => ({
-        x:start.x*(1-t)**2+2*bend.x*t*(1-t)+end.x*t*t,
-        y:start.y*(1-t)**2+2*bend.y*t*(1-t)+end.y*t*t
-    });
-    let last = start, length = 0, next = 0;
-    const links = [];
-    for (let n=1;n<=64;n++) {
-        const pt=point(n/64), dx=pt.x-last.x, dy=pt.y-last.y, dist=Math.hypot(dx,dy);
-        while (dist>0 && next<=length+dist) {
-            const f=(next-length)/dist;
-            links.push({x:last.x+dx*f,y:last.y+dy*f,angle:Math.atan2(dy,dx),at:(n-1+f)/64});
-            next+=10;
-        }
-        length+=dist;
-        last=pt;
-    }
-    return {source,target,start,end,bend,links,point};
+    return {source,target,quiet:quietSky(),
+        start:{x:source.x,y:source.y-1.6*H},
+        end:{x:target.x,y:target.y-2.75*H}};
 }
 
-// When manual zoom hides either actor, reveal the pair temporarily. Never
-// change the player's framing if the whole action is already in view.
 export function edictFrame(cast,view) {
-    const {source,target,links}=cast;
-    const {logicalWidth:w,logicalHeight:h}=BOARD_RULES;
-    const xs=[source.x,target.x,...links.map(p=>p.x)];
-    const ys=[source.y,target.y,...links.map(p=>p.y)];
-    const left=Math.min(...xs)-68, right=Math.max(...xs)+68;
-    const top=Math.min(...ys)-54, bottom=Math.max(...ys)+65;
-    const halfW=w/2/view.zoom, halfH=h/2/view.zoom;
-    if (left>=view.x-halfW && right<=view.x+halfW && top>=view.y-halfH && bottom<=view.y+halfH) return null;
-    return {x:(left+right)/2,y:(top+bottom)/2,zoom:Math.min(view.zoom,w/(right-left),h/(bottom-top))};
+    return cast.quiet ? null : skyFrame(cast.source,cast.target,view);
 }
 
 function launch(c,cast,t) {
-    const {source,start,bend,links,point}=cast;
-    const charge=step(t,0,travelStart), flight=step(t,travelStart,split-travelStart);
+    const {source,start,end,quiet}=cast;
+    const charge=quiet?1:step(t,0,travelStart);
     const fade=1-step(t,split,235);
     if (!fade) return;
     c.save();
@@ -147,19 +117,18 @@ function launch(c,cast,t) {
     c.strokeStyle='#dcc098'; c.lineWidth=1.8; c.stroke();
     c.shadowBlur=0;
     drawAureliaEmblem(c,start.x,start.y,31*charge);
-    if (flight>0) {
-        const head=point(flight);
-        c.beginPath(); c.moveTo(start.x,start.y);
-        c.quadraticCurveTo(start.x+(bend.x-start.x)*flight,start.y+(bend.y-start.y)*flight,head.x,head.y);
-        c.shadowColor='#bd50ff'; c.shadowBlur=11;
-        c.strokeStyle='#4b1667b3'; c.lineWidth=10; c.stroke();
-        c.shadowBlur=0;
-        for (let i=0; i<links.length && links[i].at<=flight; i++) {
-            const p=links[i];
-            link(c,p.x,p.y,p.angle,i,1.22);
+    if (!quiet && t>=travelStart && t<split) {
+        const rising=t<515;
+        const progress=rising ? step(t,travelStart,515-travelStart) : step(t,515,split-515);
+        const ray=skyPass(c,rising?start:end,progress,rising);
+        drawSkyRay(c,ray,false,12);
+        // Keep links interlocked along the vertical wake. Never stretch a
+        // diagonal tether across unrelated units during the column change.
+        for (let d=5;d<Math.abs(ray.tail-ray.y);d+=10) {
+            link(c,ray.x,ray.y+(rising?d:-d),Math.PI/2,(d-5)/10,1.22);
         }
-        flare(c,head.x,head.y,32);
-        circle(c,head.x,head.y,5); c.fillStyle='#fff5de'; c.fill();
+        flare(c,ray.x,ray.y,23);
+        circle(c,ray.x,ray.y,4); c.fillStyle='#fff5de'; c.fill();
     }
     if (cast.label) {
         // Keep the caster's identity legible at the full-palace zoom.
@@ -216,6 +185,12 @@ export function drawEdict(c,cast,t) {
     const {target,end}=cast;
     launch(c,cast,t);
     if (t<split) return;
+    if (cast.quiet) {
+        c.save(); c.globalAlpha*=step(t,split,EDICT_IMPACT-split);
+        crossedChains(c,target);
+        c.restore();
+        return;
+    }
     const fall=step(t,split,EDICT_IMPACT-split);
     if (fall<.7) {
         c.save(); c.globalAlpha*=1-fall/.7;
