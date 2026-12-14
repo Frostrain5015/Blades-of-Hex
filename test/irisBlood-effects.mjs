@@ -25,11 +25,10 @@ try {
         c.fillText=g=>prints.push([g,c.font.includes('Segoe UI Emoji')]);
         c.strokeText=g=>strokes.push(g);
         for (const royalBadge of ['king','regent']) drawUnitBadge(c,{royalBadge,hpRatio:1});
-        const scene=document.querySelector('.iris-theatre').shadowRoot.querySelector('svg');
-        return {flags,prints,strokes,stage:scene.textContent.includes(flags[0])};
+        return {flags,prints,strokes};
     });
-    assert.deepEqual(crest,{flags:['⚜️','⚜️'],prints:[['⚜️',true],['⚜️',true]],strokes:[],stage:true});
-    console.log('✓ both royal lenses and theatre use the original colour flag emblem');
+    assert.deepEqual(crest,{flags:['⚜️','⚜️'],prints:[['⚜️',true],['⚜️',true]],strokes:[]});
+    console.log('✓ both royal lenses use the original colour flag emblem');
     await p.locator('.iris-theatre .skip').click();
     for(let i=0;i<6;i++)await p.locator('.iris-theatre .next').click();
     await p.waitForFunction(()=>!document.querySelector('.iris-sequence-lock'));
@@ -136,8 +135,59 @@ try {
     assert.equal(cast.held.moving,false);
     assert.deepEqual(cast.freed.anchors,[]);
     assert.equal(cast.freed.count,'');
-    assert.deepEqual(errors,[]);
     console.log('✓ Severus casts, chain crosses the board, four anchors land once, zoom returns and royal order breaks the lock');
+
+    // The full-route suite checks real clicks and the resulting HP/action.
+    // Sample the matching visual timeline independently of the GPU frame rate.
+    await p.emulateMedia({reducedMotion:'no-preference'});
+    const order=await p.evaluate(async()=>{
+        const {gameState:s}=await import('/js/state.js');
+        const {settings}=await import('/js/settingsRuntime.js');
+        const {drawRoyalOrder,chainJitter}=await import('/campaign/content/irisBlood/royalOrderFx.js');
+        const unit=id=>s.tiles.find(t=>t.unit?.id===id).unit;
+        const king=unit('adrian'),target=unit('agrius');
+        const sample=(elapsed,locked=true,oath=false)=>{
+            const order={unit:king,target,elapsed,applied:elapsed>=550,locked,oath};
+            const c=document.createElement('canvas').getContext('2d');
+            let motes=0,petals=0,tip=0,flash=0,crest=0,flight=false,arc=null;
+            c.ellipse=()=>motes++;
+            c.arc=(_x,_y,r,from,to)=>{arc={r,from,to};};
+            c.fillText=g=>{if(g==='⚜️')crest++;};
+            c.stroke=()=>{
+                if (c.strokeStyle==='#ffe885') flight=true;
+                if (c.strokeStyle==='#ffec98') petals++;
+                if (c.strokeStyle==='#f6b533' && arc?.r===21) tip=(arc.to-arc.from)/(Math.PI*2);
+                if (c.strokeStyle==='#ffffff' && arc?.r===16) flash=c.globalAlpha;
+            };
+            drawRoyalOrder(c,order);
+            return {flight,motes,petals,tip,flash,crest,jitter:chainJitter(order)};
+        };
+        const before={...settings};
+        try {
+            Object.assign(settings,{reducedMotion:false,performanceProfile:'high',particleDensity:1});
+            const normal={start:sample(180),shake:sample(505),impact:sample(635),restored:sample(802,true,true),
+                ordinary:sample(802,false)};
+            settings.reducedMotion=true;
+            const quiet=sample(635),stable=sample(505);
+            settings.reducedMotion=false;settings.performanceProfile='low';
+            return {...normal,quiet,stable,low:sample(635)};
+        } finally { Object.assign(settings,before); }
+    });
+    assert.ok(order.start.flight && !order.start.petals && !order.start.motes);
+    assert.ok(order.shake.jitter && !order.shake.motes && !order.shake.tip);
+    assert.equal(order.impact.petals,3);
+    assert.equal(order.impact.motes,18);
+    assert.ok(order.impact.tip>0 && order.impact.tip<1 && order.impact.flash>0);
+    assert.equal(order.restored.tip,1);
+    assert.equal(order.restored.flash,0);
+    assert.equal(order.restored.crest,1);
+    assert.equal(order.ordinary.crest,0);
+    assert.equal(order.ordinary.motes,0);
+    assert.equal(order.stable.jitter,0);
+    assert.ok(order.quiet.petals===3 && order.quiet.tip===1 && !order.quiet.flash && !order.quiet.motes);
+    assert.deepEqual(order.low,order.quiet);
+    assert.deepEqual(errors,[]);
+    console.log('✓ Adrian: golden arc, three petals, 18 motes, one white pulse, full action ring, oath and reduced motion');
 } finally {
     await browser?.close();
     await vite.close();

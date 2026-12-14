@@ -33,6 +33,7 @@ try {
         'atlas does not load the battle engine or finale');
 
     assert.ok(!resources.includes(bossTrack), 'the atlas never fetches the boss soundtrack');
+    assert.ok(!resources.some(path => path.startsWith('/img/campaign/iris-blood/')), 'the atlas does not fetch story illustrations');
     const maybeLocal = async () => {
         if (!(await page.locator('[data-launch="iris-16"]').count())) await page.locator('#enter').click();
     };
@@ -43,6 +44,10 @@ try {
     await page.locator('#gameCanvas').waitFor({ state: 'visible', timeout: 30000 });
     await page.waitForFunction(() => document.title.includes('王冠之重'));
     await page.locator('.iris-theatre').getByText('右边的椅子').waitFor();
+    await page.waitForFunction(() => {
+        const art=document.querySelector('.iris-theatre')?.shadowRoot?.querySelector('img.stage-art');
+        return art?.complete && art.naturalWidth >= 1000 && art.src.endsWith('/palace.webp');
+    });
     await page.waitForFunction(path => {
         const music = window.Howler?._howls.find(howl => typeof howl._src === 'string' && howl._src.endsWith(path.slice(1)));
         return music?.state() === 'loaded' && music.loop();

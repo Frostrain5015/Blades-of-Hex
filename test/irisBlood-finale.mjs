@@ -64,10 +64,38 @@ try {
     assert.deepEqual(roster.filter(row=>row[3]).map(row=>[row[0],row[3]]).sort(),[['adrian','king'],['severus','regent']]);
     assert.deepEqual(roster.find(row=>row[0]==='adrian').slice(4,5),['阿德里安·塞雷利亚']);
     assert.ok(roster.filter(row=>['north-gun','south-gun'].includes(row[0])).every(row=>row[1]==='archer' && row[2]===2 && !row[5].includes('royal-gun')));
+    assert.deepEqual(await p.evaluate(()=>{
+        const king=find('adrian');
+        window.explosions=0;
+        const play=Howl.prototype.play;
+        Howl.prototype.play=function(...args){
+            if([this._src].flat().some(src=>String(src).endsWith('/explosion.mp3'))) window.explosions++;
+            return play.apply(this,args);
+        };
+        return [king._campaignNameplate,king._campaignUnitPassive.name,king._campaignEffects.some(e=>e.id==='royal-order')];
+    }),['阿德里安','真王敕令',false]);
+    const regentLight=await p.evaluate(async()=>{
+        const {drawFxLayer}=await import('/js/fxRegistry.js');
+        const {getUnitVisualPos}=await import('/js/unitRenderer.js');
+        const {x,y}=getUnitVisualPos(find('severus'));
+        const board=document.createElement('canvas');
+        board.width=1200;board.height=850;
+        const c=board.getContext('2d');
+        const pixel=(dx,dy)=>Array.from(c.getImageData(Math.round(x+dx),Math.round(y+dy),1,1).data);
+        drawFxLayer('ground',c,500);
+        const glow=pixel(-19,1), fringe=pixel(-29,1);
+        c.clearRect(0,0,board.width,board.height);
+        drawFxLayer('aboveUnits',c,500);
+        return {glow,fringe,above:pixel(-19,1)};
+    });
+    assert.ok(regentLight.glow[2]>regentLight.glow[0] && regentLight.glow[3]>regentLight.fringe[3],
+        'the violet backlight softens outwards rather than adding a ring on the badge');
+    assert.equal(regentLight.above[3],0,'no persistent violet glow overlays the portrait or badge');
     const companies=roster.filter(row=>String(row[0]).startsWith('crown-'));
-    assert.equal(companies.length,12);
+    assert.equal(companies.length,8);
+    assert.deepEqual(['north','main','chapel'].map(lane=>companies.filter(row=>row[0].startsWith('crown-'+lane+'-')).length),[3,2,3]);
     assert.deepEqual(Object.fromEntries(['infantry','cavalry','archer'].map(type=>[type,companies.filter(row=>row[1]===type).length])),
-        {infantry:6,cavalry:3,archer:3});
+        {infantry:4,cavalry:2,archer:2});
     assert.ok(companies.every(row=>row[2]===2&&!row[3]&&!row[4]));
     await skip();
     for(let i=0;i<6;i++)await next();
@@ -102,13 +130,15 @@ try {
     assert.equal(p2[0],Math.round(288*1.6));assert.equal(p2[1],true);assert.equal(p2[2].length,3);
     assert.ok(p2[2].every(([_,rank,d])=>rank===2&&d<=3));
     await skip();await talk();await ready();
-    assert.deepEqual(await p.evaluate(()=>[find('agrius')._irisLock,logic.getMovableTiles(find('agrius')).length]),[3,0]);
+    assert.deepEqual(await p.evaluate(()=>[find('agrius')._irisLock,logic.getMovableTiles(find('agrius')).length,explosions]),[3,0,1]);
     await p.evaluate(()=>{
         const u=find('agrius');u.hp=60;u.canAct=false;u.remainingMP=0;
         s._irisMedals=[14]; // isolate the reward hook; no progression data is edited
     });
     await clickUnit('adrian');
     assert.equal(await p.evaluate(()=>s.selectedUnit?.id),'adrian');
+    await p.locator('#canvasPassiveButtons [data-ability-key="campaign-unit:royal-order"]').waitFor();
+    assert.equal(await p.locator('#selectionEffectButtons [data-ability-key*="royal-order"]').count(),0);
     await clickUnit('agrius');
     await ready();
     assert.deepEqual(await p.evaluate(()=>{
@@ -129,7 +159,7 @@ try {
     assert.ok(await p.evaluate(()=>s.tiles.filter(t=>String(t.unit?.id).startsWith('bodyguard-3-')&&t.unit?.specializationKey==='fieldGun')
         .some(t=>t.unit.type==='archer'&&t.unit._rank===2&&!t.unit._campaignEffects.some(e=>e.id==='royal-gun'))));
     await skip();await talk();await ready();
-    assert.equal(await p.evaluate(()=>find('volunteer').camp.id),'guard');
+    assert.deepEqual(await p.evaluate(()=>[find('volunteer').camp.id,explosions]),['guard',2]);
     await p.evaluate(async()=>{
         // Keep only named Crown units to exercise the P3 fallback separately
         // from the ordinary troops already verified in the opening roster.
@@ -154,27 +184,28 @@ try {
     console.log('✓ guard orders are serialized with at least the standard 1.5 s presentation interval');
     assert.ok(await p.evaluate(()=>['marcus','agrius','cato'].some(id=>find(id)?._irisLock===2&&find(id).morale===0)));
     console.log('✓ P3 transfer, 4 guards, regular defection, no-regular confusion fallback');
-    await hit();await scene('battle');await next();await ready();
-    assert.deepEqual(await p.evaluate(()=>[!!find('severus'),s.gameOver,at(6,0).hp]),[false,false,0]);
-    assert.equal(await stars(),0);
-    // Exercise both optional-loss paths, including a recaptured sanctuary.
+    // The enemy still controls the throne; the final hit alone wins.
     await p.evaluate(()=>{
         logic.updateDistrictColor(at(-5,4),s.factions.guard);
         logic.updateDistrictColor(at(-5,4),s.factions.crown);
         s.turnCounter=36;
-        logic.updateDistrictColor(at(6,0),s.factions.crown,find('marcus'));
     });
+    assert.equal(await p.evaluate(()=>at(6,0).camp.id),'guard');
+    assert.equal(await hit(),true);
     for(const id of ['dawn','investiture','tomb']) {
-        await scene(id);assert.equal(await stars(),0);assert.equal(await bossMusicPlaying(),false);
+        await scene(id);
+        assert.deepEqual(await p.evaluate(()=>[!!find('severus'),s.gameOver,at(6,0).camp.id]),[false,true,'guard']);
+        assert.equal(await stars(),1);
+        assert.equal(await bossMusicPlaying(),false);
         await skip();
     }
-    await scene('credits');assert.equal(await stars(),0);await next();
-    await p.waitForFunction(()=>s.gameOver);
+    await ready();
+    assert.equal(await theatreCount(),0);
     assert.deepEqual(await p.evaluate(()=>s.objectiveStates),{throne:'completed',chapel:'failed',time:'failed'});
     assert.equal(await stars(),1);
     assert.equal(await p.locator('#campaignResultStars').innerText(),'★☆☆');
     assert.deepEqual(errors,[]);
-    console.log('✓ no early victory, permanent chapel loss, post-18 victory, three epilogues and credits before guest save');
+    console.log('✓ the last hit immediately wins and saves without capturing the throne; the three epilogues follow');
 
     for (const [id,name] of [
         ['adrian','阿德里安·塞雷利亚'],['marcus','马库斯'],['agrius','阿格利乌斯'],['cato','卡托']
@@ -193,6 +224,12 @@ try {
             } else {
                 // In these cases isolate the already-spent rescue from lethal damage.
                 s._aureliaOathUsed={crown:true};
+            }
+            if(id==='cato') {
+                const {setPhase}=await import('/campaign/content/irisBlood/palaceRules.js');
+                const regent=find('severus');
+                setPhase(regent,3);
+                regent.applyDamage(2000,{source:'true',attacker:find('marcus')});
             }
             const killed=hit();
             return [before,killed,!!find(id),rescued];

@@ -19,10 +19,10 @@ export function prepareKing(adrian) {
     adrian._royalBadge = 'king';
     adrian._campaignCanAttack = false;
     adrian._campaignNoCounter = true;
-    adrian._campaignEffects.push({
+    adrian._campaignUnitPassive={
         id:'royal-order', name:'真王敕令', emoji:'⚜️',
         desc:'不能普攻。选中阿德里安，点击 3 格内友军：恢复 33% 最大生命、回满行动力、解除禁锢并赋予再动。'
-    });
+    };
 }
 
 export function refreshRoyalAura(state) {

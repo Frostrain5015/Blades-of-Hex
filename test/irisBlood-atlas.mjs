@@ -101,7 +101,7 @@ try {
     await page.click('#enter');
     await page.click('#enter');
     const brief = await page.locator('#drawer').innerText();
-    for (const line of ['击败三阶段塞维鲁并占领王座厅', '【王室圣堂】立足点全程未失守', '18 回合内结束战斗']) {
+    for (const line of ['击败第三阶段的塞维鲁', '【王室圣堂】立足点全程未失守', '18 回合内结束战斗']) {
         assert.ok(brief.includes(line), line);
     }
     assert.equal(await page.locator('[data-launch="iris-16"]').count(), 1);

@@ -1663,6 +1663,17 @@ function _buildEffectItems(tile, unit) {
 function _buildPassiveItems(unit) {
     if (!unit) return [];
     const items = [];
+    const campaignPassive=unit._campaignUnitPassive;
+    if (campaignPassive) items.push({
+        key: 'campaign-unit:' + campaignPassive.id,
+        icon: campaignPassive.emoji,
+        label: campaignPassive.name,
+        desc: campaignPassive.desc,
+        color: '#f2ce76',
+        kicker: '兵种被动',
+        active: true,
+        kind: 'passive'
+    });
     if (unit._isDrone) {
         items.push({
             key: 'unit:' + unit.id + ':drone',

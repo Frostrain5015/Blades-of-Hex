@@ -768,7 +768,9 @@ function _renderGame() {
     // sphere inside the terrain instead of letting it float above the whole
     // emplacement. These paths remain board-clipped and contain no game state.
     if (!settings.pixiTerrainMode) {
-        canvasBattlefieldLayers.renderForeground(ctx, materialOptions);
+        // The palace represents the linked trenches as one marble staircase.
+        // Never paint the skirmish layer's three dirt banks over those steps.
+        if (!campaignCamera?.floor) canvasBattlefieldLayers.renderForeground(ctx, materialOptions);
         if (layeredTerrain) {
             for (let i = 0, len = tiles.length; i < len; i++) tiles[i].drawForegroundMapDetails(ctx);
         }

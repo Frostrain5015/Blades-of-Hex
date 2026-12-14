@@ -310,7 +310,7 @@ export function drawUnitBadge(context, options = {}) {
             context.shadowOffsetY = radius * 0.055;
             // The commander plate begins 6.6 board pixels below the
             // centre; reserve its space so it cannot hide the stem.
-            drawAureliaEmblem(context, 0, centerY - radius * 0.235, radius * 1.04);
+            drawAureliaEmblem(context, 0, centerY - radius * 0.075, radius * 1.04);
             context.restore();
         } else {
             // Ordinary units keep their monochrome military-map symbols.

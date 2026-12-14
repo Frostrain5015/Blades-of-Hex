@@ -521,7 +521,7 @@ export function drawCommanderNameBadge(unit, gameState, { deathGhost = false } =
     if (gameState && (!deathGhost || isStealthUnit(unit))
         && !isUnitVisibleToCamp(unit, viewerCamp, gameState, { ignoreAiBypass: true })) return;
 
-    const text = unit.getCommanderDisplayName?.();
+    const text = unit._campaignNameplate || unit.getCommanderDisplayName?.();
     if (!text) return;
 
     const pos = getUnitVisualPos(unit);

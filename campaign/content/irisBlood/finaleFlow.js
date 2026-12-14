@@ -9,7 +9,6 @@ import { getMovableTiles, getAttackableTiles, moveUnit, attackUnit, attackCityTi
 import { hexDistance, invalidateBoard } from '../../../js/config.js';
 import { playSound, stopBattleBGM } from '../../../js/audio.js';
 import { getRound } from '../../../rules/turns.js';
-import { syncCityHpMirrors } from '../../../rules/citySiege.js';
 import { scenes, battleLines } from './finaleScript.js';
 import { IRIS_FINALE_REQUIRED_LEADERS } from './finaleConditions.js';
 import { playTheatre } from './theatre.js';
@@ -34,13 +33,14 @@ export function createFinaleFlow(state,api) {
     // The controller constructs a flow before it builds the board. Resolve
     // references only at onLevelStarted, never against the previous match.
     const sequence=createSequence(state),signal=sequence.signal;
+    const epilogue=createSequence(state);
     let boss,chapel,throne,fx,disposeRoyal;
-    let active=false,transitioning=false,ending=false,defeated=false,failed=false;
+    let active=false,transitioning=false,defeated=false,failed=false;
     let previous=null,whispered=false,raided=false;
     const valid=()=>active && !failed && !signal.aborted && !state.gameOver;
     const crown=()=>state.factions.crown,guard=()=>state.factions.guard;
-    const theatre=spec=>playTheatre({...spec,signal});
-    const talk=(beats,onBeat)=>theatre({scene:'battle',beats,onBeat});
+    const theatre=(spec,sceneSignal=signal)=>playTheatre({...spec,signal:sceneSignal});
+    const talk=beats=>theatre({scene:'battle',beats});
     const spawn=(spec,tile,id)=>deploy(state,spec,tile,id);
     const status=(id,value)=>{
         if (state.objectiveStates[id]!==value) api.setObjectiveStatus(id,value);
@@ -50,21 +50,21 @@ export function createFinaleFlow(state,api) {
         await theatre(scenes.opening);
         if (!valid()) return;
         const outer=at(state,-2,0),vault=at(state,-1,-4);
-        await fx.lookAt([outer,boss.tile]);
+        fx.showFocus([outer,boss.tile]);
         await talk([{name:'外廷正殿',text:'塞维鲁 · 摄政余威　　外廷正殿（共享城防 260）'}]);
         if (!valid()) return;
-        await fx.lookAt([vault]);
+        fx.showFocus([vault]);
         await talk([{name:'王室御库',text:'紫方正从御库源源不断向南北卫营拨款扩军，夺取御库可大幅削弱敌方增援速度'}]);
         if (!valid()) return;
-        await fx.lookAt([chapel]);
+        fx.showFocus([chapel]);
         await talk([{name:'王室圣堂',text:'圣堂是我军东进的南翼支点与经济枢纽，绝不可被紫方骑兵夺回；宫廷穹顶内部作战，本关全程禁用空军'}]);
         if (!valid()) return;
         await talk(battleLines.tour.slice(0,1));
-        await fx.lookAt([at(state,-7,-1)]);
+        fx.showFocus([at(state,-7,-1)]);
         await talk(battleLines.tour.slice(1,2));
-        await fx.lookAt([at(state,-7,0)]);
+        fx.showFocus([at(state,-7,0)]);
         await talk(battleLines.tour.slice(2));
-        await fx.lookAt([]);
+        fx.showFocus([]);
     }
 
     async function passive(opening=false) {
@@ -108,79 +108,57 @@ export function createFinaleFlow(state,api) {
         if (valid()) updateUI();
     }
 
-    function checkVictory() {
-        if (!valid() || ending || !defeated || throne.camp!==crown()) return;
-        ending=true;
+    function finishRegent() {
+        defeated=true;
         const inTime=getRound(state)<=18;
-        sequence.run(async()=>{
+        // The death event is authoritative. Finish this hit's synchronous
+        // bookkeeping before saving, and let a same-hit allied casualty win
+        // precedence over victory. No more turns, capture, or death scene.
+        queueMicrotask(() => {
+            if(!active || failed || state.gameOver) return;
+            sequence.cancel();
+            state.aiActing=false;
+            clearselection();
+            fx.reset();
             status('throne','completed');
             if(state.objectiveStates.chapel!=='failed')status('chapel','completed');
             status('time',inTime?'completed':'failed');
             stopBattleBGM();
-            fx.reset();
-            for(const scene of [scenes.empty,scenes.print,scenes.tomb]) {
-                if (!valid())return;
-                await theatre(scene);
-            }
-            if (!valid())return;
-            await theatre({scene:'credits',title:'终幕职员表',beats:[{text:'—— 全剧终 ——'}]});
-            if (valid())api.win();
+            api.win();
+            epilogue.run(async closingSignal => {
+                for (const scene of [scenes.empty,scenes.print,scenes.tomb]) {
+                    if (!active || closingSignal.aborted) return;
+                    await theatre(scene,closingSignal);
+                }
+            });
         });
-    }
-
-    async function finishRegent(attacker) {
-        await fx.fall(()=>talk(battleLines.fall));
-        if(!valid())return;
-        defeated=true;
-        boss._campaignDeathScene=true;
-        boss.destroy(attacker);
-        const guards=alive(state,guard());
-        fx.surrender(guards);
-        // Keep the grey pieces as visual props, not collision/target entries:
-        // a capitulated garrison must not make the throne unreachable.
-        for (const unit of guards) {
-            unit.canAct=false; unit._campaignCanAct=false; unit._campaignTargetable=false;
-            unit.tile.unit=null;
-        }
-        if (throne.camp!==crown()) {
-            throne.hp=0;syncCityHpMirrors(throne,state.tileMap);
-            fx.showFocus([throne]);
-            notify('占领王座厅','info');
-        }
-        recalcAllFlankingMorale();invalidateBoard();updateUI();
-        checkVictory();
     }
 
     async function shiftPhase() {
         const phase=boss._regentPhase+1;
-        await fx.transfer(phase,()=>{
-            relocate(state,boss,throne);
-            setPhase(boss,phase);
-            const plan=planBodyguard(state,phase);
-            for (const [i,point] of plan.entries()) {
-                point.unit=spawn(point.spec,point.tile,'bodyguard-'+phase+'-'+i);
-                point.unit._campaignHidden=true;
-            }
-            invalidateBoard();
-            return plan;
-        });
-        if(!valid())return;
+        relocate(state,boss,throne);
+        setPhase(boss,phase);
+        for (const [i,point] of planBodyguard(state,phase).entries()) {
+            spawn(point.spec,point.tile,'bodyguard-'+phase+'-'+i);
+        }
+        invalidateBoard();
         await theatre(phase===2?scenes.edict:scenes.letter);
         if(!valid())return;
-        fx.reset();
+        fx.showFocus([]);
         boss.godMode=false; boss._campaignTargetable=true; boss._campaignNoCounter=false;
         recalcAllFlankingMorale();refreshRoyalAura(state);
         await passive(true);
         if(!valid())return;
-        if(phase===2) {
-            await talk(battleLines.chains,(_,i)=>{state._royalPreview=i===1;});
-            delete state._royalPreview;
-        } else await talk(battleLines.betrayal);
+        await talk(phase===2 ? battleLines.chains : battleLines.betrayal);
         if(valid())updateUI();
     }
 
-    function onUnitHpChanged({unit,newHp,sourceUnit}) {
+    function onUnitHpChanged({unit,newHp}) {
         if(!valid() || unit!==boss || newHp>0 || transitioning || defeated)return;
+        if(boss._regentPhase===3) {
+            boss._campaignDeathScene=true; // suppress the generic death fireworks
+            return; // the regular kill branch can now remove and record him
+        }
         // Unit.applyDamage emits synchronously before its generic kill branch.
         // Keep this identity alive; otherwise XP, counters and kill triggers
         // would be paid three times or on the wrong side of an intermission.
@@ -189,8 +167,7 @@ export function createFinaleFlow(state,api) {
         boss._campaignTargetable=false;boss._campaignNoCounter=true;
         sequence.run(async()=>{
             clearselection();
-            if(boss._regentPhase===3)await finishRegent(sourceUnit);
-            else await shiftPhase();
+            await shiftPhase();
             transitioning=false;
         });
     }
@@ -296,7 +273,12 @@ export function createFinaleFlow(state,api) {
         },
         onUnitHpChanged,
         onUnitKilled({unitId}) {
-            if(!valid() || !Object.hasOwn(IRIS_FINALE_REQUIRED_LEADERS,unitId))return;
+            if(!valid())return;
+            if(unitId===boss.id && boss._regentPhase===3 && !defeated) {
+                finishRegent();
+                return;
+            }
+            if(!Object.hasOwn(IRIS_FINALE_REQUIRED_LEADERS,unitId))return;
             failed=true;
             // Do not wait behind the remaining enemy orders or a queued film.
             // Let the synchronous lethal action finish recording first.
@@ -315,15 +297,10 @@ export function createFinaleFlow(state,api) {
                 const text='王室御库 · 缴获战时军费 +$'+TREASURY_REWARD;
                 notify(text,'info');logMessage(text);playSound('goldEarn');updateUI();
             }
-            if(cityTile===throne)checkVictory();
-        },
-        onUnitMoved({unit,targetTile}) {
-            if (!valid())return;
-            if(unit.camp===crown() && targetTile===throne)checkVictory();
         },
         dispose() {
-            active=false;sequence.cancel();disposeRoyal?.();fx?.dispose();
-            delete state._campaignCamera;delete state._royalPreview;
+            active=false;sequence.cancel();epilogue.cancel();disposeRoyal?.();fx?.dispose();
+            delete state._campaignCamera;
             delete state.airForce;
         }
     };

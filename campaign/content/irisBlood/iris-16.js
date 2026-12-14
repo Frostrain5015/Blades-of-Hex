@@ -59,17 +59,13 @@ const scenario = scenarioFromConfig({
         unit('cato','infantry','crown',-5,4,3,'garrisonInfantry','cato'),
         // North column: infantry screen, artillery and cavalry towards the treasury.
         regular('crown-north-assault','infantry',-7,-3,'assaultInfantry'),
-        regular('crown-north-screen','infantry',-8,-3,'garrisonInfantry'),
         regular('crown-north-gun','archer',-8,-4,'fieldGun'),
         regular('crown-north-horse','cavalry',-7,-5,'lightCavalry'),
-        // Central column: support the named commanders without filling the gate.
+        // Central column: two infantry support the commanders; artillery starts on the flanks.
         regular('crown-main-assault','infantry',-6,0,'assaultInfantry'),
         regular('crown-main-screen','infantry',-6,1,'garrisonInfantry'),
-        regular('crown-main-gun','archer',-8,-1,'fieldGun'),
-        regular('crown-main-horse','cavalry',-9,1,'heavyCavalry'),
         // Southern column: the chapel has its own screen and mobile reserve.
         regular('crown-chapel-screen','infantry',-6,4,'garrisonInfantry'),
-        regular('crown-chapel-assault','infantry',-5,5,'assaultInfantry'),
         regular('crown-chapel-gun','archer',-6,5,'fieldGun'),
         regular('crown-chapel-horse','cavalry',-7,5,'heavyCavalry'),
         unit('severus','infantry','guard',0,0,4,'garrisonInfantry','severus'),
@@ -85,8 +81,8 @@ const scenario = scenarioFromConfig({
         time:{title:conditions[1].text,detail:'超过 18 回合仍可完成任务。',active:true,main:false}
     },
     optionalObjectives:conditions,
-    result:{eliminateEnemy:false,winText:'击败三阶段塞维鲁并占领王座厅。',
-        loseText:'王军已无力夺回王座厅。',starRules:conditions.map(o=>({when:o.when,label:o.text}))}
+    result:{eliminateEnemy:false,winText:'塞维鲁在第三阶段阵亡，王军获胜。',
+        loseText:'王军未能击败塞维鲁。',starRules:conditions.map(o=>({when:o.when,label:o.text}))}
 },{storageKey:IRIS_BLOOD_STORAGE_KEY});
 
 export default {
@@ -115,7 +111,10 @@ export default {
             // start each party at its ranked health and movement cap.
             unit.hp = unit.displayHp = unit.maxHp;
             unit.remainingMP = unit.displaySpeed = unit.getEffectiveSpeed();
-            if (unit.id === 'adrian') prepareKing(unit);
+            if (unit.id === 'adrian') {
+                prepareKing(unit);
+                unit._campaignNameplate = '阿德里安';
+            }
             if (unit.id === 'cato') unit._campaignEffects.push({id:'petra',name:'佩特拉盟军',
                 emoji:'⚜️',desc:'与王军共同行动，驻守王室圣堂时发动屯田。'});
             if (unit.id === 'severus') {

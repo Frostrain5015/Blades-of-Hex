@@ -77,6 +77,114 @@ try {
     }, null, { polling: 120 });
     assert.deepEqual(await view(), initial, 'the tour still owns its scripted camera and returns home');
 
+    // Render only the world-space palace pass, with no opaque canvas behind it.
+    // Test all three edge directions at a fractional camera offset; separately
+    // verify that both gold threads run unbroken across the contested aisle.
+    const probes = await page.evaluate(() => {
+        const original = { ...camera.view };
+        const reports = [];
+        const width = tile('1,0').x - tile('0,0').x;
+        try {
+            for (const [dpr, factor] of [[1, .8], [1.25, 1], [2, 1.8], [1.5, 3]]) {
+                const canvas = document.createElement('canvas');
+                canvas.width = 1000 * dpr; canvas.height = 750 * dpr;
+                const c = canvas.getContext('2d', { willReadFrequently: true });
+                c.scale(dpr, dpr);
+                Object.assign(camera.view, { x: 500.41, y: 375.17, zoom: camera.home.zoom * factor });
+                camera.transform(c);
+                camera.floor(c);
+                const w = canvas.width, h = canvas.height;
+                const pixels = c.getImageData(0, 0, w, h).data;
+                const at = (x, y) => {
+                    const p = camera.project(x, y);
+                    return [Math.floor(p.x * dpr), Math.floor(p.y * dpr)];
+                };
+                let samples = 0, alpha = 255, trim = 255, riser = 255;
+                for (const t of matchState.tiles) {
+                    for (const [dq, dr] of [[1, 0], [0, 1], [-1, 1]]) {
+                        const other = tile((t.q + dq) + ',' + (t.r + dr));
+                        if (!other) continue;
+                        const dx = (other.x - t.x) / width, dy = (other.y - t.y) / width;
+                        for (const d of [-8, 0, 8]) {
+                            const [x, y] = at((t.x + other.x) / 2 - dy * d, (t.y + other.y) / 2 + dx * d);
+                            if (x < 0 || y < 0 || x >= w || y >= h) continue;
+                            samples++;
+                            alpha = Math.min(alpha, pixels[4 * (y * w + x) + 3]);
+                        }
+                    }
+                }
+                const left = Math.max(0, at(tile('-7,0').x, 375)[0]);
+                const right = at(tile('0,0').x, 375)[0];
+                for (const edge of [-12.55, 12.55]) {
+                    const [, y] = at(500, 375 + edge);
+                    for (let x = left; x < right; x++) {
+                        const k = 4 * (y * w + x) + 1;
+                        trim = Math.min(trim, Math.max(pixels[k - 4 * w], pixels[k], pixels[k + 4 * w]));
+                    }
+                }
+                // Follow the centre tread through both oblique joins.
+                const t = tile('2,0');
+                for (let d = -1.42 * width; d <= 1.42 * width; d += .25) {
+                    const [x, y] = at(t.x + d / 2, t.y + d * Math.sqrt(3) / 2);
+                    riser = Math.min(riser, pixels[4 * (y * w + x) + 1]);
+                }
+                reports.push({ dpr, factor, samples, alpha, trim, riser });
+            }
+        } finally { Object.assign(camera.view, original); }
+        return reports;
+    });
+    for (const probe of probes) {
+        const info = JSON.stringify(probe);
+        assert.ok(probe.samples > 100 && probe.alpha === 255, 'opaque hex joins ' + info);
+        assert.ok(probe.trim > 52, 'continuous gold edging ' + info);
+        assert.ok(probe.riser > 60, 'continuous three-cell staircase ' + info);
+    }
+    console.log('✓ Palace: opaque tile joints, double gold borders and diagonal stairs at four DPR/zoom combinations');
+
+    const interior = await page.evaluate(() => {
+        const original = { ...camera.view };
+        const c = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+        c.canvas.width = 1000; c.canvas.height = 750;
+        const treasury = tile('-1,-4'), middle = tile('2,0');
+        const owner = treasury.camp, fort = middle.fortification;
+        const sample = t => Array.from(c.getImageData(t.x, t.y, 1, 1).data);
+        const snapshot = () => {
+            c.clearRect(0, 0, 1000, 750);
+            camera.floor(c);
+            return [treasury, middle, tile('2,-1'), tile('2,1')].map(sample);
+        };
+        try {
+            const opaque = [];
+            for (const key of ['-9,-6', '9,6', '9,-6', '-9,6']) {
+                const { x, y } = tile(key);
+                Object.assign(camera.view, { x, y, zoom: camera.home.zoom * .8, dx: -4, dy: 5 });
+                c.clearRect(0, 0, 1000, 750);
+                c.save(); camera.transform(c); camera.backdrop(c); c.restore();
+                for (const px of [0, 999]) for (const py of [0, 749]) {
+                    opaque.push(c.getImageData(px, py, 1, 1).data[3]);
+                }
+            }
+            const before = snapshot();
+            treasury.camp = matchState.factions.crown;
+            middle.fortification = null;
+            const broken = snapshot();
+            treasury.camp = owner;
+            middle.fortification = fort;
+            return { before, broken, restored: snapshot(), opaque };
+        } finally {
+            treasury.camp = owner;
+            middle.fortification = fort;
+            Object.assign(camera.view, original);
+        }
+    });
+    const { before, broken, restored, opaque } = interior;
+    assert.ok(opaque.every(alpha => alpha === 255), 'backdrop covers the viewport even during a corner pan and shake');
+    assert.ok(broken[0][0] > before[0][0] + 25, 'the captured treasury changes marble tint');
+    assert.ok(broken[1][1] < before[1][1] - 50, 'the central riser disappears when destroyed');
+    assert.deepEqual(broken.slice(2), before.slice(2), 'the flanking stairs survive');
+    assert.deepEqual(restored, before, 'restoring the map restores the exact original paint');
+    console.log('✓ Palace: corner coverage, captured treasury and a destroyed centre trench leave no stale paint');
+
     await click('-7,0');
     await page.waitForFunction(() => matchState.selectedUnit?.id === 'marcus' && performance.now() - matchState.selectionTime > 650);
     assert.ok(await page.evaluate(() => matchState.movableTiles.includes(tile('-4,0'))
