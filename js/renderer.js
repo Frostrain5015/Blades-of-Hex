@@ -157,6 +157,18 @@ function _lerpColor(aHex, bHex, t) {
     return '#' + r.toString(16).padStart(2, '0') + g.toString(16).padStart(2, '0') + b.toString(16).padStart(2, '0');
 }
 
+// Logical viewport coordinates retain the real Canvas DPR, but never inherit
+// palace pan, zoom or shake. Return to world coordinates before drawing units.
+function _paintInViewport(ctx, viewportTransform, paint) {
+    ctx.save();
+    try {
+        if (viewportTransform) ctx.setTransform(viewportTransform);
+        paint();
+    } finally {
+        ctx.restore();
+    }
+}
+
 function _drawBorderGlow(ctx, color, bw, w, h) {
     const gTop = ctx.createLinearGradient(0, 0, 0, bw);
     gTop.addColorStop(0, color); gTop.addColorStop(1, 'transparent');
@@ -697,11 +709,12 @@ function _renderGame() {
     });
     const layeredTerrain = canvasBattlefieldLayers.terrainActive;
 
+    const campaignCamera = gameState._campaignCamera;
+    const viewportTransform = campaignCamera ? ctx.getTransform() : null;
     ctx.save();
     ctx.translate(screenShake.x, screenShake.y);
     ctx.clearRect(-20, -20, LOGICAL_W + 40, LOGICAL_H + 40);
 
-    const campaignCamera = gameState._campaignCamera;
     if (campaignCamera) {
         campaignCamera.transform(ctx);
         campaignCamera.backdrop?.(ctx, now);
@@ -815,7 +828,7 @@ function _renderGame() {
 
     // 对策卡手牌 — 独立 canvas 渲染（见 drawCardCanvas）
     // 暗角 — 仅雨天生效
-    if (gameState.weather === 'rain') {
+    if (gameState.weather === 'rain') _paintInViewport(ctx, viewportTransform, () => {
         const vignetteGrad = ctx.createRadialGradient(
             LOGICAL_W / 2, LOGICAL_H / 2, LOGICAL_H * 0.3,
             LOGICAL_W / 2, LOGICAL_H / 2, LOGICAL_H * 0.8
@@ -824,23 +837,23 @@ function _renderGame() {
         vignetteGrad.addColorStop(1, 'rgba(0,0,0,0.4)');
         ctx.fillStyle = vignetteGrad;
         ctx.fillRect(-20, -20, LOGICAL_W + 40, LOGICAL_H + 40);
-    }
+    });
 
     // 诺克提斯【血月】：全屏血红色调 + 暗角，脉动呼吸感。
     if (gameState.weather === 'bloodMoon') {
-        const pulse = 0.10 + Math.sin(now / 900) * 0.03;
-        ctx.save();
-        ctx.fillStyle = `rgba(150,10,25,${pulse})`;
-        ctx.fillRect(-20, -20, LOGICAL_W + 40, LOGICAL_H + 40);
-        const vg = ctx.createRadialGradient(
-            LOGICAL_W / 2, LOGICAL_H / 2, LOGICAL_H * 0.25,
-            LOGICAL_W / 2, LOGICAL_H / 2, LOGICAL_H * 0.85
-        );
-        vg.addColorStop(0, 'rgba(0,0,0,0)');
-        vg.addColorStop(1, 'rgba(40,0,6,0.5)');
-        ctx.fillStyle = vg;
-        ctx.fillRect(-20, -20, LOGICAL_W + 40, LOGICAL_H + 40);
-        ctx.restore();
+        _paintInViewport(ctx, viewportTransform, () => {
+            const pulse = 0.10 + Math.sin(now / 900) * 0.03;
+            ctx.fillStyle = `rgba(150,10,25,${pulse})`;
+            ctx.fillRect(-20, -20, LOGICAL_W + 40, LOGICAL_H + 40);
+            const vg = ctx.createRadialGradient(
+                LOGICAL_W / 2, LOGICAL_H / 2, LOGICAL_H * 0.25,
+                LOGICAL_W / 2, LOGICAL_H / 2, LOGICAL_H * 0.85
+            );
+            vg.addColorStop(0, 'rgba(0,0,0,0)');
+            vg.addColorStop(1, 'rgba(40,0,6,0.5)');
+            ctx.fillStyle = vg;
+            ctx.fillRect(-20, -20, LOGICAL_W + 40, LOGICAL_H + 40);
+        });
 
         // 血月本体：在锚点城市上方绘制红色血月
         const anchor = gameState._bloodMoonAnchor;
@@ -910,20 +923,20 @@ function _renderGame() {
 
     // 回合切换闪光
     if (turnFlash.alpha > 0) {
-        ctx.save();
-        ctx.fillStyle = turnFlash.color;
-        ctx.globalAlpha = turnFlash.alpha;
-        ctx.fillRect(-20, -20, LOGICAL_W + 40, LOGICAL_H + 40);
-        ctx.restore();
+        _paintInViewport(ctx, viewportTransform, () => {
+            ctx.fillStyle = turnFlash.color;
+            ctx.globalAlpha = turnFlash.alpha;
+            ctx.fillRect(-20, -20, LOGICAL_W + 40, LOGICAL_H + 40);
+        });
         turnFlash.alpha = Math.max(0, turnFlash.alpha - 0.008);
     }
 
     // 边框辉光（统一机制：技能宣告/斩将士气等共用，颜色由触发方指定）
     if (borderFlash.alpha > 0.001) {
-        ctx.save();
-        ctx.globalAlpha = borderFlash.alpha;
-        _drawBorderGlow(ctx, borderFlash.color || '#ffd700', 60, LOGICAL_W, LOGICAL_H);
-        ctx.restore();
+        _paintInViewport(ctx, viewportTransform, () => {
+            ctx.globalAlpha = borderFlash.alpha;
+            _drawBorderGlow(ctx, borderFlash.color || '#ffd700', 60, LOGICAL_W, LOGICAL_H);
+        });
         borderFlash.alpha *= 0.96;
     }
 
@@ -1003,10 +1016,10 @@ function _renderGame() {
         // 底层薄雾（呼吸）
         const t = now / 1000;
         const baseAlpha = 0.16 + Math.sin(t * 0.3) * 0.05;
-        ctx.save();
-        ctx.fillStyle = `rgba(200,210,220,${baseAlpha})`;
-        ctx.fillRect(-20, -20, LOGICAL_W + 40, LOGICAL_H + 40);
-        ctx.restore();
+        _paintInViewport(ctx, viewportTransform, () => {
+            ctx.fillStyle = `rgba(200,210,220,${baseAlpha})`;
+            ctx.fillRect(-20, -20, LOGICAL_W + 40, LOGICAL_H + 40);
+        });
         // 雾团
         for (let i = fogBlobs.length - 1; i >= 0; i--) {
             const b = fogBlobs[i];

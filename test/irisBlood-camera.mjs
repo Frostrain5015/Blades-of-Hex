@@ -243,6 +243,59 @@ try {
         };
     });
     await page.waitForFunction(() => ['-9,-6', '9,6'].every(key => flankInk(key) > 5));
+    // Sample the painted canvas, not just the camera matrix. The old renderer
+    // drew these gradients around the transformed 1000x750 WORLD rectangle.
+    const viewportFx = await page.evaluate(async () => {
+        const { renderGame } = await import('/js/renderer.js');
+        const { triggerBorderFlash, borderFlash, turnFlash, screenShake } = await import('/js/effects.js');
+        const c = board.getContext('2d');
+        const points = [[500,4],[996,375],[500,746],[4,375],[500,375]];
+        const sample = () => points.map(([x,y]) =>
+            Array.from(c.getImageData(Math.floor(x*board.width/1000),Math.floor(y*board.height/750),1,1).data));
+        const original = {...camera.view};
+        const weather = matchState.weather;
+        const cases = [];
+        try {
+            for (const [zoom,corner] of [[.8,'-9,-6'],[1,'9,-6'],[1.8,'-9,6'],[3,'9,6']]) {
+                const {x,y}=tile(corner);
+                Object.assign(camera.view,{x,y,zoom:camera.home.zoom*zoom,dx:9,dy:-7});
+                borderFlash.alpha=0;turnFlash.alpha=0;screenShake.time=0;
+                matchState.weather='clear';
+                renderGame();
+                const before=sample();
+                triggerBorderFlash('#10ff38');
+                renderGame();
+                const ring=sample();
+                borderFlash.alpha=0;turnFlash.color='#fa20f4';turnFlash.alpha=.8;
+                renderGame();
+                const flash=sample();
+                turnFlash.alpha=0;
+                matchState.weather='bloodMoon';renderGame();
+                const tint=sample();
+                // Non-zero offsets also reproduce a scripted cinematic shake.
+                cases.push({zoom,before,ring,flash,tint});
+            }
+            return cases;
+        } finally {
+            borderFlash.alpha=0;turnFlash.alpha=0;
+            matchState.weather=weather;
+            Object.assign(camera.view,original);
+        }
+    });
+    for (const {zoom,before,ring,flash,tint} of viewportFx) {
+        for (let i=0;i<4;i++) {
+            assert.ok(ring[i][1] > 170 && ring[i][1] > before[i][1]+42,
+                'all four border edges glow under pan/zoom '+JSON.stringify({zoom,i,before:before[i],pixel:ring[i]}));
+            const distance=(p,q)=>p.slice(0,3).reduce((sum,v,j)=>sum+Math.abs(v-q[j]),0);
+            const magenta=[250,32,244];
+            assert.ok(distance(flash[i],magenta) < .55*distance(before[i],magenta),
+                'the turn flash covers every edge: '+JSON.stringify({zoom,i,before:before[i],pixel:flash[i]}));
+            assert.ok(distance(tint[i],before[i]) > 5, 'full-field tint reaches each edge at zoom '+zoom);
+        }
+        assert.ok(ring[4].every((v,i)=>Math.abs(v-before[4][i]) < 22),
+            'the glow cannot leave an edge stranded in the middle of the viewport at zoom '+zoom);
+    }
+    console.log('✓ Palace: full-screen border, turn flash and tint cover all viewport edges regardless of the tactical camera');
     assert.deepEqual(errors, [], 'no uncaught errors or failed source requests');
     console.log('✓ Palace: bounded zoom, off-canvas release, slanted map limits and both outermost hexes + flags');
 } finally {
