@@ -25,10 +25,10 @@ export function buildPalacePartitions(tileMap) {
     };
     // Three staggered sets of doorways preserve the carpeted axis and split
     // both galleries into rooms; the perimeter stays a longer open route.
-    cross(-4,-5,5,[-4,0,4]);
-    cross(1,-5,5,[-3,0,3]);
-    cross(4,-4,4,[-4,0,4]);
-    wing(-2,-8,-6); wing(-2,-2,0); wing(-2,3,4);
+    cross(-4,-5,5,[-4,-3,0,4]);
+    cross(1,-5,5,[-4,-3,-1,0,1,3]);
+    cross(4,-4,4,[-4,-3,0,4]);
+    wing(-2,-8,-6); wing(-2,-1,-1); wing(-2,3,4);
     wing(1,-7,-5); wing(1,-1,0); wing(1,3,4);
     for (const key of doors.keys()) if (walls.has(key)) doors.delete(key);
     return { walls:[...walls.values()], doors:[...doors.values()], blocked:new Set(walls.keys()) };

@@ -8,10 +8,9 @@ export const PHASES = Object.freeze([
     null,
     {name:'摄政余威',ability:'蛊惑人心',bonus:30,guards:[]},
     {name:'宫门铁律',ability:'王庭禁令',bonus:60,guards:[
-        ['infantry','garrisonInfantry',2],['infantry','garrisonInfantry',2],['archer','fieldGun',2]
+        ['infantry','garrisonInfantry',2],['archer','fieldGun',2]
     ]},
     {name:'孤臣攻心',ability:'紫旌夺心',bonus:90,guards:[
-        ['infantry','garrisonInfantry',3],['infantry','garrisonInfantry',3],
         ['cavalry','heavyCavalry',3],['archer','fieldGun',2]
     ]}
 ]);
@@ -88,7 +87,7 @@ export function relocate(state,unit,tile) {
 
 export function planBodyguard(state,phase) {
     const throne = at(state,6,0);
-    const spaces = emptyNear(state,throne,3,[[5,0],[5,1],[6,-1],[7,0]]);
+    const spaces = emptyNear(state,throne,3,[[5,1],[6,1],[7,0],[7,1]]);
     return PHASES[phase].guards.slice(0,spaces.length).map((spec,i)=>({
         spec,tile:spaces[i],distance:hexDistance(spaces[i],throne)
     }));
@@ -104,10 +103,10 @@ export function takeTreasury(state,flags) {
 
 const PALACE_AMBUSHES = Object.freeze([
     {key:'outer',when:({front,flags})=>front>=-3 || flags.has('treasury'),points:[
-        [0,-3,'infantry','garrisonInfantry',2],[0,3,'infantry','assaultInfantry',2]
+        [0,3,'infantry','garrisonInfantry',2],[1,2,'infantry','assaultInfantry',2]
     ]},
     {key:'stairs',when:({front})=>front>=2,points:[
-        [4,-1,'infantry','assaultInfantry',2],[4,1,'archer','fieldGun',2]
+        [4,1,'infantry','assaultInfantry',2],[5,1,'archer','fieldGun',2]
     ]},
     {key:'chapel',when:({front,round,phase})=>round>=4 && (front>=1 || phase>=2 || round>=6),raid:true,points:[
         [-3,4,'cavalry','lightCavalry',3],[-4,5,'cavalry','heavyCavalry',2]
@@ -116,15 +115,16 @@ const PALACE_AMBUSHES = Object.freeze([
 
 export function springPalaceAmbushes(state,flags,spawn,phase=1,frontier=-Infinity) {
     const front=Math.max(frontier,...alive(state,state.factions.crown).map(u=>u.tile.q));
-    const round=getRound(state), fresh=[];
-    let mainWaveShown=false;
-    for(const wave of PALACE_AMBUSHES) {
+    const round=getRound(state), issued='ambush:issued:'+round;
+    const pending=PALACE_AMBUSHES.filter(wave=>{
         const key='ambush:'+wave.key;
-        if(flags.has(key+':done'))continue;
-        if(!flags.has(key) && !wave.when({front,flags,round,phase}))continue;
-        flags.add(key);
-        if(!wave.raid && mainWaveShown)continue; // rushing both lines does not stack two waves at once
-        const batch=[];
+        if(flags.has(key+':done') || (!flags.has(key) && !wave.when({front,flags,round,phase})))return false;
+        flags.add(key); // an unlocked pocket remains queued even if the player pulls back
+        return true;
+    }).sort((a,b)=>Number(!!b.raid)-Number(!!a.raid));
+    if(flags.has(issued))return [];
+    for(const wave of pending) {
+        const key='ambush:'+wave.key;
         for (const [i,[q,r,...spec]] of wave.points.entries()) {
             const marker=key+':'+i;
             if(flags.has(marker))continue;
@@ -135,15 +135,13 @@ export function springPalaceAmbushes(state,flags,spawn,phase=1,frontier=-Infinit
             if(!unit)continue;
             flags.add(marker);
             if(wave.raid)unit._chapelRaid=true;
-            batch.push(unit);
-        }
-        if(wave.points.every((_,i)=>flags.has(key+':'+i)))flags.add(key+':done');
-        if(batch.length) {
-            if(!wave.raid)mainWaveShown=true;
-            fresh.push({key:wave.key,units:batch});
+            flags.add(issued);
+            if(wave.points.every((_,j)=>flags.has(key+':'+j)))flags.add(key+':done');
+            // Exactly one reserve joins per Guard turn, even if several pockets unlocked.
+            return [{key:wave.key,units:[unit]}];
         }
     }
-    return fresh;
+    return [];
 }
 
 export function reinforceWings(state,spawn) {
@@ -152,7 +150,7 @@ export function reinforceWings(state,spawn) {
     const sent=[];
     function muster(city,spec,id) {
         const price=UNIT_CONFIG[spec[0]].cost;
-        if (city.camp!==guard || state.playerGold.guard<price) return;
+        if (city?.camp!==guard || state.playerGold.guard<price) return;
         const exit = spec[0]==='cavalry' ? at(state,7,3) : null;
         const space = exit && !exit.unit ? exit : !city.unit ? city : emptyNear(state,city,1)[0];
         if (!space) return;
@@ -163,17 +161,14 @@ export function reinforceWings(state,spawn) {
     }
     if (round>=6 && round%3===0) {
         const cavalry=muster(south,['cavalry','lightCavalry',3],'chapel-raid');
-        if (cavalry) cavalry._chapelRaid=true;
+        if (cavalry) { cavalry._chapelRaid=true; return sent; }
     }
-    if (round%2===0) {
+    // The stronger southern wing pays for one unit at a time; treasury loss
+    // spaces further paid musters out without ever making them impossible.
+    const supplied=at(state,-1,-4).camp===guard;
+    if (round>1 && round%(supplied?2:3)===0) {
         const spec=['infantry','garrisonInfantry',2];
-        // Without treasury supply the surviving wings must split a single
-        // muster; the two barracks still check for funds every other round.
-        const supplied=at(state,-1,-4).camp===guard;
-        const order=round%4===0 ? [south,north] : [north,south];
-        for (const city of order) {
-            if (muster(city,spec,city===north?'north':'south') && !supplied) break;
-        }
+        if(!muster(south,spec,'south'))muster(north,spec,'north');
     }
     return sent;
 }

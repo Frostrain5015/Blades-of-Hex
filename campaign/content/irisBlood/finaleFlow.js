@@ -301,7 +301,8 @@ export function createFinaleFlow(state,api) {
         await passive();
         if(!valid() || transitioning)return;
         const ambushes=springPalaceAmbushes(state,state._campaignFlags,spawn,boss._regentPhase,frontier);
-        const sent=reinforceWings(state,spawn);
+        // Do not stack a paid barracks muster on top of a scripted arrival.
+        const sent=ambushes.length ? [] : reinforceWings(state,spawn);
         for (const {key,units} of ambushes) {
             for(const {tile} of units)spawnRecruitEffect(tile.x,tile.y);
             logMessage(key==='chapel'?'近卫骑兵从南翼杀出，直扑王室圣堂。':'皇家近卫 · 潜伏部队突然现身');

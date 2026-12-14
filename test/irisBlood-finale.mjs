@@ -109,12 +109,14 @@ try {
         ['agrius','infantry','assaultInfantry',3,'阿格利乌斯',-7,-1],
         ['cato','archer','fieldGun',3,'卡托',-5,4]
     ]);
-    assert.equal(await p.evaluate(()=>s.tiles.filter(t=>t.unit?.camp===s.factions.guard).length),11);
+    assert.equal(await p.evaluate(()=>s.tiles.filter(t=>t.unit?.camp===s.factions.guard).length),10);
     const companies=roster.filter(row=>/^(crown|petra)-/.test(row[0]));
-    assert.equal(companies.length,8);
-    assert.deepEqual(['north','main','chapel'].map(lane=>companies.filter(row=>row[0].startsWith((lane==='chapel'?'petra-':'crown-')+lane+'-')).length),[3,2,3]);
+    assert.equal(companies.length,11);
+    assert.deepEqual(await p.evaluate(()=>s.tiles.filter(t=>t.unit?.camp===s.factions.guard && t.r<0).map(t=>t.unit.id).sort()),
+        ['north-arch','north-gun','treasury-watch']);
+    assert.deepEqual(['north','main','south','chapel'].map(lane=>companies.filter(row=>row[0].startsWith((lane==='chapel'?'petra-':'crown-')+lane+'-')).length),[4,3,1,3]);
     assert.deepEqual(Object.fromEntries(['infantry','cavalry','archer'].map(type=>[type,companies.filter(row=>row[1]===type).length])),
-        {infantry:4,cavalry:2,archer:2});
+        {infantry:5,cavalry:3,archer:3});
     assert.ok(companies.every(row=>row[2]===2&&!row[3]&&!row[4]));
     await skip();
     for(let i=0;i<3;i++)await next();
@@ -171,7 +173,7 @@ try {
     await scene('throne');
     const p2=await p.evaluate(()=>[find('severus').hp,find('severus').tile===at(6,0),guardReport(2)]);
     assert.equal(p2[0],Math.round(288*1.6));assert.equal(p2[1],true);
-    assert.equal(await p.evaluate(()=>panelDefense(find('severus'))),35);assert.equal(p2[2].length,3);
+    assert.equal(await p.evaluate(()=>panelDefense(find('severus'))),35);assert.equal(p2[2].length,2);
     assert.ok(p2[2].every(([_,rank,d])=>rank===2&&d<=3));
     await skip();await talk();await ready();
     assert.deepEqual(await p.evaluate(()=>[find('agrius')._irisLock,logic.getMovableTiles(find('agrius')).length,explosions]),[3,0,1]);
@@ -190,7 +192,7 @@ try {
         return [u.hp,u.remainingMP,u.getEffectiveSpeed(),u.canAct,!!u._irisLock,
             logic.getMovableTiles(u).length>0,u._aureliaOathUntilRound,find('adrian').canAct];
     }),[60+Math.round(250*.33),8,8,true,false,true,2,false]);
-    console.log('✓ treasury +15 once, P2 transfer, 3 guards, click-to-cast royal order, lock break and medal');
+    console.log('✓ treasury +15 once, P2 transfer, 2 guards, click-to-cast royal order, lock break and medal');
 
     await p.evaluate(async()=>{
         const {Unit}=await import('/js/Unit.js');
@@ -198,7 +200,7 @@ try {
     });
     await hit();await scene('throne');
     const p3=await p.evaluate(()=>[find('severus').hp,guardReport(3)]);
-    assert.equal(p3[0],Math.round(288*1.9));assert.equal(p3[1].length,4);
+    assert.equal(p3[0],Math.round(288*1.9));assert.equal(p3[1].length,2);
     assert.equal(await p.evaluate(()=>panelDefense(find('severus'))),35);
     assert.ok(p3[1].every(([type,rank,d])=>rank===(type==='fieldGun'?2:3)&&d<=3));
     assert.ok(await p.evaluate(()=>s.tiles.filter(t=>String(t.unit?.id).startsWith('bodyguard-3-')&&t.unit?.specializationKey==='fieldGun')
@@ -228,7 +230,7 @@ try {
     for(let i=1;i<orders.length;i++) assert.ok(orders[i][2]-orders[i-1][2]>=1450, JSON.stringify(orders));
     console.log('✓ guard orders are serialized with at least the standard 1.5 s presentation interval');
     assert.ok(await p.evaluate(()=>['marcus','agrius','cato'].some(id=>find(id)?._irisLock===2&&find(id).morale===0)));
-    console.log('✓ P3 transfer, 4 guards, regular defection, no-regular confusion fallback');
+    console.log('✓ P3 transfer, 2 guards, regular defection, no-regular confusion fallback');
     // Isolate the later ambush: a Crown hero blocks a cavalry spawn tile.
     await p.evaluate(async()=>{
         const {relocate}=await import('/campaign/content/irisBlood/palaceRules.js');
@@ -245,7 +247,7 @@ try {
     await round(5);
     assert.deepEqual(await p.evaluate(()=>{
         const u=find('ambush-chapel-0');
-        return [s._campaignFlags.has('ambush:chapel:done'),find('marcus').tile===at(-3,4),
+        return [s._campaignFlags.has('ambush:chapel:0')&&!s._campaignFlags.has('ambush:chapel:1'),find('marcus').tile===at(-3,4),
             u?._chapelRaid,find('cato').tile===at(-5,4)];
     }),[true,true,true,true]);
     const returnDistance=await p.evaluate(async()=>{
@@ -343,7 +345,7 @@ try {
         window.guardOrders=[];
         on('turn:started',({campKey})=>{
             if(campKey!=='guard')return;
-            const horse=find('reserve-north-horse');
+            const horse=find('reserve-south-horse');
             for(const {unit:u} of s.tiles)if(u?.camp===s.factions.guard)
                 u.canAct=u===horse || u.id==='reserve-south-assault';
             relocate(s,horse,s.tileMap.get('-4,4'));
@@ -388,6 +390,7 @@ try {
             const cato=find('cato'), boss=find('severus'), marcus=find('marcus');
             s._aureliaOathUsed={crown:true,petra:true};
             setPhase(boss,3);
+            cato.hp=Math.floor(cato.maxHp/4);
             const order=catoFirst?[cato,boss]:[boss,cato];
             return order.map(u=>u.applyDamage(2000,{source:'true',attacker:u===boss?marcus:boss}));
         },catoFirst);

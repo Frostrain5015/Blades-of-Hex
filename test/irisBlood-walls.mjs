@@ -54,7 +54,7 @@ try {
             shortReach,stayed,longReach,byDoor,wall,meleePreview,hpUnchanged,bombard,door,crossed,
             typeof s._campaignCamera.walls];
     });
-    assert.deepEqual(checks,[74,18,false,true,true,true,'wall',false,true,true,true,true,'function']);
+    assert.deepEqual(checks,[60,28,false,true,true,true,'wall',false,true,true,true,true,'function']);
     assert.deepEqual(errors,[]);
     console.log('Palace walls block direct orders and melee; long routes use doorways and artillery can fire over masonry');
 } finally { await browser?.close(); await vite.close(); }

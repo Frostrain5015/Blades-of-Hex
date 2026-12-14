@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getChronicle } from '../campaign/catalog.js';
-import { springPalaceAmbushes } from '../campaign/content/irisBlood/palaceRules.js';
+import { PHASES, reinforceWings, springPalaceAmbushes } from '../campaign/content/irisBlood/palaceRules.js';
 import { buildPalacePartitions, palaceWalkDistances } from '../campaign/content/irisBlood/palaceWalls.js';
 import { resolveMovementStep } from '../rules/movement.js';
+import { hexDistance } from '../rules/hex.js';
 const storage = new Map();
 globalThis.localStorage = {
     getItem: key => storage.get(key) ?? null,
@@ -125,24 +126,39 @@ test('palace ambushes track player progress and use nearby empty tiles without o
     set(at(-4,0),crown);set(at(7,4),petra);
     assert.deepEqual(springPalaceAmbushes(state,flags,spawn),[]);
     at(-4,0).unit=null;
-    const player=set(at(0,-3),crown);
+    const player=set(at(0,3),crown);
     set(at(2,0),crown);
     const first=springPalaceAmbushes(state,flags,spawn);
     assert.deepEqual(first.map(x=>x.key),['outer']);
-    assert.equal(first[0].units.length,2);
-    assert.equal(at(0,-3).unit,player);
+    assert.equal(first[0].units.length,1);
+    assert.equal(at(0,3).unit,player);
     const fallback=first[0].units[0].tile;
-    assert.equal(Math.max(Math.abs(fallback.q),Math.abs(fallback.r+3),Math.abs(fallback.q+fallback.r+3)),1);
+    assert.equal(Math.max(Math.abs(fallback.q),Math.abs(fallback.r-3),Math.abs(fallback.q+fallback.r-3)),1);
+    assert.deepEqual(springPalaceAmbushes(state,flags,spawn),[]);
+    // Six arrivals remain available, delivered one per turn, with the late raid
+    // prioritized over the second stair ambush and no burst if both fronts unlock.
+    for(const [round,key] of [[2,'outer'],[3,'stairs'],[4,'chapel'],[5,'chapel'],[6,'stairs']]){
+        state.turnCounter=(round-1)*3;
+        const batch=springPalaceAmbushes(state,flags,spawn,2);
+        assert.deepEqual(batch.map(b=>[b.key,b.units.length]),[[key,1]]);
+        if(key==='chapel')assert.ok(batch[0].units[0]._chapelRaid);
+        assert.deepEqual(springPalaceAmbushes(state,flags,spawn,2),[]);
+    }
+    state.turnCounter=18;
+    assert.deepEqual(springPalaceAmbushes(state,flags,spawn,2),[]);
+    assert.deepEqual(PHASES.slice(1).map(phase=>phase.guards.length),[0,2,2]);
+
+    // The paid barracks never field both wings together. Losing the treasury
+    // changes supply cadence, while the southern wing is preferred.
+    at(8,3).camp=at(8,-3).camp=at(-1,-4).camp=guard;
+    state.playerGold={guard:100};
     state.turnCounter=3;
-    assert.deepEqual(springPalaceAmbushes(state,flags,spawn).map(x=>x.key),['stairs']);
-    state.turnCounter=6;
-    assert.deepEqual(springPalaceAmbushes(state,flags,spawn,2),[]);
+    assert.deepEqual(reinforceWings(state,spawn).map(u=>u.id),['south-2']);
+    at(-1,-4).camp=crown;
     state.turnCounter=9;
-    const raid=springPalaceAmbushes(state,flags,spawn,2);
-    assert.deepEqual(raid.map(x=>x.key),['chapel']);
-    assert.ok(raid[0].units.every(u=>u.type==='cavalry'&&u._chapelRaid));
-    for(const u of raid[0].units)u.tile.unit=null;
-    assert.deepEqual(springPalaceAmbushes(state,flags,spawn,2),[]);
+    assert.equal(reinforceWings(state,spawn).length,0);
+    state.turnCounter=15;
+    assert.deepEqual(reinforceWings(state,spawn).map(u=>u.id),['chapel-raid-6']);
 });
 
 test('palace masonry is bidirectional and leaves a connected board with staggered doorways', ()=>{
@@ -151,8 +167,8 @@ test('palace masonry is bidirectional and leaves a connected board with staggere
     const at=(q,r)=>tileMap.get(q+','+r);
     const layout=buildPalacePartitions(tileMap);
     const state={tileMap,_campaignBlockedEdges:layout.blocked};
-    assert.equal(layout.walls.length,74);
-    assert.equal(layout.doors.length,18);
+    assert.equal(layout.walls.length,60);
+    assert.equal(layout.doors.length,28);
     for(const {a,b} of layout.walls) {
         assert.equal(resolveMovementStep('infantry',a,b,state).reason,'wall');
         assert.equal(resolveMovementStep('cavalry',b,a,state).reason,'wall');
@@ -161,6 +177,18 @@ test('palace masonry is bidirectional and leaves a connected board with staggere
     const front=palaceWalkDistances(tileMap,layout.blocked,at(-8,0));
     assert.equal(front.size,247);
     assert.equal(front.get(at(6,0)),14);
+    assert.equal(resolveMovementStep('infantry',at(1,-1),at(2,-1),state).allowed,true);
+    assert.equal(resolveMovementStep('infantry',at(1,1),at(2,1),state).allowed,true);
+    assert.equal(palaceWalkDistances(tileMap,layout.blocked,at(-7,-5)).get(at(5,-3)),14);
+    // The opening northern positions do not cover the corridor from the
+    // player's northern group to the opposing side of the northern bastion.
+    const north=[[-7,-5],[-6,-5],[-5,-5],[-4,-5],[-4,-4],[-3,-4],[-3,-5],[-2,-5],[-1,-6],
+        [0,-6],[1,-6],[1,-5],[1,-4],[2,-5],[3,-5],[4,-5],[5,-5],[6,-5],[7,-5],[7,-4],[7,-3],[8,-3]].map(([q,r])=>at(q,r));
+    const northernGuard=[[-1,-4,1],[3,-2,2],[4,-2,2]];
+    for (const [i,tile] of north.entries()) {
+        if(i)assert.equal(resolveMovementStep('infantry',north[i-1],tile,state).allowed,true);
+        assert.ok(northernGuard.every(([q,r,reach])=>hexDistance(tile,at(q,r))>reach));
+    }
     assert.equal(palaceWalkDistances(tileMap,layout.blocked,at(-4,2)).get(at(-3,2)),4);
     assert.equal(palaceWalkDistances(tileMap,layout.blocked,at(4,-2)).get(at(4,2)),8);
     assert.equal(palaceWalkDistances(tileMap,layout.blocked,at(-5,4)).get(at(8,3)),14);

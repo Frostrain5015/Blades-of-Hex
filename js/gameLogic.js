@@ -3010,12 +3010,13 @@ function _attackUnit(attackerUnit, targetUnit, options) {
         }
         // takeDamage → applyDamage 内部已入列蓝色护盾数字；在此补入白色血量伤害数字
         hpDamageDealt = Math.max(0, hpBeforeDmg - targetUnit.hp);
+        if (targetUnit._campaignHpLossCapRatio) _attackDmg = hpDamageDealt;
         if (hpDamageDealt > 0 && targetUnit.tile) {
             enqueueAttackDamageText({
                 x: targetUnit.tile.x, y: targetUnit.tile.y,
                 q: targetUnit.tile.q, r: targetUnit.tile.r,
                 value: hpDamageDealt, isCrit: attackResult.isCrit, timeLeft: 900,
-                delayMs: _impactVisualMs
+                delayMs: targetUnit._campaignHpLossCapRatio ? strongholdImpactMs : _impactVisualMs
             }, isKatyusha, katyushaHpShares);
         }
         if (shouldDamageCityAlongsideGarrison(attackerUnit.tile, primaryTargetTile, gameState.tileMap)) {
@@ -3239,7 +3240,8 @@ function _attackUnit(attackerUnit, targetUnit, options) {
         if (!ambush && attackDodged) {
             logMessage(`${targetUnit.camp.name}的${targetUnit.config.name}闪避了${attackerUnit.camp.name}${attackerUnit.config.name}的攻击`);
         } else if (!ambush) {
-            logMessage(`${attackerUnit.camp.name}的${attackerUnit.config.name}攻击造成${Math.round(attackResult.dmg)}伤害${attackResult.isCrit ? '（强击）' : ''}`);
+            const reportedDamage = targetUnit._campaignHpLossCapRatio ? hpDamageDealt : attackResult.dmg;
+            logMessage(`${attackerUnit.camp.name}的${attackerUnit.config.name}攻击造成${Math.round(reportedDamage)}伤害${attackResult.isCrit ? '（强击）' : ''}`);
         }
 
         // 将领攻击效果（吸血鬼嗜血、谋士攻心等）—— 视觉特效由 commander 钩子自行触发
@@ -3338,6 +3340,11 @@ function _attackUnit(attackerUnit, targetUnit, options) {
                     attackerUnit.takeDamage(counterResult.dmg, targetUnit, false, {
                         isCrit: counterResult.isCrit, impactDelayMs: strongholdImpactMs
                     });
+                }
+                if (attackerUnit._campaignHpLossCapRatio) {
+                    _counterDmg = Math.max(0, hpBeforeCounter - attackerUnit.hp);
+                    targetUnit.reportCounterDamage(attackerStartTile, _counterDmg, counterResult.isCrit,
+                        strongholdImpactMs, !isKatyushaCounter && _counterDmg > 0);
                 }
                 // 远程反击复用原有炮弹与曳光弹表现。
                 _counterIsCrit = counterResult.isCrit;

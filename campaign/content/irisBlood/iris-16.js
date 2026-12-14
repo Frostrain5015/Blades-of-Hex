@@ -62,19 +62,23 @@ const scenario = scenarioFromConfig({
         unit('cato','archer','petra',-5,4,3,'fieldGun','cato'),
         // North column: infantry screen, artillery and cavalry towards the treasury.
         regular('crown-north-assault','infantry',-7,-3,'assaultInfantry'),
+        regular('crown-north-screen','infantry',-8,-2,'garrisonInfantry'),
         regular('crown-north-gun','archer',-8,-4,'fieldGun'),
         regular('crown-north-horse','cavalry',-7,-5,'lightCavalry'),
-        // Central column: two infantry support the commanders; artillery starts on the flanks.
+        // Central artillery and a southern rider are under player control, not Petra's.
         regular('crown-main-assault','infantry',-6,0,'assaultInfantry'),
         regular('crown-main-screen','infantry',-6,1,'garrisonInfantry'),
+        regular('crown-main-gun','archer',-8,1,'fieldGun'),
+        regular('crown-south-horse','cavalry',-7,3,'lightCavalry'),
         // Petra's yellow-banner garrison holds its positions around the chapel.
         unit('petra-chapel-screen','infantry','petra',-6,4,2,'garrisonInfantry'),
         unit('petra-chapel-gun','archer','petra',-6,5,2,'fieldGun'),
         unit('petra-chapel-horse','cavalry','petra',-7,5,2,'heavyCavalry'),
         unit('severus','infantry','guard',0,0,4,'garrisonInfantry','severus'),
         watch('outer-watch',-2,0), watch('treasury-watch',-1,-4),
-        watch('reserve-line-north',0,-2), watch('reserve-line-south',0,2),
-        unit('reserve-north-horse','cavalry','guard',4,-3,2,'lightCavalry'),
+        // The treasury watch is the only opening mobile-body blocker along the northern gallery.
+        watch('reserve-line-south',0,2),
+        unit('reserve-south-horse','cavalry','guard',5,2,2,'lightCavalry'),
         unit('reserve-south-assault','infantry','guard',4,3,2,'assaultInfantry'),
         unit('north-arch','mgNest','guard',3,-2,0),
         unit('south-arch','mgNest','guard',3,2,0),
@@ -82,7 +86,7 @@ const scenario = scenarioFromConfig({
         unit('south-gun','archer','guard',4,2,2,'fieldGun')
     ],
     objectives:{
-        throne:{title:'击败塞维鲁',detail:'夺取王室御库可削弱增援。阿德里安可以治疗并解除友军控制。'+IRIS_FINALE_DEFEAT_CONDITION,main:true,active:true},
+        throne:{title:'击败塞维鲁',detail:'北侧回廊守军较少，可绕过外廷正面。夺取王室御库可削弱增援。阿德里安可以治疗并解除友军控制。'+IRIS_FINALE_DEFEAT_CONDITION,main:true,active:true},
         chapel:{title:conditions[0].text,detail:'卡托留守圣堂。佩特拉先协助东进，遇骑兵突袭后撤回守卫圣堂。',active:true,main:false},
         time:{title:conditions[1].text,detail:'超过 18 回合仍可完成任务。',active:true,main:false}
     },
@@ -132,6 +136,7 @@ export default {
                 unit._campaignNameplate = '阿德里安';
             }
             if (unit.id === 'cato') {
+                unit._campaignHpLossCapRatio = .25;
                 unit._campaignCanMove = false;
                 unit._campaignEffects.push({id:'petra',name:'佩特拉盟军',
                     emoji:'⚜️',desc:'卡托留守王室圣堂，屯田收入归佩特拉。'});

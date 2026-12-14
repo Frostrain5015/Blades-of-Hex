@@ -979,7 +979,6 @@ export class Unit {
     }
 
     calculateCounterDamage(attackerUnit, textDelayMs = 0, { showDamageText = true } = {}) {
-        const log = _logMessage;
         const gs = _gameState;
 
         if (this.type === 'carrier' || attackerUnit?.type === 'carrier' || this.type === 'fr_heavy_cannon'
@@ -1019,18 +1018,20 @@ export class Unit {
 
         if (this.hp > 0) {
             this.counterAttackCount++;
-            log(`${this.camp.name} ${this.config.name}反击造成${Math.round(result.dmg)}伤害${result.isCrit ? '，反击强击！' : ''}`);
-
-            if (showDamageText) this._pushDamageTextDelayed(gs, {
-                x: attackerUnit.tile.x,
-                y: attackerUnit.tile.y,
-                value: result.dmg,
-                isCrit: result.isCrit,
-                timeLeft: 750,
-                lastUpdate: performance.now()
-            }, textDelayMs);
+            // Targets with a per-hit HP limit report the actual loss after absorption.
+            if (!attackerUnit._campaignHpLossCapRatio) {
+                this.reportCounterDamage(attackerUnit.tile, result.dmg, result.isCrit, textDelayMs, showDamageText);
+            }
         }
         return result;
+    }
+
+    reportCounterDamage(tile, damage, isCrit, textDelayMs, showDamageText) {
+        _logMessage(`${this.camp.name} ${this.config.name}反击造成${Math.round(damage)}伤害${isCrit ? '，反击强击！' : ''}`);
+        if (showDamageText) this._pushDamageTextDelayed(_gameState, {
+            x: tile.x, y: tile.y, value: damage, isCrit,
+            timeLeft: 750, lastUpdate: performance.now()
+        }, textDelayMs);
     }
 
     // ===== 统一伤害入口 =====================
@@ -1144,6 +1145,11 @@ export class Unit {
                 actualDmg = leftover;
                 if (actualDmg <= 0) return false;
             }
+        }
+
+        // Per-hit HP loss is bounded after absorption, before lethal checks.
+        if (actualDmg > 0 && this._campaignHpLossCapRatio > 0) {
+            actualDmg = Math.min(actualDmg, Math.floor(this.maxHp * this._campaignHpLossCapRatio));
         }
 
         // 圣骑士誓言：友军受击概率获得誓言
