@@ -1,4 +1,6 @@
 import { Unit } from '../../../js/Unit.js';
+import { AI_ACTION_DELAY_MS } from '../../../ai/presentationTiming.js';
+import { waitForFactionSynergyPresentations } from '../../../js/factionSynergyPresentation.js';
 import { emit } from '../../../js/eventBus.js';
 import { updateUI, clearselection, logMessage, notify } from '../../../js/state.js';
 import { changeUnitCamp } from '../../../js/commanderInterface.js';
@@ -9,6 +11,7 @@ import { playSound, stopBattleBGM } from '../../../js/audio.js';
 import { getRound } from '../../../rules/turns.js';
 import { syncCityHpMirrors } from '../../../rules/citySiege.js';
 import { scenes, battleLines } from './finaleScript.js';
+import { IRIS_FINALE_REQUIRED_LEADERS } from './finaleConditions.js';
 import { playTheatre } from './theatre.js';
 import { createSequence, delay } from './sequence.js';
 import { enableRoyal, bindGeneral, tickPalaceLocks, refreshRoyalAura } from './royal.js';
@@ -32,9 +35,9 @@ export function createFinaleFlow(state,api) {
     // references only at onLevelStarted, never against the previous match.
     const sequence=createSequence(state),signal=sequence.signal;
     let boss,chapel,throne,fx,disposeRoyal;
-    let active=false,transitioning=false,ending=false,defeated=false;
+    let active=false,transitioning=false,ending=false,defeated=false,failed=false;
     let previous=null,whispered=false,raided=false;
-    const valid=()=>active && !signal.aborted && !state.gameOver;
+    const valid=()=>active && !failed && !signal.aborted && !state.gameOver;
     const crown=()=>state.factions.crown,guard=()=>state.factions.guard;
     const theatre=spec=>playTheatre({...spec,signal});
     const talk=(beats,onBeat)=>theatre({scene:'battle',beats,onBeat});
@@ -198,6 +201,22 @@ export function createFinaleFlow(state,api) {
         await talk(battleLines.flank);fx.showFocus([]);
     }
 
+    async function guardActionReady(earliest) {
+        // Match the standard AI: pause before every visible order, including a
+        // follow-up attack by the same unit, and respect queued hero animations.
+        await delay(Math.max(0,Math.ceil(earliest-performance.now())),signal);
+        if (!valid() || transitioning || defeated) return false;
+        await waitForFactionSynergyPresentations();
+        return valid() && !transitioning && !defeated && state.currentCamp===guard();
+    }
+
+    async function waitForGuardMovement(unit) {
+        if (!unit?.movePath || !unit.movePathDuration) return;
+        const now=performance.now();
+        const endsAt=(unit.movePathStart || now)+unit.movePathDuration;
+        await delay(Math.max(16,Math.ceil(endsAt-now)+32),signal);
+    }
+
     async function guardTurn() {
         if(!valid() || defeated || transitioning)return;
         await passive();
@@ -208,6 +227,8 @@ export function createFinaleFlow(state,api) {
             playSound('spawn');invalidateBoard();
         }
         state.aiActing=true;
+        let nextOrderAt=performance.now()+AI_ACTION_DELAY_MS;
+        let issuedOrder=false;
         try {
             // Fixed guards hold the outer wall, treasury and artillery gates.
             // Mobile reserves press the front. The southern horsemen ignore
@@ -228,18 +249,27 @@ export function createFinaleFlow(state,api) {
                     const destination=getMovableTiles(unit).sort((a,b)=>hexDistance(a,goal)-hexDistance(b,goal)
                         ||Math.abs(a.r-goal.r)-Math.abs(b.r-goal.r))[0];
                     if(destination && hexDistance(destination,goal)<hexDistance(unit.tile,goal)) {
-                        moveUnit(unit,destination);
-                        await delay(Math.max(120,unit.movePathDuration||0),signal);
+                        if (!(await guardActionReady(nextOrderAt))) break;
+                        if (!unit.canAct || unit.hp<=0 || !getMovableTiles(unit).includes(destination)) continue;
+                        issuedOrder=true; moveUnit(unit,destination);
+                        await waitForGuardMovement(unit);
+                        nextOrderAt=performance.now()+AI_ACTION_DELAY_MS;
                     }
                 }
                 if(raid && !raided && hexDistance(unit.tile,chapel)<=3)await flank();
                 if(!valid() || transitioning || !unit.canAct || unit.hp<=0)continue;
+                if(!target())continue;
+                if (!(await guardActionReady(nextOrderAt))) break;
+                if(!unit.canAct || unit.hp<=0)continue;
                 const tile=target();
                 if(!tile)continue;
                 const opts={forAiAction:true,holdPosition:hold};
-                if(tile.unit)attackUnit(unit,tile.unit,opts);else attackCityTile(unit,tile,opts);
-                await delay(310,signal);
+                issuedOrder=true; if(tile.unit)attackUnit(unit,tile.unit,opts);else attackCityTile(unit,tile,opts);
+                await waitForGuardMovement(unit);
+                nextOrderAt=performance.now()+AI_ACTION_DELAY_MS;
             }
+            // No double pauses between attacks; only hold the remaining interval.
+            if(issuedOrder && valid() && !transitioning && !defeated) await guardActionReady(nextOrderAt);
         } finally {
             if(!signal.aborted) {
                 state.aiActing=false;
@@ -266,10 +296,17 @@ export function createFinaleFlow(state,api) {
         },
         onUnitHpChanged,
         onUnitKilled({unitId}) {
-            if(!valid() || ending)return;
-            if(unitId==='adrian') {
-                sequence.run(()=>api.fail('阿德里安阵亡。'));
-            }
+            if(!valid() || !Object.hasOwn(IRIS_FINALE_REQUIRED_LEADERS,unitId))return;
+            failed=true;
+            // Do not wait behind the remaining enemy orders or a queued film.
+            // Let the synchronous lethal action finish recording first.
+            sequence.cancel();
+            state.aiActing=false;
+            fx.reset();
+            stopBattleBGM();
+            queueMicrotask(() => {
+                if (active && !state.gameOver) api.fail(IRIS_FINALE_REQUIRED_LEADERS[unitId]+'阵亡。');
+            });
         },
         onCityCaptured({cityTile,camp}) {
             if(!valid())return;

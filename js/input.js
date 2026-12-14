@@ -22,7 +22,7 @@ import {
     executeConstructionAt, executeFieldConstruction, executeBunkerConstruction, executeAirfieldConstruction, executeFieldRepair, executeAirCommand, executeCultureStrike, executeHeavyCannonStance, executeRiverGateSwitch,
     cancelCardTargeting, recalcAllFlankingMorale, drawCard, reinforceUnit, repairShipAtPort, recordAuxiliaryAction
 } from './gameLogic.js';
-import { spawnCommanderSkillEffect, spawnPaladinOrbitBeams, spawnAstrologerEffect, getKatyushaPresentedHealth } from './effects.js';
+import { screenShake, spawnCommanderSkillEffect, spawnPaladinOrbitBeams, spawnAstrologerEffect, getKatyushaPresentedHealth } from './effects.js';
 import { setCardHoveredIndex, triggerFlyingCard } from './renderer.js';
 import { updateAudioVolumes, setMuted } from './audio.js';
 import { canDeployDrone, DRONE_DEPLOY_COST } from '../commander/tianyan.js';
@@ -2496,6 +2496,8 @@ function getTileAtPixel(px, py) {
             result = tile;
         }
     }
+    // Do not turn a click on the palace wall just outside an edge hex into a move.
+    if (gameState._campaignCamera && result && !isPointInBoardHex(px, py, result, HEX_SIZE)) return null;
     return result;
 }
 
@@ -2636,16 +2638,92 @@ function _beginChainAttack(attacker, viaTile, targetTile) {
     return true;
 }
 
+// Installed only on a stage with a manually controllable camera. Treat the
+// whole press as a gesture once it crosses the CSS-pixel threshold, even if
+// it ends on the starting hex. Do not let a drag cancel a pending attack.
+function bindCameraControls(toCanvas, hover) {
+    canvas.style.touchAction = 'none';
+    let press = null;
+    let suppressClick = false;
+    const activeCamera = () => !gameState._campaignInputLock && !gameState.gameOver && gameState._campaignCamera;
+
+    canvas.addEventListener('wheel', e => {
+        const camera = activeCamera();
+        if (!camera || e.ctrlKey || e.metaKey || !e.deltaY) return;
+        e.preventDefault();
+        if (press) return;
+        const { x, y } = toCanvas(e);
+        const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? canvas.clientHeight : 1;
+        camera.zoomAt(x, y, Math.exp(-e.deltaY * unit * 0.0016));
+        hover(e);
+    }, { passive: false });
+
+    canvas.addEventListener('pointerdown', e => {
+        if (!e.isPrimary || e.button !== 0) return;
+        const camera = activeCamera();
+        suppressClick = !camera;
+        if (!camera) return;
+        press = { id: e.pointerId, camera, startX: e.clientX, startY: e.clientY, last: toCanvas(e) };
+        canvas.setPointerCapture(e.pointerId);
+    });
+
+    function cancelPress(e) {
+        if (!press || (e.pointerId != null && e.pointerId !== press.id)) return;
+        suppressClick = true;
+        press = null;
+        gameState.hoveredTile = null;
+        canvas.style.cursor = 'default';
+    }
+
+    function trackPress(e) {
+        if (e.pointerId !== press?.id) return;
+        if (press.camera !== activeCamera()) return cancelPress(e);
+        if (!suppressClick && Math.hypot(e.clientX - press.startX, e.clientY - press.startY) < 5) return;
+        suppressClick = true;
+        canvas.style.cursor = 'grabbing';
+        gameState.hoveredTile = null;
+        const point = toCanvas(e);
+        press.camera.dragBy(point.x - press.last.x, point.y - press.last.y);
+        press.last = point;
+    }
+    canvas.addEventListener('pointermove', trackPress);
+    canvas.addEventListener('pointerup', e => {
+        if (e.pointerId !== press?.id) return;
+        trackPress(e);
+        press = null;
+        if (suppressClick && activeCamera()) hover(e);
+    });
+    canvas.addEventListener('pointercancel', cancelPress);
+    canvas.addEventListener('lostpointercapture', cancelPress);
+    window.addEventListener('blur', cancelPress);
+    canvas.addEventListener('mousemove', e => {
+        if (!press && activeCamera()) hover(e);
+    });
+    // Pointer capture still generates a click on release in Chromium, including
+    // releases outside the canvas. Filter it before any action listeners run.
+    canvas.addEventListener('click', e => {
+        if (suppressClick || !activeCamera()) {
+            suppressClick = false;
+            e.preventDefault();
+            e.stopImmediatePropagation();
+        }
+    }, true);
+}
+
 export function rebindInputEvents() { _inputInitialized = false; initInput(); }
 export function initInput() {
     if (_inputInitialized) return;
     _inputInitialized = true;
     _bindBoardAbilityControls();
-    function toLogical(e) {
+    function toCanvas(e) {
         const rect = canvas.getBoundingClientRect();
         const x = (e.clientX - rect.left) * (LOGICAL_W / rect.width);
         const y = (e.clientY - rect.top) * (LOGICAL_H / rect.height);
-        return gameState._campaignCamera?.unproject(x, y) || { x, y };
+        return gameState._campaignCamera ? { x: x - screenShake.x, y: y - screenShake.y } : { x, y };
+    }
+    function toLogical(e) {
+        const point = toCanvas(e);
+        return gameState._campaignCamera?.unproject(point.x, point.y) || point;
     }
 
     // 对策卡手牌独立画布交互
@@ -3005,7 +3083,7 @@ export function initInput() {
         }
     });
 
-    canvas.addEventListener('mousemove', (e) => {
+    function hoverBoard(e) {
         const { x: mouseX, y: mouseY } = toLogical(e);
         gameState.hoveredTile = getTileAtPixel(mouseX, mouseY);
 
@@ -3023,8 +3101,9 @@ export function initInput() {
             const isOwnCity = hovered.isCity && _isLocalActionCamp(hovered.camp) && !visibleHoveredUnit && !gameState.selectedUnit;
             const isMovable = gameState.selectedUnit && gameState.movableTiles.includes(hovered)
                 && (!hovered.unit || !isUnitVisibleToCamp(hovered.unit, gameState.selectedUnit.camp, gameState));
-            const isAttackable = gameState.selectedUnit && visibleHoveredUnit
-                && (gameState.attackableTiles.includes(hovered) || gameState.chainAttackTiles?.includes(hovered));
+            const isAttackable = gameState.selectedUnit
+                && (gameState.attackableTiles.includes(hovered) || gameState.chainAttackTiles?.includes(hovered))
+                && (visibleHoveredUnit || (gameState._campaignCamera && isSiegeableCityTile(gameState.selectedUnit, hovered, gameState)));
             if (isOwnUnit || isOwnCity) canvas.style.cursor = 'pointer';
             else if (isMovable) canvas.style.cursor = 'move';
             else if (isAttackable) canvas.style.cursor = 'crosshair';
@@ -3032,7 +3111,9 @@ export function initInput() {
         } else {
             canvas.style.cursor = 'default';
         }
-    });
+    }
+    if (gameState._campaignCamera?.zoomAt) bindCameraControls(toCanvas, hoverBoard);
+    else canvas.addEventListener('mousemove', hoverBoard);
 }
 
 // ==== 键盘快捷键 =====================

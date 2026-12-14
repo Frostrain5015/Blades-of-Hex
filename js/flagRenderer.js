@@ -345,10 +345,11 @@ export class BatchedFlagRenderer {
         this._gravitySag = value;
     }
 
-    setPixelRatio(pixelRatio) {
+    setPixelRatio(pixelRatio, logicalWidth = this.logicalWidth) {
         const ratio = Math.max(1, pixelRatio || 1);
-        if (ratio === this.pixelRatio) return;
+        if (ratio === this.pixelRatio && logicalWidth === this.logicalWidth) return;
         this.pixelRatio = ratio;
+        this.logicalWidth = logicalWidth;
         if (resizeCanvasBackingStore(this.canvas, this.logicalWidth, this.logicalHeight, ratio)) {
             this.gl.viewport(0, 0, this.gl.drawingBufferWidth, this.gl.drawingBufferHeight);
         }
@@ -412,8 +413,8 @@ export function collectBattlefieldFlags(gameState, now) {
     return flags;
 }
 
-function flagCompositeBounds(flags, surface) {
-    let left = LOGICAL_W;
+function flagCompositeBounds(flags, surface, logicalWidth) {
+    let left = logicalWidth;
     let top = LOGICAL_H;
     let right = 0;
     let bottom = 0;
@@ -426,7 +427,7 @@ function flagCompositeBounds(flags, surface) {
         right = Math.max(right, x + width + pad);
         bottom = Math.max(bottom, y + height + pad);
     }
-    const scaleX = surface.width / LOGICAL_W;
+    const scaleX = surface.width / logicalWidth;
     const scaleY = surface.height / LOGICAL_H;
     const x = Math.max(0, Math.floor(left * scaleX));
     const y = Math.max(0, Math.floor(top * scaleY));
@@ -440,18 +441,23 @@ export function drawBattlefieldFlags(ctx, gameState, now) {
     try {
         const flags = collectBattlefieldFlags(gameState, now);
         if (!flags.length) return;
+        // Render both flanks of a wide campaign board before applying its camera.
+        // Shift only the batch descriptors, never the source tiles or units.
+        const inset = gameState._campaignCamera?.horizontalBleed || 0;
+        const logicalWidth = LOGICAL_W + inset * 2;
+        if (inset) for (const flag of flags) flag.x += inset;
         const pixelRatio = getCanvasPixelRatio();
         if (!battlefieldRenderer) {
-            battlefieldRenderer = new BatchedFlagRenderer(LOGICAL_W, LOGICAL_H, null, pixelRatio);
+            battlefieldRenderer = new BatchedFlagRenderer(logicalWidth, LOGICAL_H, null, pixelRatio);
         } else {
-            battlefieldRenderer.setPixelRatio(pixelRatio);
+            battlefieldRenderer.setPixelRatio(pixelRatio, logicalWidth);
         }
         const surface = battlefieldRenderer.canvas;
-        const { x, y, width, height, scaleX, scaleY } = flagCompositeBounds(flags, surface);
+        const { x, y, width, height, scaleX, scaleY } = flagCompositeBounds(flags, surface, logicalWidth);
         if (width <= 0 || height <= 0) return;
         battlefieldRenderer.setInstances(flags);
         battlefieldRenderer.render(now / 1000, getFlagWindStrength(gameState.weather));
-        ctx.drawImage(surface, x, y, width, height, x / scaleX, y / scaleY, width / scaleX, height / scaleY);
+        ctx.drawImage(surface, x, y, width, height, x / scaleX - inset, y / scaleY, width / scaleX, height / scaleY);
     } catch (error) {
         battlefieldFailed = true;
         console.warn('[flagRenderer] WebGL2 旗帜渲染不可用:', error);

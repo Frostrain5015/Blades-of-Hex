@@ -1,3 +1,5 @@
+import { AURELIA_EMBLEM, AURELIA_EMBLEM_FONT } from '../../../js/unitBadgeRenderer.js';
+
 // Vector scenery occupies the upstage half of the proscenium. All moving
 // props are separate groups, so the script can cue them without reloading art.
 const repeat = (n, fn) => Array.from({ length: n }, (_, i) => fn(i)).join('');
@@ -23,11 +25,11 @@ function palace() {
     <g transform="translate(589 354)">
         <path d="M-75 0V-211L-52-186L-21-215L0-249L21-215L52-186L75-211V0Z" fill="url(#bronze)" stroke="#d3b370" stroke-width="5"/>
         <path d="M-54-12V-161L0-202 54-161V-12Z" fill="#653348" stroke="#af986c" stroke-width="5"/>
-        <text y="-113" font-size="63" text-anchor="middle" fill="#efcf89">⚜︎</text>
+        <text y="-113" font-size="63" text-anchor="middle" fill="#efcf89" font-family="${AURELIA_EMBLEM_FONT}">${AURELIA_EMBLEM}</text>
         <path d="M-85-60H85V-42H-85ZM-84 0H84V20H-84Z" fill="url(#bronze)" stroke="#d3b370" stroke-width="3"/></g>
     <g id="chair"><path d="M703 386V222Q747 163 791 222V386ZM696 329H798V343H696Z" fill="#43275b" stroke="#c5a268" stroke-width="7"/>
         <path d="M713 239L781 320M781 239L713 320" stroke="#7b568b" stroke-width="4"/></g>
-    <g id="banners">${[235,965].map(x=>`<g transform="translate(${x} -25)"><path d="M-59 0H59V350L0 315-59 350Z" stroke="#bda469" stroke-width="8" fill="#44205b"/><text y="235" text-anchor="middle" fill="#bf7be1" font-size="95">⚜︎</text></g>`).join('')}</g>
+    <g id="banners">${[235,965].map(x=>`<g transform="translate(${x} -25)"><path d="M-59 0H59V350L0 315-59 350Z" stroke="#bda469" stroke-width="8" fill="#44205b"/><text y="235" text-anchor="middle" fill="#bf7be1" font-size="95" font-family="${AURELIA_EMBLEM_FONT}">${AURELIA_EMBLEM}</text></g>`).join('')}</g>
     <path id="ray" d="M180-10L326-10L1050 510L530 474Z" fill="url(#sun)"/>
     <g id="torches">${repeat(2,i=>repeat(50,j=>`<ellipse cx="${i*1060+12+(j%10)*12}" cy="${242+Math.floor(j/10)*23}" rx="4" ry="9" fill="#ffb041"/>`))}</g>
     <g id="brokenGlass" fill="none" stroke="#26293c" stroke-width="4">
@@ -41,23 +43,23 @@ function palace() {
             <text x="600" y="185" font-size="25">枢密清剿令</text>
             <text x="600" y="236">命鲁弗斯所部</text><text x="600" y="265">改隶德西穆斯，</text>
             <text x="600" y="294">封闭伊瑟渡，格杀勿论</text>
-            <circle cx="681" cy="334" r="20" fill="#762624"/><text x="681" y="342" fill="#e1b990">⚜︎</text>
+            <circle cx="681" cy="334" r="20" fill="#762624"/><text x="681" y="342" fill="#e1b990" font-family="${AURELIA_EMBLEM_FONT}">${AURELIA_EMBLEM}</text>
         </g>
     </g>
     <g id="bloodOath" transform="translate(593 317) rotate(-17)">
         <path d="M-65-57H67L84 47-68 58Z" stroke="#9e794e" stroke-width="4" fill="#d9b685"/>
         <circle r="49" fill="url(#bronze)" stroke="#d3b075" stroke-width="5"/>
-        <text y="17" font-size="56" text-anchor="middle" fill="#ffe2a5">⚜︎</text>
+        <text y="17" font-size="56" text-anchor="middle" fill="#ffe2a5" font-family="${AURELIA_EMBLEM_FONT}">${AURELIA_EMBLEM}</text>
         <path d="M-43-56L-17-33-36 11-27 53-61 63-64-17Z" fill="#632722" opacity=".8"/>
     </g>
     <g id="regentStaff"><path d="M730 140V351" stroke="url(#bronze)" stroke-width="10"/>
-        <text x="730" y="155" fill="#ffd685" font-size="58" text-anchor="middle">⚜︎</text></g>
+        <text x="730" y="155" fill="#ffd685" font-size="58" text-anchor="middle" font-family="${AURELIA_EMBLEM_FONT}">${AURELIA_EMBLEM}</text></g>
     <g id="sword"><path d="M365 432L691 213 654 253 379 447Z" fill="url(#silver)" stroke="#ebdfc9" stroke-width="3"/>
         <path d="M346 400L409 476M375 437L318 478" stroke="#ad8053" stroke-width="10" stroke-linecap="round"/></g>
     <g id="gates" fill="url(#bronze)" stroke="#231c25" stroke-width="8">
         <path d="M0 0H330V580H0Z"/><path d="M1200 0H870V580H1200Z"/>
     </g>
-    <g id="runes">${repeat(15,i=>`<text x="${210+i*55}" y="426" font-size="39" fill="#e8b3ff">⚜︎</text>`)}</g>`;
+    <g id="runes">${repeat(15,i=>`<text x="${210+i*55}" y="426" font-size="39" fill="#e8b3ff" font-family="${AURELIA_EMBLEM_FONT}">${AURELIA_EMBLEM}</text>`)}</g>`;
 }
 
 function investiture() {

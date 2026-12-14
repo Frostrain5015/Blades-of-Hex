@@ -13,6 +13,19 @@ const START_ANGLE = -Math.PI / 2;
 const SPHERE_PALETTE_CACHE = new Map();
 
 import { getUnitBaseType } from '../rules/units.js';
+import { AURELIA_FACTION_SYNERGY } from '../rules/factionSynergies.js';
+
+// Same full-colour mark and font stack as both img/flags/aurelia-*.svg.
+// Use the faction's emoji selector (FE0F), not the text variant or a silhouette.
+export const AURELIA_EMBLEM = AURELIA_FACTION_SYNERGY.marker.symbol;
+export const AURELIA_EMBLEM_FONT = 'Segoe UI Emoji, Apple Color Emoji, Noto Color Emoji, serif';
+
+export function drawAureliaEmblem(context, x, y, size) {
+    context.font = size + 'px ' + AURELIA_EMBLEM_FONT;
+    context.textAlign = 'center';
+    context.textBaseline = 'middle';
+    context.fillText(AURELIA_EMBLEM, x, y);
+}
 
 const _flagImageCache = new Map();
 
@@ -136,9 +149,9 @@ function flagAxisSegments(start, span, imageSize, destStart, destSize) {
 // 颜色独立于阵营小旗；不会把普通谋士替换成终章专属棋子。
 const ROYAL_PALETTES = Object.freeze({
     king: { highlight: '#fff3c4', light: '#ffe082', main: '#d4a034', dark: '#7a5310',
-        outline: '#fff6db', glyph: '#ffe885', glyphOutline: '#774713' },
+        outline: '#fff6db', crestShadow: '#553208' },
     regent: { highlight: '#d9b3ff', light: '#ae72ed', main: '#5c1f8c', dark: '#1a062b',
-        outline: '#251034', glyph: '#913ccd', glyphOutline: '#e4e6ff' }
+        outline: '#251034', crestShadow: '#300447' }
 });
 
 export function drawUnitBadge(context, options = {}) {
@@ -150,7 +163,7 @@ export function drawUnitBadge(context, options = {}) {
     const relationColor = typeof options.relationColor === 'string' ? options.relationColor : '#9e9e9e';
     const royal = ROYAL_PALETTES[options.royalBadge];
     const palette = royal || createUnitSpherePalette(options.flagColors);
-    const glyph = royal ? '⚜\ufe0e' : (typeof options.glyph === 'string' && options.glyph ? options.glyph : '?');
+    const glyph = typeof options.glyph === 'string' && options.glyph ? options.glyph : '?';
     const waterColor = normalizeHex(options.waterColor, null);
 
     context.save();
@@ -287,17 +300,30 @@ export function drawUnitBadge(context, options = {}) {
         context.lineCap = 'round';
         context.stroke();
 
-        // Monochrome military-map symbols preserve unit type without flattening
-        // the material treatment with coloured emoji.
-        context.font = `700 ${Math.round(radius * UNIT_GLYPH_FONT_SCALE)}px "Segoe UI Symbol", "Noto Sans Symbols 2", "Microsoft YaHei", sans-serif`;
-        context.textAlign = 'center';
-        context.textBaseline = 'middle';
-        context.lineJoin = 'round';
-        context.strokeStyle = palette.glyphOutline;
-        context.lineWidth = Math.max(1, radius * 0.105);
-        if (typeof context.strokeText === 'function') context.strokeText(glyph, 0, centerY + radius * 0.055);
-        context.fillStyle = palette.glyph;
-        context.fillText(glyph, 0, centerY + radius * 0.055);
+        if (royal) {
+            // Different lenses, identical insignia: a small dark cast shadow
+            // separates the gold-on-gold mark without painting over its colours.
+            context.save();
+            context.fillStyle = '#ffd861';
+            context.shadowColor = royal.crestShadow;
+            context.shadowBlur = radius * 0.18;
+            context.shadowOffsetY = radius * 0.055;
+            // The commander plate begins 6.6 board pixels below the
+            // centre; reserve its space so it cannot hide the stem.
+            drawAureliaEmblem(context, 0, centerY - radius * 0.235, radius * 1.04);
+            context.restore();
+        } else {
+            // Ordinary units keep their monochrome military-map symbols.
+            context.font = `700 ${Math.round(radius * UNIT_GLYPH_FONT_SCALE)}px "Segoe UI Symbol", "Noto Sans Symbols 2", "Microsoft YaHei", sans-serif`;
+            context.textAlign = 'center';
+            context.textBaseline = 'middle';
+            context.lineJoin = 'round';
+            context.strokeStyle = palette.glyphOutline;
+            context.lineWidth = Math.max(1, radius * 0.105);
+            if (typeof context.strokeText === 'function') context.strokeText(glyph, 0, centerY + radius * 0.055);
+            context.fillStyle = palette.glyph;
+            context.fillText(glyph, 0, centerY + radius * 0.055);
+        }
     }
 
     if (waterColor) {

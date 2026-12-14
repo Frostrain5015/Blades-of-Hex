@@ -34,7 +34,7 @@ export function initAudio() {
 // 分片预加载全部音效：避免对局中首次攻击/空袭时才 fetch+decode 造成卡顿。
 // 每片限时 ~8ms、片间让出主线程，加载在后台渐进完成，不影响大厅/开局帧率。
 function _preloadAllHowls() {
-    const names = Object.keys(SOUND_MANIFEST);
+    const names = Object.keys(SOUND_MANIFEST).filter(name => !SOUND_MANIFEST[name].onDemand);
     let index = 0;
     const step = () => {
         const sliceStart = performance.now();
@@ -100,28 +100,30 @@ function _getHowl(name) {
 //  BGM 控制 — 对局背景音乐循环播放
 // ============================================================
 
-let _battleBgmId = null;
+let _battleMusic = null;
 
-export function startBattleBGM() {
-    if (_battleBgmId !== null) return; // 已在播放
-    const howl = _getHowl('battle_bgm');
-    if (!howl || _loadErrors['battle_bgm']) return;
+export function startBattleBGM(track = 'battle_bgm') {
+    if (_battleMusic?.track === track) return;
+    stopBattleBGM();
 
+    const howl = _getHowl(track);
+    if (!howl || _loadErrors[track]) return;
+    const music = _battleMusic = { track, howl, id: null };
     const play = () => {
-        _battleBgmId = howl.play();
+        if (_battleMusic === music) music.id = howl.play();
     };
 
-    if (typeof Howler !== 'undefined' && Howler.ctx && Howler.ctx.state === 'suspended') {
-        Howler.ctx.resume().then(play).catch(play);
+    if (typeof Howler !== 'undefined' && Howler.ctx?.state === 'suspended') {
+        Howler.ctx.resume().then(play, play);
     } else {
         play();
     }
 }
 
 export function stopBattleBGM() {
-    if (_battleBgmId === null) return;
-    _getHowl('battle_bgm')?.stop();
-    _battleBgmId = null;
+    const music = _battleMusic;
+    _battleMusic = null;
+    if (music?.id != null) music.howl.stop(music.id);
 }
 
 export function stopLobbyBGM() {

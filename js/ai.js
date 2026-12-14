@@ -70,8 +70,8 @@ import { getRound, getRoundIndex } from '../rules/turns.js';
 import { waitForFactionSynergyPresentations } from './factionSynergyPresentation.js';
 import { withMatchAction } from './matchRecorder.js';
 import { measure, perfEnabled } from './perf.js';
+import { AI_ACTION_DELAY_MS as AI_DELAY } from '../ai/presentationTiming.js';
 
-const AI_DELAY = 1500;
 const ACTION_TIMEOUT = 8000; // 单次行动超时：8秒
 const AI_TARGETING = Object.freeze({ forAiAction: true });
 

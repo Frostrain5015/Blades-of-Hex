@@ -65,7 +65,8 @@ export const SOUND_MANIFEST = {
 
     // ---- 音乐 ----
     lobby_bgm:     { file: 'sounds/lobby_bgm.mp3',     volume: 0.45, pool: 1,  preload: true,  category: 'music' },
-    battle_bgm:    { file: 'sounds/battle_bgm.mp3',    volume: 0.4,  pool: 1,  preload: true,  loop: true, category: 'music' },
+    battle_bgm:    { file: 'sounds/battle_bgm.mp3',    volume: 0.4,  pool: 1,  preload: true,  loop: true, category: 'music', onDemand: true },
+    iris_finale_bgm: { file: 'sounds/iris-finale-bgm.mp3', volume: 0.4, pool: 1, loop: true, category: 'music', onDemand: true },
 };
 
 // 向后兼容别名：旧调用点继续使用旧名称，内部自动映射到新名称

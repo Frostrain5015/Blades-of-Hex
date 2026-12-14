@@ -1,11 +1,12 @@
-import { HEX_SIZE as H, LOGICAL_H, hexDistance } from '../../../js/config.js';
+import { HEX_SIZE as H, LOGICAL_H } from '../../../js/config.js';
 import { particles, VisualParticle } from '../../../js/effects.js';
 import { registerFxLayer } from '../../../js/fxRegistry.js';
 import { playSound } from '../../../js/audio.js';
 import { drawUnitBadge, resolveUnitBadgeGlyph } from '../../../js/unitBadgeRenderer.js';
 import { getUnitVisualPos } from '../../../js/unitRenderer.js';
 import { animate } from './sequence.js';
-import { TAU, clamp, gold, purple, polygon, flower, ring, crossedChains, arcTrail } from './royalFx.js';
+import { TAU, clamp, gold, purple, polygon, flower, ring, arcTrail } from './royalFx.js';
+import { planEdict, edictFrame, drawEdict, EDICT_IMPACT, EDICT_DURATION } from './edictFx.js';
 import { theatreCue } from './theatre.js';
 import { at, PHASES } from './palaceRules.js';
 
@@ -203,7 +204,7 @@ export function createFinaleFx(state,boss,signal) {
             if(boss.hp>0 && !boss._campaignHidden) phaseRing(c,boss,now);
             if(!active)return;
             c.save();
-            if(active.kind==='chain') crossedChains(c,active.target.tile,prog(active.elapsed,0,320));
+            if(active.kind==='chain') drawEdict(c,active.cast,active.elapsed);
             if(active.kind==='defect') lightning(c,active);
             c.restore();
         },191),
@@ -270,10 +271,27 @@ export function createFinaleFx(state,boss,signal) {
         },
         async chain(target,effect) {
             let bound=false;
+            const cast=planEdict(getUnitVisualPos(boss),getUnitVisualPos(target));
+            cast.label=boss.commanderName+' · '+PHASES[2].ability;
+            const prior={...camera.view}, frame=edictFrame(cast,prior);
             target._chainFalling=true;
             playSound('imprison');
-            await perform('chain',490,{target},t=>{if(!bound&&t>=320){bound=true;effect();}});
-            delete target._chainFalling;
+            try {
+                await perform('chain',EDICT_DURATION,{cast},t=>{
+                    if (frame) {
+                        if (t<EDICT_IMPACT) camera.pan(prior,frame,prog(t,0,260));
+                        else camera.pan(frame,prior,prog(t,EDICT_DURATION-270,270));
+                    }
+                    if (!bound && t>=EDICT_IMPACT) {
+                        bound=true;
+                        effect();
+                        theatreCue('medals');
+                    }
+                });
+            } finally {
+                delete target._chainFalling;
+                if (frame && !signal.aborted) Object.assign(camera.view,prior);
+            }
         },
         async defect(target,effect) {
             let hit=false;

@@ -16,9 +16,11 @@ try {
     page.on('response', r => r.status() >= 400 && responses.push(r.status() + ' ' + r.url()));
     page.on('request', r => resources.push(new URL(r.url()).pathname));
 
+    const bossTrack = '/sounds/iris-finale-bgm.mp3';
     await page.goto(base);
     assert.equal(resources.some(path => /(?:^|\/)(?:iris-blood(?:-\w+)?\.(?:js|css)|irisAtlas|aurelia-atlas)(?:\/|$)/.test(path)), false,
         'the main menu never fetches atlas code or art');
+    assert.ok(!resources.includes(bossTrack), 'the main menu never fetches the boss soundtrack');
     await page.locator('#soloGameBtn').click();
     await page.locator('#campaignBtn').click();
     await page.waitForURL(/\/iris-blood$/);
@@ -30,6 +32,7 @@ try {
     assert.equal(resources.some(path => /(?:^|\/)(?:pixi(?:-\w+)?\.js|game(?:-rules)?-\w+\.js|js\/main\.js|iris-16(?:-\w+)?\.js)$/.test(path)), false,
         'atlas does not load the battle engine or finale');
 
+    assert.ok(!resources.includes(bossTrack), 'the atlas never fetches the boss soundtrack');
     const maybeLocal = async () => {
         if (!(await page.locator('[data-launch="iris-16"]').count())) await page.locator('#enter').click();
     };
@@ -40,6 +43,17 @@ try {
     await page.locator('#gameCanvas').waitFor({ state: 'visible', timeout: 30000 });
     await page.waitForFunction(() => document.title.includes('王冠之重'));
     await page.locator('.iris-theatre').getByText('右边的椅子').waitFor();
+    await page.waitForFunction(path => {
+        const music = window.Howler?._howls.find(howl => typeof howl._src === 'string' && howl._src.endsWith(path.slice(1)));
+        return music?.state() === 'loaded' && music.loop();
+    }, bossTrack, { timeout: 20000 });
+    assert.ok(resources.includes(bossTrack), 'stage 16 loads its own looping soundtrack');
+    assert.ok(!resources.includes('/sounds/battle_bgm.mp3'), 'the default battle track is not requested by stage 16');
+    await page.locator('.iris-theatre .skip').click();
+    await page.waitForFunction(path => {
+        const music = window.Howler?._howls.find(howl => typeof howl._src === 'string' && howl._src.endsWith(path.slice(1)));
+        return music?.playing() && music.seek() > 0.05;
+    }, bossTrack, { timeout: 15000 });
     const backdrop = await page.locator('body').evaluate(node => getComputedStyle(node).backgroundImage);
     assert.ok(!backdrop.includes('bg.jpg'), 'palace has no outdoor backdrop');
 

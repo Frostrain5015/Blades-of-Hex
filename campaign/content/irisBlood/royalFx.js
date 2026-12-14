@@ -1,6 +1,10 @@
 import { HEX_SIZE as H, hexDistance } from '../../../js/config.js';
 import { registerFxLayer } from '../../../js/fxRegistry.js';
 import { getUnitVisualPos } from '../../../js/unitRenderer.js';
+import { drawAureliaEmblem } from '../../../js/unitBadgeRenderer.js';
+import { buildPlayableHexRange } from '../../../js/rendering/hexRegionContours.js';
+import { strokeHexRegionContours } from '../../../js/targetingPreviewRenderer.js';
+import { crossedChains, gear } from './edictFx.js';
 
 export const TAU = Math.PI*2;
 export const clamp = x => Math.max(0,Math.min(x,1));
@@ -20,36 +24,10 @@ export function ring(c,x,y,r,color,width=2,fraction=1) {
     c.strokeStyle = color; c.lineWidth = width; c.stroke();
 }
 export function flower(c,x,y,size,color) {
-    c.textAlign='center'; c.textBaseline='middle';
-    c.font = 'bold ' + size + 'px "Segoe UI Symbol",serif';
-    c.fillStyle=color; c.fillText('⚜︎',x,y);
+    c.fillStyle=color;
+    drawAureliaEmblem(c,x,y,size);
 }
 
-function chain(c,x1,y1,x2,y2,progress=1) {
-    const length = Math.hypot(y2-y1,x2-x1);
-    c.save(); c.translate(x1,y1); c.rotate(Math.atan2(y2-y1,x2-x1));
-    for (let k=0;k*6 < length*progress;k++) {
-        c.beginPath(); c.ellipse(k*6,0,4.5,k%2 ? 1.65 : 3.2,0,0,TAU);
-        c.strokeStyle='#431c6b'; c.lineWidth=3.5; c.stroke();
-        c.strokeStyle=k%2 ? '#f1cc7d' : '#e0c3fc'; c.lineWidth=1.1; c.stroke();
-    }
-    c.restore();
-}
-export function crossedChains(c,{x,y},progress=1,jitter=0) {
-    const d = H*Math.sqrt(3)/2;
-    chain(c,x-d+jitter,y-H/2-(1-progress)*125,x+d,y+H/2,progress);
-    chain(c,x+d-jitter,y-H/2-(1-progress)*125,x-d,y+H/2,progress);
-}
-function gear(c,{x,y},now) {
-    c.save(); c.translate(x,y); c.rotate(now/3100);
-    ring(c,0,0,26,'#32114d',5); ring(c,0,0,27,'#deb575',1.25);
-    for (let i=0; i<12; i++) {
-        c.rotate(TAU/12);
-        c.fillStyle = '#4f266d'; c.fillRect(-3,-31,6,6);
-        c.fillStyle = '#d7bc77'; c.fillRect(-2,-30,4,2);
-    }
-    c.restore();
-}
 export function arcTrail(c,from,to,progress,color,bow=-77) {
     const tx=from.x+(to.x-from.x)*progress, ty=from.y+(to.y-from.y)*progress+2*bow*progress*(1-progress);
     c.save(); c.beginPath(); c.moveTo(from.x,from.y);
@@ -72,23 +50,63 @@ function shine(c,x,y,t,oath) {
     c.restore();
 }
 
+// Trace the union of playable cells once per position. In particular, the
+// bronze gate cuts through the western edge of the opening two-hex aura.
+function blessingLayer(state,adrian) {
+    let origin, board, boundary, preview;
+    return (c,now) => {
+        if (adrian.hp <= 0) return;
+        if (origin !== adrian.tile || board !== state.tiles) {
+            origin = adrian.tile;
+            board = state.tiles;
+            boundary = buildPlayableHexRange(board,origin,2,H).contours;
+            preview = null;
+        }
+        const pulse = .5+.5*Math.sin(now/620);
+        // The entire emblem, including the bloom, stays under city markers,
+        // targeting and units. Do not paint individual tile outlines here.
+        c.save();
+        c.beginPath();
+        for (const loop of boundary) {
+            c.moveTo(loop[0].x,loop[0].y);
+            for (let i=1;i<loop.length;i++) c.lineTo(loop[i].x,loop[i].y);
+            c.closePath();
+        }
+        c.clip();
+        c.globalAlpha *= .23+.075*pulse;
+        c.shadowColor = '#ffcb57';
+        c.shadowBlur = 17+6*pulse;
+        flower(c,origin.x,origin.y,6.85*H,gold);
+        c.restore();
+        strokeHexRegionContours(c,boundary,{
+            stroke:'#f3b84f',lineWidth:2.55,glow:'#ffbf4799',glowBlur:7+3*pulse,
+            inner:'#fff0af',innerWidth:.95,alpha:.52+.17*pulse
+        });
+        // Only the scripted royal-order demonstration previews the three-hex
+        // reach. Normal selection marks eligible allies, not a second aura.
+        if (state._royalPreview) {
+            preview ||= buildPlayableHexRange(board,origin,3,H).contours;
+            strokeHexRegionContours(c,preview,{
+                stroke:gold,lineWidth:2.5,glow:gold,glowBlur:6,
+                inner:'#fff7db',innerWidth:1,dash:[8,5],alpha:.85
+            });
+        }
+    };
+}
+
 export function royalLayers(state,adrian,effect,canGiveOrder) {
     return [
+        registerFxLayer('palaceFloor',blessingLayer(state,adrian)),
         registerFxLayer('ground',(c,now) => {
             if (adrian.hp <= 0) return;
             const selected = (state.selectedUnit === adrian && !state._campaignInputLock) || state._royalPreview;
             const pulse = .5+.5*Math.sin(now/310);
             c.save();
             for (const tile of state.tiles) {
-                const d = hexDistance(tile,adrian.tile);
-                if (d <= 2 || (state._royalPreview && d===3)) {
-                    polygon(c,tile.x,tile.y,H-1);
-                    c.lineWidth=1.7; c.strokeStyle='rgba(255,217,96,'+(.28+.38*pulse)+')'; c.stroke();
-                }
                 const target=tile.unit;
                 if (target?._irisLock) gear(c,tile,now);
                 if (!selected || !target || (!state._royalPreview && !canGiveOrder(state,adrian,target))) continue;
-                if (d>3 || (state._royalPreview && target.camp !== adrian.camp)) continue;
+                if (state._royalPreview && (target===adrian || target.camp!==adrian.camp || hexDistance(tile,adrian.tile)>3)) continue;
                 polygon(c,tile.x,tile.y,H);
                 c.strokeStyle=gold;c.lineWidth=3.2;c.shadowBlur=11;c.shadowColor=gold;c.stroke();c.shadowBlur=0;
                 if (target._irisLock || target._imprisoned) {

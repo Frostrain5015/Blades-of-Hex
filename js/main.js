@@ -1400,7 +1400,7 @@ function _launchScenario(scenario, medals = []) {
 	renderGame();
 
 	_campaignController.start(() => {
-		startBattleBGM();
+		startBattleBGM(scenario.battleBgm);
 		playSound('turnEnd');
 	});
 }

@@ -590,11 +590,13 @@ function _drawBoardBorders(tiles, tileMap, districts, camps) {
     if (!tiles.length || (!showGrid && !districts?.length && !camps?.length)) return;
     const ratio = getCanvasPixelRatio();
     const previous = _boardBorderLayer;
-    const width = LOGICAL_W + BORDER_LAYER_PADDING * 2;
+    // The palace extends beyond both horizontal edges of the logical viewport.
+    const inset = BORDER_LAYER_PADDING + (gameState._campaignCamera?.horizontalBleed || 0);
+    const width = LOGICAL_W + inset * 2;
     const height = LOGICAL_H + BORDER_LAYER_PADDING * 2;
     if (!previous || previous.tiles !== tiles || previous.tileMap !== tileMap
         || previous.tileCount !== tiles.length || previous.districts !== districts
-        || previous.camps !== camps || previous.showGrid !== showGrid || previous.ratio !== ratio) {
+        || previous.camps !== camps || previous.showGrid !== showGrid || previous.ratio !== ratio || previous.inset !== inset) {
         const canvas = previous?.canvas || document.createElement('canvas');
         canvas.width = Math.round(width * ratio);
         canvas.height = Math.round(height * ratio);
@@ -605,13 +607,13 @@ function _drawBoardBorders(tiles, tileMap, districts, camps) {
             drawCampBorders(ctx, camps);
             return;
         }
-        layer.setTransform(ratio, 0, 0, ratio, BORDER_LAYER_PADDING * ratio, BORDER_LAYER_PADDING * ratio);
+        layer.setTransform(ratio, 0, 0, ratio, inset * ratio, BORDER_LAYER_PADDING * ratio);
         if (showGrid) drawAllBorders(layer, tiles, tileMap);
         drawDistrictBorders(layer, districts);
         drawCampBorders(layer, camps);
-        _boardBorderLayer = { canvas, tiles, tileMap, tileCount: tiles.length, districts, camps, showGrid, ratio };
+        _boardBorderLayer = { canvas, tiles, tileMap, tileCount: tiles.length, districts, camps, showGrid, ratio, inset };
     }
-    ctx.drawImage(_boardBorderLayer.canvas, -BORDER_LAYER_PADDING, -BORDER_LAYER_PADDING, width, height);
+    ctx.drawImage(_boardBorderLayer.canvas, -inset, -BORDER_LAYER_PADDING, width, height);
 }
 
 const _fogGradients = new WeakMap();
@@ -716,6 +718,7 @@ function _renderGame() {
         _drawTerrainMaterials(ctx, now, { tiles, visualGrid, layeredTerrain, materialOptions, tileBaseOptions });
     }
     campaignCamera?.floor?.(ctx, now);
+    if (campaignCamera) drawFxLayer('palaceFloor', ctx, now);
     drawRiverGateMapMarkers();
     const linkedBrigadePositions = drawKmtLinkGround(now);
     // Faction-tinted military-map city outline stays below every object, but
@@ -745,7 +748,7 @@ function _renderGame() {
     drawFxLayer('underUnits', ctx, now);
     // 纯本地操作预览先画到单位之下，球体自然遮住路线内部，避免起终点断口。
     // 委托 Pixi 时由 PixiBattlefieldRenderer 绘制，跳过 Canvas 版本避免双重绘制。
-    if (!battlefieldDelegation.interactionHints) drawOperationInteractionRoute(now);
+    if (!_delegateInteractionHints()) drawOperationInteractionRoute(now);
     // Units — 全部绘制，非可见地块会在后续迷雾阶段被地形覆绘+遮罩覆盖
     for (let i = 0, len = tiles.length; i < len; i++) if (!tiles[i].unit?._campaignHidden) tiles[i].drawUnit();
     // 飞行类攻击的阵亡单位在弹着帧退场，并播放对应的爆炸。
@@ -1976,13 +1979,19 @@ function _drawCityWallFrames(ctx, now) {
     }
 }
 
-// 判断当前回合是否为人类玩家（用于隐藏 AI/中立回合的光圈等）
-// 同时供 main.js 注入战场快照，保证 Pixi 交互提示遵守同一条规则。
+// The palace draws an opaque floor on the camera-transformed upper canvas.
+// Keep routes, range borders and attack reticles in that same coordinate space,
+// not on the untransformed Pixi layer underneath it.
+function _delegateInteractionHints() {
+    return battlefieldDelegation.interactionHints && !gameState._campaignCamera?.floor;
+}
+
 export function isHumanTurnForInteractionHints() {
-    return _isHumanTurn();
+    return !gameState._campaignCamera?.floor && _isHumanTurn();
 }
 
 function _isHumanTurn() {
+    if (gameState._campaignCamera && gameState._campaignInputLock) return false;
     if (gameState.campaignMode) return gameState.factions?.[campToKey(gameState.currentCamp)]?.controller === 'human';
     if (isNetworkGame()) {
         return campToKey(gameState.currentCamp) === campToKey(getRoleCamp(gameState, getMyRole()));
@@ -2030,6 +2039,7 @@ function drawOperationInteractionRoute(now) {
     if (!_isHumanTurn() || gameState.aiActing || gameState.cardTargeting) return;
     const unit = gameState.selectedUnit;
     if (!unit?.tile || !unit.canAct || unit.isNewRecruit) return;
+    if (gameState._campaignCamera && campToKey(unit.camp) !== campToKey(gameState.currentCamp)) return;
 
     const source = getUnitVisualPos(unit);
     const hovered = gameState.hoveredTile;
@@ -2387,7 +2397,7 @@ function drawAureliaGuardPetals(now) {
 }
 
 // 逐格描出六边形区域外边界（行进虚线）。
-// insideFn(q,r) 判定某格是否属于该区域；邻格出界(地图边界)→不描，避免沿地图边缘画线。
+// 普通地图不描出界边；宫殿四周有墙面留白，需为边缘可移动格闭合轮廓。
 // 顶点角 60i-30，边 k(0..5) 连接顶点 k、k+1，朝向 60k°；轴向邻向→边序号见 NB。
 function _strokeHexRegionBorder(tiles, insideFn, now, pulse, outer, inner) {
     const NB = [[1, 0, 0], [0, 1, 1], [-1, 1, 2], [-1, 0, 3], [0, -1, 4], [1, -1, 5]];
@@ -2396,7 +2406,7 @@ function _strokeHexRegionBorder(tiles, insideFn, now, pulse, outer, inner) {
     for (const ht of tiles) {
         for (const [ndq, ndr, ek] of NB) {
             const nq = ht.q + ndq, nr = ht.r + ndr;
-            if (!gameState.tileMap.has(`${nq},${nr}`)) continue; // 出界 → 地图边界不描
+            if (!gameState._campaignCamera && !gameState.tileMap.has(`${nq},${nr}`)) continue;
             if (insideFn(nq, nr)) continue;                       // 区域内 → 内部边不描
             const a0 = (Math.PI / 180) * (60 * ek - 30);
             const a1 = (Math.PI / 180) * (60 * (ek + 1) - 30);
@@ -3219,6 +3229,7 @@ function drawUnitActionTargetingPreview(now, deselecting) {
     const unit = gameState.selectedUnit;
     if (!unit?.tile || !unit.canAct || unit.isNewRecruit) return;
 
+    const onPalaceFloor = Boolean(gameState._campaignCamera?.floor);
     const moveTiles = unit.remainingMP > 0 ? gameState.movableTiles : [];
     if (moveTiles.length) {
         const moveKeys = new Set(moveTiles.map(targetingTileKey).filter(Boolean));
@@ -3237,7 +3248,7 @@ function drawUnitActionTargetingPreview(now, deselecting) {
             );
             if (reveal.alpha <= 0) continue;
             ctx.save();
-            ctx.globalAlpha = reveal.alpha;
+            ctx.globalAlpha = reveal.alpha * (onPalaceFloor ? 1.55 : 1);
             hexPath(ctx, tile.x, tile.y, HEX_SIZE * reveal.scale);
             ctx.fill();
             ctx.restore();
@@ -3289,14 +3300,14 @@ function drawUnitActionTargetingPreview(now, deselecting) {
             ...chainTiles.map(tile => {
                 const entry = _targetEntry(unit.tile, tile, now, gameState.selectionTime);
                 return {
-                    center: getUnitVisualPos(tile.unit),
+                    center: tile.unit ? getUnitVisualPos(tile.unit) : { x: tile.x, y: tile.y },
                     size: UNIT_HUD_OUTER_RADIUS * 1.52 * entry.scale,
                     kind: 'attack',
                     active: tile === hovered,
                     time: now / 1000,
                     phase: tile.q * 0.43 + tile.r * 0.29,
-                    color: '#e95b50',
-                    alpha: entry.alpha * (tile === hovered ? 1 : 0.62)
+                    color: onPalaceFloor ? '#ff755e' : '#e95b50',
+                    alpha: entry.alpha * (tile === hovered ? 1 : onPalaceFloor ? 0.85 : 0.62)
                 };
             })
         ]
@@ -3382,7 +3393,7 @@ function drawRangeApertures(now) {
     }
 
     // 选中/悬停热路径（移动范围、攻击目标框、退选淡出）可委托给 Pixi。
-    if (battlefieldDelegation.interactionHints) return;
+    if (_delegateInteractionHints()) return;
     drawUnitActionTargetingPreview(now, deselecting);
 }
 // ===== 伤害文本（弹跳+强击特效） =====================

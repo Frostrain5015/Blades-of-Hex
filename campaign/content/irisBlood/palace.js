@@ -2,21 +2,46 @@ import { HEX_SIZE as H, LOGICAL_H as HEIGHT, LOGICAL_W as WIDTH } from '../../..
 import { polygon, flower } from './royalFx.js';
 
 const midX=WIDTH/2, midY=HEIGHT/2;
-const home={x:midX,y:midY,zoom:(WIDTH-22)/(25*Math.sqrt(3)*H)};
+const qLimit=9, rLimit=6, hexWidth=Math.sqrt(3)*H;
+const boardWidth=(2*qLimit+1+rLimit)*hexWidth;
+const home={x:midX,y:midY,zoom:(WIDTH-22)/boardWidth};
 const ease = p=>p*p*(3-2*p);
 const lerp = (a,b,t)=>a+(b-a)*t;
 
+const clamp=(value,min,max)=>Math.max(min,Math.min(max,value));
+const minZoom=home.zoom*.8, maxZoom=home.zoom*3;
+
 export function createPalaceCamera(state) {
     const view = {...home,dx:0,dy:0};
-    // All placement, combat and hit tests continue using logical board pixels.
-    // Only the presentation map is fitted; a q/r rectangle is NOT a hex disk.
+    // The palace is an axial rectangle, not a screen-aligned rectangle.
+    // Keep the centre on the board, including its slanted left and right edges.
+    // Scripted pans are intentionally not constrained by manual controls.
+    function centerOn(x,y) {
+        view.y=clamp(y,midY-rLimit*1.5*H,midY+rLimit*1.5*H);
+        const rowCenter=midX+(view.y-midY)/Math.sqrt(3);
+        view.x=clamp(x,rowCenter-qLimit*hexWidth,rowCenter+qLimit*hexWidth);
+    }
+    function unproject(x,y) {
+        return {x:(x-midX-view.dx)/view.zoom+view.x,y:(y-midY-view.dy)/view.zoom+view.y};
+    }
     return {
-        view, home,
+        view, home, unproject,
+        horizontalBleed:Math.ceil((boardWidth-WIDTH)/2),
         transform(c) {
             c.translate(midX+view.dx,midY+view.dy);c.scale(view.zoom,view.zoom);c.translate(-view.x,-view.y);
         },
-        unproject(x,y) {
-            return {x:(x-midX-view.dx)/view.zoom+view.x,y:(y-midY-view.dy)/view.zoom+view.y};
+        project(x,y) {
+            return {x:midX+view.dx+(x-view.x)*view.zoom,y:midY+view.dy+(y-view.y)*view.zoom};
+        },
+        zoomAt(x,y,factor) {
+            const next=clamp(view.zoom*factor,minZoom,maxZoom);
+            if(next===view.zoom)return;
+            const anchor=unproject(x,y);
+            view.zoom=next;
+            centerOn(anchor.x-(x-midX-view.dx)/next,anchor.y-(y-midY-view.dy)/next);
+        },
+        dragBy(dx,dy) {
+            centerOn(view.x-dx/view.zoom,view.y-dy/view.zoom);
         },
         pan(from,to,p) {
             for (const prop of ['x','y','zoom']) view[prop] = lerp(from[prop],to[prop],ease(p));
@@ -24,11 +49,13 @@ export function createPalaceCamera(state) {
         reset(){Object.assign(view,home,{dx:0,dy:0});},
         backdrop(c) {
             c.save();
-            c.fillStyle='#141520'; c.fillRect(-1200,-900,3400,2700);
             c.translate(midX,midY);
             const g=c.createRadialGradient(0,0,180,0,0,815);
             g.addColorStop(0,'#705a56');g.addColorStop(.58,'#443846');g.addColorStop(1,'#111424');
-            c.fillStyle=g;c.fillRect(-950,-650,1900,1300);
+            // Cover the complete viewport at every legal pan/zoom, not just the home frame.
+            c.fillStyle=g;
+            c.fillRect(view.x-midX-(midX+20)/view.zoom,view.y-midY-(midY+20)/view.zoom,
+                (WIDTH+40)/view.zoom,(HEIGHT+40)/view.zoom);
             for (const side of [-1,1]) {
                 c.save();c.scale(side,side);c.translate(128,0);
                 for (let k=-7;k<=7;k++) {
