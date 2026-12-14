@@ -1,5 +1,6 @@
 import { hexDistance } from '../../../rules/hex.js';
 import { getRound, getRoundIndex } from '../../../rules/turns.js';
+import { palaceWalkDistances } from './palaceWalls.js';
 import { UNIT_CONFIG } from '../../../rules/units.js';
 
 export const TREASURY_REWARD = 15;
@@ -65,8 +66,10 @@ export function emptyNear(state,center,maxDistance,preferred=[],exclude=null) {
         const i = preferred.findIndex(([q,r])=>q===tile.q && r===tile.r);
         return i<0 ? 100 : i;
     };
-    return state.tiles.filter(t=>!t.unit && t!==exclude && !t.isCity && hexDistance(t,center)<=maxDistance)
-        .sort((a,b)=>priority(a)-priority(b)||hexDistance(a,center)-hexDistance(b,center)
+    const rooms=state._campaignBlockedEdges ? palaceWalkDistances(state.tileMap,state._campaignBlockedEdges,center) : null;
+    const distance=t=>rooms ? (rooms.get(t) ?? Infinity) : hexDistance(t,center);
+    return state.tiles.filter(t=>!t.unit && t!==exclude && !t.isCity && distance(t)<=maxDistance)
+        .sort((a,b)=>priority(a)-priority(b)||distance(a)-distance(b)
             ||a.q-b.q||Math.abs(a.r)-Math.abs(b.r));
 }
 

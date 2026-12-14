@@ -41,7 +41,7 @@ import {
     COLONEL_ANTI_AIR_PIERCE,
     getMountedCommanderAirAttackBonus
 } from '../rules/airCommands.js';
-import { areCommanderMechanicsSuppressed, canUnitOccupyTile, getTransportBaseDefense, getUnitCombatRange, getUnitMovementDomain, isEmbarkableLandUnit, TRANSPORT_RULES, TRANSPORT_SPEED_CAP } from '../rules/movement.js';
+import { areCommanderMechanicsSuppressed, canUnitOccupyTile, getTransportBaseDefense, getUnitCombatRange, getUnitMovementDomain, isBoardWallBetween, isEmbarkableLandUnit, TRANSPORT_RULES, TRANSPORT_SPEED_CAP } from '../rules/movement.js';
 import { isWaterTile } from '../rules/surfaces.js';
 import { canUnitTargetUnit, getCrossDomainDamageBonus, getMarineAssaultDamageBonus, getRoyalEscortBonus, ROYAL_ESCORT_DODGE } from '../rules/naval.js';
 import {
@@ -1002,7 +1002,7 @@ export class Unit {
         const distance = hexDistance(attackerUnit.tile, this.tile);
         const minRange = getMinimumAttackRange(this.type);
         const maxRange = minRange > 1 ? Math.min(getAttackRangeCap(this.type), counterRange) : counterRange;
-        if (distance < minRange || distance > maxRange) {
+        if (distance < minRange || distance > maxRange || (!counterIsRanged && isBoardWallBetween(gs,this.tile,attackerUnit.tile))) {
             return { dmg: 0, isCrit: false };
         }
         // Melee retaliation follows the same surface-domain rule as a normal

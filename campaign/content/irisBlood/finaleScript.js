@@ -116,6 +116,11 @@ export const battleLines = {
         { cut: 168, name: '塞维鲁的近卫骑兵长', text: '截断叛军南翼退路，夺回王室圣堂！' },
         { cut: 169, name: '卡托', text: '（愤怒至极）睁大你们的狗眼看看谁才是叛军！佩特拉，迎敌！' },
     ],
+    catoFall: [
+        { cut: 'cato-1', name: '塞维鲁', direction: '（咬牙冷笑）', text: '这就是佩特拉的名将卡托？真是不堪一击！' },
+        { cut: 'cato-2', name: '马库斯', direction: '（攥紧剑柄）', text: '他是在替我们守住圣堂……塞维鲁，你给我闭嘴！' },
+        { cut: 'cato-3', name: '阿德里安', direction: '（怒喝）', text: '你竟敢拿卡托的死取笑！全军听令，随我杀上御阶！' },
+    ],
     chains: [
         { cut: 202, name: '阿格利乌斯', text: '该死——我动不了了！' },
         { cut: 203, name: '阿德里安', text: '这片王宫里，再没有一个国王会埋没对奥雷利亚忠诚的勇士！' },
@@ -125,3 +130,16 @@ export const battleLines = {
         { cut: 248, name: '马库斯', text: '奥雷利亚不会屈服于这个篡位者！撑住！' },
     ],
 };
+
+// 只对阵亡后的场次生成分支，不改共享剧本；重试时仍使用原本的存活线。
+export function afterCatoFalls(spec) {
+    const beats = spec.beats.filter(beat => beat.name !== '卡托').map(beat => {
+        switch (beat.cut) {
+            case 271: return { ...beat, text: beat.text.replace('、卡托以及', '以及') };
+            case 290: return { ...beat, text: beat.text.replace('，请卡托将军亲自监印', '') };
+            case 313: return { ...beat, text: beat.text.replace('卡托与阿格利乌斯分立左右', '阿格利乌斯立在一旁') };
+            default: return beat;
+        }
+    });
+    return { ...spec, beats };
+}

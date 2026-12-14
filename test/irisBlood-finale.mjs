@@ -284,7 +284,7 @@ try {
     console.log('✓ the last hit immediately wins and saves without capturing the throne; the three epilogues follow');
 
     for (const [id,name] of [
-        ['adrian','阿德里安·塞雷利亚'],['marcus','马库斯'],['agrius','阿格利乌斯'],['cato','卡托']
+        ['adrian','阿德里安·塞雷利亚'],['marcus','马库斯'],['agrius','阿格利乌斯']
     ]) {
         await p.reload({waitUntil:'domcontentloaded'});
         try {
@@ -306,7 +306,7 @@ try {
                 // In these cases isolate the already-spent rescue from lethal damage.
                 s._aureliaOathUsed={crown:true};
             }
-            if(id==='cato') {
+            if(id==='agrius') {
                 const {setPhase}=await import('/campaign/content/irisBlood/palaceRules.js');
                 const regent=find('severus');
                 setPhase(regent,3);
@@ -324,7 +324,87 @@ try {
         assert.equal(await bossMusicPlaying(),false);
     }
     assert.deepEqual(errors,[]);
-    console.log('✓ any of the four named leaders dying cancels the scene and immediately fails the mission');
+    console.log('✓ only Adrian, Marcus or Agrius dying ends the mission, even alongside the final hit');
+
+    // Isolate an actual Guard attack. A second mobile guard must wait behind
+    // the in-board reaction, then resume after it with no leaked cinematic lock.
+    await p.emulateMedia({reducedMotion:'reduce'});
+    await p.reload({waitUntil:'domcontentloaded'});
+    await scene('palace');
+    await skip();
+    for(let i=0;i<3;i++)await next();
+    await p.evaluate(async()=>{
+        window.s=(await import('/js/state.js')).gameState;
+        window.find=id=>s.tiles.find(t=>t.unit?.id===id)?.unit;
+        window.logic=await import('/js/gameLogic.js');
+        const {on,emit}=await import('/js/eventBus.js');
+        const {relocate,setPhase}=await import('/campaign/content/irisBlood/palaceRules.js');
+        setPhase(find('severus'),2);
+        window.guardOrders=[];
+        on('turn:started',({campKey})=>{
+            if(campKey!=='guard')return;
+            const horse=find('reserve-north-horse');
+            for(const {unit:u} of s.tiles)if(u?.camp===s.factions.guard)
+                u.canAct=u===horse || u.id==='reserve-south-assault';
+            relocate(s,horse,s.tileMap.get('-4,4'));
+            horse._chapelRaid=true;
+            const cato=find('cato');
+            cato.hp=1; cato._shield=0; cato.rollDodge=()=>false;
+            s._aureliaOathUsed={crown:true,petra:true};
+        });
+        on('match:combatResolved',e=>{if(e.attackerCamp===s.factions.guard)guardOrders.push(e.attackerId);});
+        on('match:unitMoved',({unit})=>{if(unit.camp===s.factions.guard)guardOrders.push(unit.id);});
+        window.repeatCato=()=>emit('match:unitKilled',{unitId:'cato'});
+    });
+    await ready();
+    await p.evaluate(()=>{void logic.endTurn({skipConfirmation:true});});
+    await p.waitForSelector('.iris-theatre[data-cut="168"]');
+    await talk();
+    await p.waitForSelector('.iris-theatre[data-cut="cato-1"]');
+    assert.deepEqual(await p.evaluate(()=>[!!find('cato'),s.gameOver,s.currentCamp.id,s._campaignInputLock,
+        s._campaignFlags.has('petra:catoFallen')]),[false,false,'guard',true,true]);
+    await p.evaluate(()=>repeatCato());
+    for(const [name,phrase] of [['塞维鲁','不堪一击'],['马库斯','闭嘴'],['阿德里安','杀上御阶']]) {
+        assert.equal(await p.locator('.iris-theatre article b').innerText(),name);
+        assert.ok((await p.locator('.iris-theatre article p').innerText()).includes(phrase));
+        assert.equal(await p.evaluate(()=>guardOrders.includes('reserve-south-assault')),false);
+        await next();
+    }
+    await round(2);
+    assert.deepEqual(await p.evaluate(()=>[s.gameOver,!!s._campaignInputLock,guardOrders.includes('reserve-south-assault')]),
+        [false,false,true]);
+    assert.equal(await theatreCount(),0);
+    console.log('✓ real cavalry kill: one three-line reaction before the next order, then control returns');
+
+    for(const catoFirst of [true,false]) {
+        await p.reload({waitUntil:'domcontentloaded'});
+        await scene('palace');
+        const killed=await p.evaluate(async catoFirst=>{
+            window.s=(await import('/js/state.js')).gameState;
+            window.sc=(await import('/campaign/content/irisBlood/iris-16.js')).default;
+            window.readProgress=(await import('/campaign/progress.js')).readProgress;
+            const {setPhase}=await import('/campaign/content/irisBlood/palaceRules.js');
+            const find=id=>s.tiles.find(t=>t.unit?.id===id)?.unit;
+            const cato=find('cato'), boss=find('severus'), marcus=find('marcus');
+            s._aureliaOathUsed={crown:true,petra:true};
+            setPhase(boss,3);
+            const order=catoFirst?[cato,boss]:[boss,cato];
+            return order.map(u=>u.applyDamage(2000,{source:'true',attacker:u===boss?marcus:boss}));
+        },catoFirst);
+        assert.deepEqual(killed,[true,true]);
+        await scene('dawn');
+        assert.equal(await theatreCount(),1);
+        assert.ok(!(await p.locator('.iris-theatre article p').innerText()).includes('卡托'));
+        assert.equal(await stars(),2);
+        assert.equal(await p.locator('#campaignResultStars').innerText(),'★★☆');
+        assert.match(await p.locator('#campaignResultText').innerText(),/卡托阵亡，扣除一星/);
+        assert.deepEqual(await p.evaluate(()=>s.objectiveStates),{throne:'completed',chapel:'completed',time:'completed'});
+        for(const id of ['dawn','investiture','tomb']) {await scene(id);await skip();}
+        await ready();
+        assert.equal(await theatreCount(),0);
+    }
+    assert.deepEqual(errors,[]);
+    console.log('✓ same-strike regent and Cato deaths in either order: two saved stars, no posthumous dialogue');
 } finally {
     await browser?.close();
     await vite.close();

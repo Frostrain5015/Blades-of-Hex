@@ -1,6 +1,8 @@
 import { HEX_NEIGHBORS } from './hex.js';
 import { COMMANDER_CONFIG } from './commanders.js';
 import { canAttack } from './diplomacy.js';
+import { isBoardWallBetween } from './movement.js';
+import { isRangedCombatAttack } from './attackPresentation.js';
 import { canNeutralAttackTile } from './neutralDefense.js';
 
 // 轴坐标投影到六条单位轴（同倍数的整数点积）。远攻恰好在两轴间时，
@@ -33,6 +35,7 @@ export function* qixueTargets(state, attacker, origin, target, camp = attacker.c
         const tile = state.tileMap.get(`${q},${r}`);
         const unit = tile?.unit;
         if (!unit || unit.hp <= 0 || unit === attacker || unit.camp === camp
+            || (!isRangedCombatAttack(attacker) && isBoardWallBetween(state,target,tile))
             || !canAttack(state, camp, unit.camp) || !canNeutralAttackTile(state, attacker, tile)) continue;
         yield { tile, unit, multiplier };
     }

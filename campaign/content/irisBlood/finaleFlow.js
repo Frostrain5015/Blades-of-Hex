@@ -10,13 +10,14 @@ import { hexDistance, invalidateBoard } from '../../../js/config.js';
 import { spawnRecruitEffect } from '../../../js/effects.js';
 import { playSound, stopBattleBGM } from '../../../js/audio.js';
 import { getRound } from '../../../rules/turns.js';
-import { scenes, battleLines } from './finaleScript.js';
-import { IRIS_FINALE_REQUIRED_LEADERS } from './finaleConditions.js';
+import { scenes, battleLines, afterCatoFalls } from './finaleScript.js';
+import { IRIS_FINALE_REQUIRED_LEADERS, CATO_FALLEN } from './finaleConditions.js';
 import { playTheatre } from './theatre.js';
 import { animate, createSequence, delay } from './sequence.js';
 import { settings } from '../../../js/settingsRuntime.js';
 import { enableRoyal, bindGeneral, tickPalaceLocks, refreshRoyalAura } from './royal.js';
 import { createFinaleFx } from './finaleFx.js';
+import { palaceWalkDistances } from './palaceWalls.js';
 import { at, alive, PHASES, TREASURY_REWARD, selectTargets, lowerMorale, planBodyguard,
     relocate, setPhase, takeTreasury, reinforceWings, springPalaceAmbushes } from './palaceRules.js';
 
@@ -39,10 +40,21 @@ export function createFinaleFlow(state,api) {
     let boss,chapel,throne,fx,disposeRoyal;
     let active=false,transitioning=false,defeated=false,failed=false;
     let previous=null,whispered=false,raided=false,frontier=-Infinity;
+    let catoReactionPending=false;
+    const routes=new Map();
+    const walkingTo=goal=>{
+        if(!routes.has(goal))routes.set(goal,palaceWalkDistances(state.tileMap,state._campaignBlockedEdges,goal));
+        const distance=routes.get(goal);
+        return tile=>distance.get(tile) ?? Infinity;
+    };
     const valid=()=>active && !failed && !signal.aborted && !state.gameOver;
     const crown=()=>state.factions.crown,petra=()=>state.factions.petra,guard=()=>state.factions.guard;
-    const theatre=(spec,sceneSignal=signal)=>playTheatre({...spec,signal:sceneSignal});
-    const talk=beats=>theatre({scene:'battle',beats});
+    const theatre=(spec,sceneSignal=signal)=>{
+        const scene=state._campaignFlags.has(CATO_FALLEN) && spec.beats ? afterCatoFalls(spec) : spec;
+        if(scene.beats?.length===0)return;
+        return playTheatre({...scene,signal:sceneSignal});
+    };
+    const talk=beats=>sequence.cinematic(()=>theatre({scene:'battle',beats}));
     const spawn=(spec,tile,id)=>deploy(state,spec,tile,id);
     const status=(id,value)=>{
         if (state.objectiveStates[id]!==value) api.setObjectiveStatus(id,value);
@@ -102,7 +114,7 @@ export function createFinaleFlow(state,api) {
             const target=targets[0];
             if (phase===2) {
                 previous=target.id;
-                await fx.chain(target,()=>bindGeneral(target,3));
+                await sequence.cinematic(()=>fx.chain(target,()=>bindGeneral(target,3)));
             } else {
                 await fx.defect(target,()=>{
                     if (target.isCommanderUnit) {
@@ -123,12 +135,18 @@ export function createFinaleFlow(state,api) {
         if (valid()) updateUI();
     }
 
+    async function catoReaction() {
+        if(!catoReactionPending || !valid() || defeated)return;
+        catoReactionPending=false;
+        await talk(battleLines.catoFall);
+    }
+
     function finishRegent() {
         defeated=true;
         const inTime=getRound(state)<=18;
         // The death event is authoritative. Finish this hit's synchronous
-        // bookkeeping before saving, and let a same-hit allied casualty win
-        // precedence over victory. No more turns, capture, or death scene.
+        // bookkeeping before saving: a required leader's death takes precedence;
+        // a simultaneous Cato loss only affects stars, never the closing scene.
         queueMicrotask(() => {
             if(!active || failed || state.gameOver) return;
             sequence.cancel();
@@ -211,32 +229,39 @@ export function createFinaleFlow(state,api) {
     }
 
     async function waitForGuardMovement(unit) {
-        if (!unit?.movePath || !unit.movePathDuration) return;
-        const now=performance.now();
-        const endsAt=(unit.movePathStart || now)+unit.movePathDuration;
-        await delay(Math.max(16,Math.ceil(endsAt-now)+32),signal);
+        if (unit?.movePath && unit.movePathDuration) {
+            const now=performance.now();
+            const endsAt=(unit.movePathStart || now)+unit.movePathDuration;
+            await delay(Math.max(16,Math.ceil(endsAt-now)+32),signal);
+        }
+        // Pause inside the active scripted turn, before the next order. The
+        // talk() lock is local; awaiting the sequence tail here would deadlock.
+        if(catoReactionPending)await catoReaction();
     }
 
     async function petraTurn() {
+        routes.clear();
+        const chapelDistance=walkingTo(chapel);
         let earliest=performance.now()+AI_ACTION_DELAY_MS;
         let issued=false;
         const preferences=(unit,hold)=>getAttackableTiles(unit,{forAiAction:true})
-            .filter(tile=>tile.unit?.camp===guard() && (!hold || hexDistance(tile,chapel)<=3))
-            .sort((a,b)=>(hold ? hexDistance(a,chapel)-hexDistance(b,chapel) : b.q-a.q)||a.unit.hp-b.unit.hp);
+            .filter(tile=>tile.unit?.camp===guard() && (!hold || chapelDistance(tile)<=3))
+            .sort((a,b)=>(hold ? chapelDistance(a)-chapelDistance(b) : b.q-a.q)||a.unit.hp-b.unit.hp);
         for(const unit of alive(state,petra())) {
             if(!valid() || transitioning || defeated)break;
             if(!unit.canAct)continue;
             const cato=unit.id==='cato';
             const hold=cato || raided;
             const choose=()=>preferences(unit,hold)[0]?.unit;
-            const outside=raided && hexDistance(unit.tile,chapel)>2;
+            const outside=raided && chapelDistance(unit.tile)>2;
             if(!cato && (outside || (!raided && !choose()))) {
                 const east=at(state,4,2);
+                const fromHere=walkingTo(unit.tile);
                 const threatened=raided ? null : alive(state,guard())
-                    .filter(u=>u.tile.q>=unit.tile.q-1 && u.tile.r>=0 && hexDistance(u.tile,unit.tile)<=5)
-                    .sort((a,b)=>hexDistance(unit.tile,a.tile)-hexDistance(unit.tile,b.tile))[0]?.tile;
+                    .filter(u=>u.tile.q>=unit.tile.q-1 && u.tile.r>=0 && fromHere(u.tile)<=6)
+                    .sort((a,b)=>fromHere(a.tile)-fromHere(b.tile))[0]?.tile;
                 const goal=raided?chapel:threatened||east;
-                const distance=tile=>hexDistance(tile,goal);
+                const distance=walkingTo(goal);
                 const desired=threatened && unit.type==='archer'?2:threatened?1:0;
                 const score=tile=>Math.abs(distance(tile)-desired);
                 const destination=getMovableTiles(unit)
@@ -290,6 +315,8 @@ export function createFinaleFlow(state,api) {
             logMessage('内廷卫营 · '+sent.map(u=>u._chapelRaid?'近卫骑兵':'皇家近卫').join('、'));
             playSound('spawn');invalidateBoard();
         }
+        routes.clear();
+        const chapelDistance=walkingTo(chapel);
         state.aiActing=true;
         let nextOrderAt=performance.now()+AI_ACTION_DELAY_MS;
         let issuedOrder=false;
@@ -301,19 +328,21 @@ export function createFinaleFlow(state,api) {
             for(const unit of units) {
                 if(!valid() || transitioning || defeated)break;
                 if(unit.hp<=0 || !unit.canAct || unit._campaignCanAct===false)continue;
+                const fromHere=walkingTo(unit.tile);
                 const enemies=[...alive(state,crown()),...alive(state,petra())]
-                    .sort((a,b)=>hexDistance(unit.tile,a.tile)-hexDistance(unit.tile,b.tile));
+                    .sort((a,b)=>fromHere(a.tile)-fromHere(b.tile));
                 const raid=unit._chapelRaid && chapel.camp!==guard();
                 const goal=raid?chapel:enemies[0]?.tile;
                 if(!goal)continue;
+                const distance=walkingTo(goal);
                 const target=()=>getAttackableTiles(unit,{forAiAction:true}).sort((a,b)=>
-                    hexDistance(a,goal)-hexDistance(b,goal)||Number(!a.unit)-Number(!b.unit))[0];
+                    distance(a)-distance(b)||Number(!a.unit)-Number(!b.unit))[0];
                 const hold=unit===boss || unit.id==='outer-watch' || unit.id==='treasury-watch'
                     || String(unit.id).startsWith('reserve-line-') || unit.id==='north-gun' || unit.id==='south-gun' || unit.config.building;
                 if(!hold && (raid || !target())) {
-                    const destination=getMovableTiles(unit).sort((a,b)=>hexDistance(a,goal)-hexDistance(b,goal)
+                    const destination=getMovableTiles(unit).sort((a,b)=>distance(a)-distance(b)
                         ||Math.abs(a.r-goal.r)-Math.abs(b.r-goal.r))[0];
-                    if(destination && hexDistance(destination,goal)<hexDistance(unit.tile,goal)) {
+                    if(destination && distance(destination)<distance(unit.tile)) {
                         if (!(await scriptedActionReady(nextOrderAt,guard()))) break;
                         if (!unit.canAct || unit.hp<=0 || !getMovableTiles(unit).includes(destination)) continue;
                         issuedOrder=true; moveUnit(unit,destination);
@@ -321,7 +350,7 @@ export function createFinaleFlow(state,api) {
                         nextOrderAt=performance.now()+AI_ACTION_DELAY_MS;
                     }
                 }
-                if(raid && !raided && hexDistance(unit.tile,chapel)<=3)await flank();
+                if(raid && !raided && chapelDistance(unit.tile)<=3)await flank();
                 if(!valid() || transitioning || !unit.canAct || unit.hp<=0)continue;
                 if(!target())continue;
                 if (!(await scriptedActionReady(nextOrderAt,guard()))) break;
@@ -338,7 +367,7 @@ export function createFinaleFlow(state,api) {
         } finally {
             if(!signal.aborted) {
                 state.aiActing=false;
-                clearselection();updateUI();
+                clearselection({preserveInspection:true});updateUI();
             }
         }
     }
@@ -354,8 +383,8 @@ export function createFinaleFlow(state,api) {
         onTurnStarted({campKey}) {
             if(!valid())return;
             if(getRound(state)>18)status('time','failed');
-            if(campKey==='petra' && !defeated)sequence.run(petraTurn);
-            if(campKey==='guard' && !defeated)sequence.run(guardTurn);
+            if(campKey==='petra' && !defeated)sequence.run(petraTurn,{allowInspection:true});
+            if(campKey==='guard' && !defeated)sequence.run(guardTurn,{allowInspection:true});
         },
         onTurnEnded({camp}) {
             if(valid() && (camp===crown() || camp===petra()))tickPalaceLocks(state,camp);
@@ -368,6 +397,20 @@ export function createFinaleFlow(state,api) {
             if(!valid())return;
             if(unitId===boss.id && boss._regentPhase===3 && !defeated) {
                 finishRegent();
+                return;
+            }
+            if(unitId==='cato') {
+                // A rescue never emits unitKilled. Record a true casualty now,
+                // even if the same attack has already killed the phase-3 boss.
+                if(state._campaignFlags.has(CATO_FALLEN))return;
+                state._campaignFlags.add(CATO_FALLEN);
+                logMessage('卡托阵亡 · 胜利时扣一星，最低一星。');
+                if(!defeated) {
+                    catoReactionPending=true;
+                    // Covers deaths outside a Guard/Petra order. When that order
+                    // already consumed the line this queued fallback does nothing.
+                    sequence.run(catoReaction,{allowInspection:true});
+                }
                 return;
             }
             if(!Object.hasOwn(IRIS_FINALE_REQUIRED_LEADERS,unitId))return;
@@ -393,6 +436,8 @@ export function createFinaleFlow(state,api) {
         dispose() {
             active=false;sequence.cancel();epilogue.cancel();disposeRoyal?.();fx?.dispose();
             delete state._campaignCamera;
+            delete state._campaignBlockedEdges;
+            delete state._palacePartitions;
             delete state.airForce;
         }
     };

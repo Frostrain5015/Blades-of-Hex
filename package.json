@@ -18,7 +18,7 @@
     "build-admin-exe": "pkg admin/admin-server.js -t node18-win-x64 -o BladesOfHex-Admin.exe",
     "test": "node test/run-all.mjs",
     "test:quick": "node test/run-all.mjs --quick",
-    "test:iris": "node --test test/irisBloodContract.test.mjs && node test/irisBlood-atlas.mjs && node test/irisBlood-route.mjs && node test/irisBlood-finale.mjs && node test/irisBlood-camera.mjs && node test/irisBlood-effects.mjs && node test/irisBlood-theatre.mjs && node test/irisBlood-overlay.mjs && node test/irisBlood-regent.mjs",
+    "test:iris": "node --test test/irisBloodContract.test.mjs test/irisBlood-cato.test.mjs && node test/irisBlood-atlas.mjs && node test/irisBlood-route.mjs && node test/irisBlood-finale.mjs && node test/irisBlood-camera.mjs && node test/irisBlood-effects.mjs && node test/irisBlood-theatre.mjs && node test/irisBlood-overlay.mjs && node test/irisBlood-regent.mjs && node test/irisBlood-walls.mjs && node test/irisBlood-observer.mjs",
     "test:qixue": "node --test test/qixue.test.mjs && node test/qixue-effects.mjs",
     "selfplay": "node tools/runSelfPlay.mjs"
   },

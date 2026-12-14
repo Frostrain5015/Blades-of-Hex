@@ -1,4 +1,5 @@
 import { HEX_SIZE as H, LOGICAL_H as HEIGHT, LOGICAL_W as WIDTH } from '../../../js/config.js';
+import { createPalaceWallArt } from './palaceWallsArt.js';
 import { createPalaceFloor } from './palaceFloor.js';
 
 const midX=WIDTH/2, midY=HEIGHT/2;
@@ -14,6 +15,7 @@ const minZoom=home.zoom*.8, maxZoom=home.zoom*3;
 export function createPalaceCamera(state) {
     const view = {...home,dx:0,dy:0};
     const art = createPalaceFloor(state);
+    const walls = state._palacePartitions && createPalaceWallArt(state._palacePartitions);
     // The palace is an axial rectangle, not a screen-aligned rectangle.
     // Keep the centre on the board, including its slanted left and right edges.
     // Scripted pans are intentionally not constrained by manual controls.
@@ -60,6 +62,7 @@ export function createPalaceCamera(state) {
             c.restore();
             art.galleries(c);
         },
+        walls,
         floor: art.floor
     };
 }

@@ -37,7 +37,8 @@ try {
         for (const ranged of [false, true]) {
             if (ranged) await loadCommanderFx({ commanderP1: 'berserker' });
             settings.reducedMotion = ranged;
-            const q = -2, r = ranged ? 3 : -2;
+            // Keep the five-hit control in an unobstructed palace room.
+            const q = ranged ? -2 : -6, r = ranged ? 3 : -4;
             const center = get(q, r);
             const origin = get(q - (ranged ? 2 : 1), r);
             const entries = [center, ...HEX_NEIGHBORS.map(([dq,dr]) => get(q + dq, r + dr))];

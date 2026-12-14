@@ -745,6 +745,7 @@ function _renderGame() {
     // 跳过与河段重合的国界：(qa,ra)↔(qb,rb) 边上有河流则跳过，让河段视觉清晰。
     const campNoRiver = _filterEdgesSkippingRivers(campBorderEdges, riverSegments);
     _drawBoardBorders(borderTiles, borderTileMap, _filterEdgesSkippingRivers(districtBorderEdges, riverSegments), campNoRiver);
+    campaignCamera?.walls?.(ctx);
     for (let i = 0, len = tiles.length; i < len; i++) tiles[i].drawFlagPole();
 
     // ── 将领特效图层：ground（地块覆盖层之后、先锋旗立绘之前）──

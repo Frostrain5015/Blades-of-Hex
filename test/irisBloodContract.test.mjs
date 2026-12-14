@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getChronicle } from '../campaign/catalog.js';
 import { springPalaceAmbushes } from '../campaign/content/irisBlood/palaceRules.js';
+import { buildPalacePartitions, palaceWalkDistances } from '../campaign/content/irisBlood/palaceWalls.js';
+import { resolveMovementStep } from '../rules/movement.js';
 const storage = new Map();
 globalThis.localStorage = {
     getItem: key => storage.get(key) ?? null,
@@ -141,4 +143,27 @@ test('palace ambushes track player progress and use nearby empty tiles without o
     assert.ok(raid[0].units.every(u=>u.type==='cavalry'&&u._chapelRaid));
     for(const u of raid[0].units)u.tile.unit=null;
     assert.deepEqual(springPalaceAmbushes(state,flags,spawn,2),[]);
+});
+
+test('palace masonry is bidirectional and leaves a connected board with staggered doorways', ()=>{
+    const tileMap=new Map();
+    for(let q=-9;q<=9;q++)for(let r=-6;r<=6;r++)tileMap.set(q+','+r,{q,r,s:-q-r});
+    const at=(q,r)=>tileMap.get(q+','+r);
+    const layout=buildPalacePartitions(tileMap);
+    const state={tileMap,_campaignBlockedEdges:layout.blocked};
+    assert.equal(layout.walls.length,74);
+    assert.equal(layout.doors.length,18);
+    for(const {a,b} of layout.walls) {
+        assert.equal(resolveMovementStep('infantry',a,b,state).reason,'wall');
+        assert.equal(resolveMovementStep('cavalry',b,a,state).reason,'wall');
+    }
+    for(const {a,b} of layout.doors)assert.equal(resolveMovementStep('infantry',a,b,state).allowed,true);
+    const front=palaceWalkDistances(tileMap,layout.blocked,at(-8,0));
+    assert.equal(front.size,247);
+    assert.equal(front.get(at(6,0)),14);
+    assert.equal(palaceWalkDistances(tileMap,layout.blocked,at(-4,2)).get(at(-3,2)),4);
+    assert.equal(palaceWalkDistances(tileMap,layout.blocked,at(4,-2)).get(at(4,2)),8);
+    assert.equal(palaceWalkDistances(tileMap,layout.blocked,at(-5,4)).get(at(8,3)),14);
+    assert.equal(resolveMovementStep('infantry',at(-4,2),at(-3,2),{tileMap}).allowed,true,
+        'unrelated boards gain no walls');
 });

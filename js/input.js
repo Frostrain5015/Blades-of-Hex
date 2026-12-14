@@ -202,6 +202,9 @@ function _getInputTargetingPreview(cardTargeting, myCamp) {
 }
 
 function _isLocalActionTurn() {
+    // The palace timeline can remain active while the camera and private
+    // inspection HUD are free. It never gives control of a scripted faction.
+    if (gameState._campaignCamera && (gameState._campaignSequence || gameState._campaignInputLock)) return false;
     if (gameState._replayMode || gameState.gameOver || campToKey(gameState.currentCamp) === 'neutral') return false;
     const myCamp = _getMyCampInput();
     if (!myCamp) return false;
@@ -842,6 +845,7 @@ function _syncBoardActionBar() {
 }
 
 function _activateBoardAction(action) {
+    if (action.kind !== 'toggleAirView' && !_isLocalActionTurn()) return;
     if (action.kind === 'toggleAirView') {
         if (gameState.gameOver) return;
         gameState.airViewActive = !gameState.airViewActive;
@@ -2674,7 +2678,7 @@ function bindCameraControls(toCanvas, hover) {
         const camera = activeCamera();
         suppressClick = !camera;
         if (!camera) return;
-        press = { id: e.pointerId, camera, startX: e.clientX, startY: e.clientY, last: toCanvas(e) };
+        press = { id: e.pointerId, camera, turn: gameState.turnCounter, startX: e.clientX, startY: e.clientY, last: toCanvas(e) };
         canvas.setPointerCapture(e.pointerId);
     });
 
@@ -2700,7 +2704,10 @@ function bindCameraControls(toCanvas, hover) {
     canvas.addEventListener('pointermove', trackPress);
     canvas.addEventListener('pointerup', e => {
         if (e.pointerId !== press?.id) return;
+        const turnChanged = press.turn !== gameState.turnCounter;
         trackPress(e);
+        // A press begun as an observer must never become an order on release.
+        if (turnChanged) suppressClick = true;
         press = null;
         if (suppressClick && activeCamera()) hover(e);
     });
@@ -2823,8 +2830,6 @@ export function initInput() {
 
     canvas.addEventListener('click', (e) => {
         if (gameState.gameOver) return;
-        // 新的棋盘点击覆盖尚未开火的连招攻击段
-        cancelPendingChainAttack();
         const { x: clickX, y: clickY } = toLogical(e);
 
         const clickedTile = getTileAtPixel(clickX, clickY);
@@ -2833,6 +2838,19 @@ export function initInput() {
         if (gameState.tutorialMode && gameState.tutorialStep && gameState.campaignMode) {
             if (!campaignValidateCanvasClick(clickedTile)) return;
         }
+        // View-only clicks resolve before every queued attack, card, royal
+        // order and city action. Only a stable local inspection target is set.
+        if (!_isLocalActionTurn()) {
+            const tile = clickedTile === gameState.selectedTile ? null : clickedTile;
+            gameState.airViewActive = false;
+            clearselection();
+            gameState.selectedTile = tile;
+            if (tile) showSelectionHudForTile(tile);
+            else hideSelectionHud();
+            return;
+        }
+        // 新的己方棋盘点击覆盖尚未开火的连招攻击段
+        cancelPendingChainAttack();
         if (!clickedTile) {
             if (gameState.cardTargeting) { cancelCardTargeting(); return; }
             if (gameState.cardStackExpanded) { gameState.cardStackExpanded = false; return; }
@@ -2950,15 +2968,6 @@ export function initInput() {
             if (gameState.selectedUnit) deselectUnit(); else clearselection();
             hideSelectionHud();
             gameState.selectedTile = null;
-            return;
-        }
-
-        // 对手回合 / AI 回合：只允许查看可见地块，不允许操作
-        if (!_isLocalActionTurn()) {
-            gameState.airViewActive = false;
-            clearselection();
-            gameState.selectedTile = clickedTile;
-            showSelectionHudForTile(clickedTile);
             return;
         }
 
@@ -3099,6 +3108,11 @@ export function initInput() {
         gameState.hoveredTile = getTileAtPixel(mouseX, mouseY);
 
         const hovered = gameState.hoveredTile;
+        if (gameState._campaignCamera && !_isLocalActionTurn()) {
+            const visible = hovered?.unit && isUnitVisibleToCamp(hovered.unit, getViewingCamp(), gameState);
+            canvas.style.cursor = visible ? 'pointer' : 'grab';
+            return;
+        }
         if (hovered) {
             if (gameState.cardTargeting) {
                 const myCamp = _getMyCampInput();
@@ -3167,7 +3181,7 @@ export function initKeyboard() {
                 : RECRUITMENT_OPTIONS.find(option => option.shortcut === e.key);
             if (recruitmentOption) {
                 e.preventDefault();
-                recruitUnit(recruitmentOption.type);
+                if (_isLocalActionTurn()) recruitUnit(recruitmentOption.type);
                 return;
             }
         }

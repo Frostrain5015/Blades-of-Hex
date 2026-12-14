@@ -4,9 +4,10 @@ import { gameState } from '../../../js/state.js';
 import { DECK_COMPOSITION } from '../../../rules/constants.js';
 import { syncCityHpMirrors } from '../../../rules/citySiege.js';
 import { IRIS_BLOOD_ID, IRIS_BLOOD_STORAGE_KEY } from './chronicle.js';
-import { IRIS_FINALE_REQUIRED_LEADERS, IRIS_FINALE_DEFEAT_CONDITION } from './finaleConditions.js';
+import { IRIS_FINALE_LEADERS, IRIS_FINALE_DEFEAT_CONDITION, applyCatoPenalty } from './finaleConditions.js';
 import { createFinaleFlow } from './finaleFlow.js';
 import { prepareKing } from './royal.js';
+import { buildPalacePartitions } from './palaceWalls.js';
 import { createPalaceCamera } from './palace.js';
 import { setPhase } from './palaceRules.js';
 
@@ -41,10 +42,10 @@ const scenario = scenarioFromConfig({
     diplomacy:{crown:{petra:'ally',guard:'enemy'},petra:{crown:'ally',guard:'enemy'},guard:{crown:'enemy',petra:'enemy'}},
     gold:{crown:24,petra:0,guard:24}, hands:{crown:[],petra:[],guard:[]},
     storyCommanders:[
-        {id:'adrian',name:IRIS_FINALE_REQUIRED_LEADERS.adrian,portrait:'adrian'},
-        {id:'marcus',name:IRIS_FINALE_REQUIRED_LEADERS.marcus,archetype:'centurion'},
-        {id:'agrius',name:IRIS_FINALE_REQUIRED_LEADERS.agrius,archetype:'berserker'},
-        {id:'cato',name:IRIS_FINALE_REQUIRED_LEADERS.cato,archetype:'minister'},
+        {id:'adrian',name:IRIS_FINALE_LEADERS.adrian,portrait:'adrian'},
+        {id:'marcus',name:IRIS_FINALE_LEADERS.marcus,archetype:'centurion'},
+        {id:'agrius',name:IRIS_FINALE_LEADERS.agrius,archetype:'berserker'},
+        {id:'cato',name:IRIS_FINALE_LEADERS.cato,archetype:'minister'},
         {id:'severus',name:'塞维鲁',archetype:'advisor'}
     ],
     board:{
@@ -82,7 +83,7 @@ const scenario = scenarioFromConfig({
     ],
     objectives:{
         throne:{title:'击败塞维鲁',detail:'夺取王室御库可削弱增援。阿德里安可以治疗并解除友军控制。'+IRIS_FINALE_DEFEAT_CONDITION,main:true,active:true},
-        chapel:{title:conditions[0].text,detail:'卡托始终驻守圣堂。佩特拉先协助东进，遇骑兵突袭后撤回守卫圣堂。',active:true,main:false},
+        chapel:{title:conditions[0].text,detail:'卡托留守圣堂。佩特拉先协助东进，遇骑兵突袭后撤回守卫圣堂。',active:true,main:false},
         time:{title:conditions[1].text,detail:'超过 18 回合仍可完成任务。',active:true,main:false}
     },
     optionalObjectives:conditions,
@@ -93,6 +94,14 @@ const scenario = scenarioFromConfig({
 export default {
     ...scenario,
     battleBgm: 'iris_finale_bgm',
+    calculateResult(victory, api) {
+        return applyCatoPenalty(scenario.calculateResult(victory, api), gameState._campaignFlags);
+    },
+    resultText(victory, res, reason) {
+        const text = scenario.resultText(victory, res, reason);
+        if (!victory || res.catoPenalty == null) return text;
+        return text + (res.catoPenalty ? '卡托阵亡，扣除一星。' : '卡托阵亡，保留通关的一星。');
+    },
     portraits:['adrian','centurion','berserker','minister','advisor','npcMale'],
     buildBattlefield() {
         const built = scenario.buildBattlefield();
@@ -106,6 +115,8 @@ export default {
             const j=state.rng.int(i+1);
             [state.cardDrawPile[i],state.cardDrawPile[j]]=[state.cardDrawPile[j],state.cardDrawPile[i]];
         }
+        state._palacePartitions = buildPalacePartitions(state.tileMap);
+        state._campaignBlockedEdges = state._palacePartitions.blocked;
         state._campaignCamera = createPalaceCamera(state);
         const outer = state.tileMap.get('-2,0');
         outer._campaignMaxHp = outer.maxHp = outer.hp = 260;

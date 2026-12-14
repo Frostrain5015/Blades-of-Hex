@@ -2,7 +2,7 @@
 // execution validation. Presentation code must not duplicate these checks.
 import { HEX_NEIGHBORS } from './hex.js';
 import { canonicalRiverSegmentKey } from './hydrography.js';
-import { getTileSurface, isLandTile, isWaterTile, SURFACE_KIND, tileCoordinateKey } from './surfaces.js';
+import { canonicalHexEdgeKey, getTileSurface, isLandTile, isWaterTile, SURFACE_KIND, tileCoordinateKey } from './surfaces.js';
 import { UNIT_CONFIG } from './units.js';
 import { isRiverSegmentFlooded } from './riverGate.js';
 
@@ -78,8 +78,12 @@ export function getTransportBaseDefense(unit) {
         : TRANSPORT_RULES.baseDefense;
 }
 
-export function canUnitAssaultOccupiedTile(unit, targetTile) {
-    return !!unit && !!targetTile;
+export function isBoardWallBetween(state, fromTile, toTile) {
+    return state?._campaignBlockedEdges?.has(canonicalHexEdgeKey(fromTile,toTile)) === true;
+}
+
+export function canUnitAssaultOccupiedTile(unit, targetTile, state = null) {
+    return !!unit && !!targetTile && !isBoardWallBetween(state,unit.tile,targetTile);
 }
 
 export function isPortTile(tile, state = null) {
@@ -201,6 +205,9 @@ export function resolveRiverMovement(fromTile, toTile, state = null) {
 export function resolveMovementStep(unitOrType, fromTile, toTile, state = null, options = {}) {
     if (neighborIndex(fromTile, toTile) < 0) {
         return Object.freeze({ allowed: false, reason: 'not-adjacent', cost: Infinity, requiresFullCost: true });
+    }
+    if (isBoardWallBetween(state,fromTile,toTile)) {
+        return Object.freeze({ allowed: false, reason: 'wall', cost: Infinity, requiresFullCost: true });
     }
     if (!canTraverseSurfaceBoundary(unitOrType, fromTile, toTile, state)) {
         return Object.freeze({ allowed: false, reason: 'surface', cost: Infinity, requiresFullCost: true });

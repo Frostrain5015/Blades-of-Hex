@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { qixueFan, qixueFacing, qixueTargets } from '../rules/qixue.js';
 import { HEX_NEIGHBORS } from '../rules/hex.js';
+import { canonicalHexEdgeKey } from '../rules/surfaces.js';
 
 const target = { q: 4, r: -7 };
 function shift(origin, direction, steps = 1) {
@@ -52,4 +53,16 @@ test('中立 AI 的泣血仍限于中立管区', () => {
     }
     const hits = [...qixueTargets(state, { camp }, shift(target, 3), target)];
     assert.deepEqual(hits.map(h => h.multiplier), [.66]);
+});
+
+test('宫墙挡住近战扇刃，但不挡炮兵的溅射', () => {
+    const origin=shift(target,3);
+    const rear={...shift(target,0),unit:{camp:'guard',hp:100}};
+    const side={...shift(target,1),unit:{camp:'guard',hp:100}};
+    const state={tileMap:new Map([[key(rear),rear],[key(side),side]]),
+        factions:{crown:{},guard:{}},diplomacy:{crown:{guard:'enemy'}},
+        _campaignBlockedEdges:new Set([canonicalHexEdgeKey(target,rear)])};
+    const hit=type=>[...qixueTargets(state,{type,camp:'crown',tile:origin},origin,target)].map(h=>h.multiplier);
+    assert.deepEqual(hit('infantry'),[.38]);
+    assert.deepEqual(hit('archer'),[.66,.38]);
 });

@@ -115,6 +115,7 @@ import {
 import {
     areCommanderMechanicsSuppressed,
     canUnitAssaultOccupiedTile,
+    isBoardWallBetween,
     canUnitOccupyTile,
     getTransportBaseDefense,
     isEmbarkableLandUnit,
@@ -2422,12 +2423,12 @@ if (unit._specializationAttackSpent) return [];
     const targets = surfaceLegal ? gameState.tiles.filter(tile => {
         const distance = hexDistance(tile, startTile);
         return distance >= minimumRange && distance <= range
-            && (isRanged || !resolveRiverMovement(startTile, tile, gameState).blocked) && (
+            && (isRanged || (!isBoardWallBetween(gameState,startTile,tile) && !resolveRiverMovement(startTile, tile, gameState).blocked)) && (
             (tile.unit
                 && canAttack(gameState, unit.camp, tile.unit.camp)
                 && tile.unit._campaignTargetable !== false
                 && canUnitTargetUnit(unit, tile.unit, gameState)
-                && (isRanged || canUnitAssaultOccupiedTile(unit, tile)))
+                && (isRanged || canUnitAssaultOccupiedTile(unit, tile, gameState)))
             || isSiegeableCityTile(unit, tile, gameState)
         ) && canNeutralAttackTile(gameState, unit, tile);
     }) : [];
@@ -3389,7 +3390,7 @@ function _attackUnit(attackerUnit, targetUnit, options) {
             const targetTile = targetUnit.tile;
             if (!holdPosition && !isRangedCombatAttack(attackerUnit)
                 && !attackerUnit._imprisoned && !attackerUnit._isImmobile
-                && canUnitAssaultOccupiedTile(attackerUnit, targetTile)
+                && canUnitAssaultOccupiedTile(attackerUnit, targetTile, gameState)
                 && canUnitOccupyTile(attackerUnit, targetTile, gameState)
                 && !isCitySiegeBlocked(targetTile, attackerUnit.camp, gameState)) {
                 attackerUnit.tile.unit = null;
