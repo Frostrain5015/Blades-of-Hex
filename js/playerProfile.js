@@ -12,6 +12,7 @@ const LEGACY_KEYS = [
 let _profile = emptyProfile();
 let _mode = 'guest';
 let _readyPromise = null;
+let _serverReadFailed = false;
 let _writeQueue = Promise.resolve();
 
 function emptyProfile() {
@@ -77,7 +78,13 @@ async function fetchServerProfile(token) {
             signal: controller.signal
         });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return normalizeProfile(await response.json());
+        const profile = await response.json();
+        // PUT replaces every campaign, so never normalize an invalid cloud response
+        // to an empty save and then upload it as the player's authoritative profile.
+        if (!isRecord(profile) || Number(profile.schemaVersion) !== PROFILE_SCHEMA_VERSION || !isRecord(profile.campaigns)) {
+            throw new Error('Invalid player profile');
+        }
+        return normalizeProfile(profile);
     } finally {
         clearTimeout(timer);
     }
@@ -85,9 +92,9 @@ async function fetchServerProfile(token) {
 
 export function ensurePlayerProfileReady() {
     if (_readyPromise) return _readyPromise;
-    clearLegacyDataOnce();
     const token = getToken();
     if (!token) {
+        clearLegacyDataOnce();
         _mode = 'guest';
         _profile = readGuestProfile();
         _readyPromise = Promise.resolve(_profile);
@@ -95,9 +102,11 @@ export function ensurePlayerProfileReady() {
     }
 
     _mode = 'frost';
+    _serverReadFailed = true;
     _readyPromise = fetchServerProfile(token)
         .then(profile => {
             _profile = profile;
+            _serverReadFailed = false;
             return _profile;
         })
         .catch(error => {
@@ -108,7 +117,12 @@ export function ensurePlayerProfileReady() {
     return _readyPromise;
 }
 
+export function playerProfileReadFailed() {
+    return _serverReadFailed;
+}
+
 function queueServerWrite() {
+    if (_serverReadFailed) return;
     const token = getToken();
     if (!token) return;
     const snapshot = clone(_profile);
@@ -129,6 +143,12 @@ function queueServerWrite() {
 function commit() {
     if (_mode === 'guest') persistGuestProfile();
     else queueServerWrite();
+}
+
+// A full-document transition must not race the next page's GET of the same
+// Frost profile. Guest saves are synchronous and resolve immediately.
+export function waitForPlayerProfileWrites() {
+    return _writeQueue;
 }
 
 export function readCampaignProfile(storageKey) {
@@ -155,5 +175,3 @@ export function writeStandardFlagPreference(factionKey, preference) {
 export function getPlayerProfileMode() {
     return _mode;
 }
-
-clearLegacyDataOnce();

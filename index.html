@@ -88,7 +88,7 @@
                         <button class="hero-btn hero-btn-campaign" id="campaignBtn">
                             <span class="hero-btn-icon">📕</span>
                             <span class="hero-btn-content">
-                                <span class="hero-btn-title">将星列传</span>
+                                <span class="hero-btn-title">染血的鸢尾花</span>
                             </span>
                             <span class="hero-btn-arrow">→</span>
                         </button>
@@ -107,17 +107,6 @@
                             <span class="hero-btn-arrow">→</span>
                         </button>
                     </div>
-                </div>
-
-                <!-- 单人战役：传记线与关卡二级菜单 -->
-                <div id="campaignLobbyContent" class="lobby-view campaign-lobby-view">
-                    <div class="mp-topbar campaign-topbar">
-                        <button id="campaignBackBtn" class="mp-nav-btn">← 返回上级</button>
-                        <span class="mp-topbar-title">将星列传</span>
-                        <span class="campaign-progress-mark" id="campaignProgressMark">当前进度 0%</span>
-                    </div>
-                    <!-- 传记卡与关卡卡由 campaign/lobby.js 依 catalog 数据驱动生成 -->
-                    <div id="campaignChronicleList" class="campaign-chronicle-list"></div>
                 </div>
 
                 <!-- 联机大厅 -->
@@ -206,13 +195,8 @@
                 <div class="hero-portrait-frame">
                     <img id="heroPortraitA" class="hero-portrait active" src="" alt="" />
                     <img id="heroPortraitB" class="hero-portrait" src="" alt="" />
-                    <!-- 传记海报（战役子菜单展示，非战役页隐藏） -->
-                    <img id="campaignPoster" class="campaign-poster" src="" alt="" />
                     <div class="hero-portrait-overlay"></div>
                     <div class="hero-portrait-glow"></div>
-                    <!-- 单人战役大厅：切换上一部/下一部将星列传（默认隐藏，进入战役页显示） -->
-                    <button id="campaignChroniclePrevBtn" class="chronicle-nav-btn prev" type="button" aria-label="上一部将星列传">‹</button>
-                    <button id="campaignChronicleNextBtn" class="chronicle-nav-btn next" type="button" aria-label="下一部将星列传">›</button>
                 </div>
             </div>
         </div>
@@ -703,30 +687,6 @@
         <div id="factionListBody" class="faction-list-body"></div>
     </section>
 </div>
-
-<div id="campaignCollectiblesOverlay" aria-hidden="true">
-    <section id="campaignCollectiblesPanel" class="campaign-collectibles-panel" role="dialog" aria-modal="true" aria-labelledby="campaignCollectiblesTitle">
-        <header class="campaign-collectibles-header">
-            <div>
-                <span class="campaign-collectibles-kicker">CHRONICLE ARCHIVE</span>
-                <h3 id="campaignCollectiblesTitle">收藏物陈列</h3>
-            </div>
-            <button id="campaignCollectiblesCloseBtn" class="campaign-collectibles-close" type="button" aria-label="关闭收藏物陈列">×</button>
-        </header>
-        <div id="campaignCollectiblesGrid" class="campaign-collectibles-grid"></div>
-        <div id="campaignCollectibleDetail" class="campaign-collectible-detail" aria-live="polite">
-            <span id="campaignCollectibleDetailEmoji" class="campaign-collectible-detail-emoji">❔</span>
-            <div>
-                <strong id="campaignCollectibleDetailName">尚未选择收藏物</strong>
-                <p id="campaignCollectibleDetailDescription">选中一件藏品，查看调查地点。</p>
-            </div>
-        </div>
-        <div class="campaign-dossier" id="campaignDossier" aria-live="polite" hidden></div>
-        <details class="campaign-dossier campaign-hearing" id="campaignHearing" hidden></details>
-    </section>
-</div>
-
-
 
 <!-- 阵营揭示遮罩 -->
 <div id="factionReveal">

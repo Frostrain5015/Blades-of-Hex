@@ -147,6 +147,7 @@ export function createMatchState() {
         // 单人战役拥有独立的任务裁决；tutorialMode 仅可作为关卡前半段的输入引导锁。
         campaignMode: false,
         campaignId: null,
+        _irisMedals: null,
         scenarioId: null,
         campaignPhase: '',
         localPlayerCampKey: 'player1',
@@ -280,6 +281,7 @@ export function resetMatchState(match) {
     match.tutorialTargets = null;
     match.campaignMode = false;
     match.campaignId = null;
+    match._irisMedals = null;
     match.scenarioId = null;
     match.campaignPhase = '';
     match.localPlayerCampKey = 'player1';
@@ -619,6 +621,7 @@ export function serializeMatchState(match) {
         victoryCampKey: match.victoryCamp ? _campToKey(match.victoryCamp) : null,
         campaignMode: !!match.campaignMode,
         campaignId: match.campaignId || null,
+        ...(match.campaignId === 'iris-blood' && match._irisMedals ? { irisMedals: [...match._irisMedals] } : {}),
         scenarioId: match.scenarioId || null,
         campaignPhase: match.campaignPhase || '',
         localPlayerCampKey: match.localPlayerCampKey || 'player1',
@@ -796,6 +799,7 @@ export function restoreMatchState(match, data, deps) {
     match._droneDeployCount = data.droneDeployCount || {};
     match._colonelAirStacks = data.colonelAirStacks || {};
     match._aureliaOathUsed = data.aureliaOathUsed || {};
+    match._irisMedals = Array.isArray(data.irisMedals) ? [...data.irisMedals] : null;
     match._pendingAureliaOathEvents = [];
     match._eagleSynergy = Object.fromEntries(Object.entries(data.eagleSynergy || {})
         .map(([campKey, meter]) => [campKey, {

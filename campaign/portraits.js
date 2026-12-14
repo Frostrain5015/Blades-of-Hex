@@ -1,6 +1,11 @@
 // 战役对白可用的非将领立绘。键名是 JSON 剧本的稳定公开接口，
 // 资源路径集中在此，避免剧情模块和 UI 各自硬编码中文文件名。
 export const NPC_DIALOGUE_PORTRAITS = Object.freeze({
+    adrian: Object.freeze({
+        label: '阿德里安',
+        source: 'img/commander/阿德里安.webp',
+        transparentSource: 'img/commander_tr/阿德里安.webp'
+    }),
     npcMale: Object.freeze({
         label: 'NPC 男性（兜底立绘）',
         source: 'img/commander/NPC男.webp',

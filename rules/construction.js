@@ -1,3 +1,4 @@
+import { getIrisAirfieldBaseCost } from './irisBloodMedals.js';
 import { campToKey } from './camps.js';
 import { hexDistance } from './hex.js';
 import { isBuildingUnit, DEFENSE_BUILDING_MIN_DISTANCE } from './units.js';
@@ -54,7 +55,7 @@ export function constructionCost(kind, builder = null, cityTile = null, state = 
     if (!config) return Infinity;
     const camp = builder?.camp || (kind === 'airfield' ? cityTile?.camp : state?.currentCamp);
     const baseCost = kind === 'airfield'
-        ? getCulturalAirfieldCost(config.cost, state, camp)
+        ? getCulturalAirfieldCost(getIrisAirfieldBaseCost(config.cost, state, camp), state, camp)
         : config.cost;
     const engineerPresent = builder?.commander === 'engineer'
         || (kind === 'airfield' && cityTile?.unit?.commander === 'engineer');

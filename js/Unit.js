@@ -1,3 +1,4 @@
+import { getIrisNavalMedalBonus, getIrisArtillerySiegeBonus, getIrisAirDamageBonus } from '../rules/irisBloodMedals.js';
 import { CAMP, campToKey } from '../rules/camps.js';
 import {
     UNIT_CONFIG,
@@ -255,6 +256,9 @@ export class Unit {
         const old = this._morale;
         const normalized = Math.max(0, Math.min(3, Math.round(Number(v) || 0)));
         this._morale = normalized;
+        if (this._irisWhisperUntil && !this._applyingFlankingMorale && normalized !== 1) {
+            delete this._irisWhisperUntil;
+        }
         // 攻心等效果更新基础士气，阵型惩罚继续作用于显示和战斗使用的数值。
         if (!this._applyingFlankingMorale && Number.isFinite(this._flankingMoraleBase)) {
             this._flankingMoraleBase = normalized;
@@ -329,9 +333,9 @@ export class Unit {
             const morale = MORALE_CONFIG[this.morale];
             effects.push({
                 label: morale.name,
-                desc: morale.desc,
+                desc: this._irisWhisperUntil > curRound ? '蛊惑人心：攻击力降低20%，防御力降低20%' : morale.desc,
                 color: morale.color,
-                remaining: this.moralePenaltyUntil - curRound
+                remaining: Math.min(this._irisWhisperUntil ? 2 : Infinity,this.moralePenaltyUntil - curRound)
             });
         }
 
@@ -512,6 +516,10 @@ export class Unit {
     getCampaignDefenseBonus(attacker = null) {
         const mods = this.getCampaignEffectMods();
         let percent = mods.defPct;
+        // The regent's whisper is stronger than ordinary morale loss. A kill
+        // restoring base morale removes both penalties immediately.
+        if (this._irisWhisperUntil && getBaseMorale(this) === 1 && _gameState
+            && this._irisWhisperUntil > getRoundIndex(_gameState)) percent -= 20;
         if (attacker) {
             const attackerBase = getUnitBaseType(attacker);
             const melee = attackerBase === 'infantry' || attackerBase === 'cavalry';
@@ -587,7 +595,7 @@ export class Unit {
             ? AURELIA_OATH_EFFECT.attackBonusPct
             : 0;
         if (this.type === 'carrier') {
-            return Math.round((this.config.attack + (this._rankPanelAttackBonus || 0)) * (1 + aureliaOathBonus + getNeverSurrenderAttackBonus(_gameState, this.camp)));
+            return Math.round((this.config.attack + (this._rankPanelAttackBonus || 0)) * (1 + aureliaOathBonus + getIrisNavalMedalBonus(_gameState, this) + getNeverSurrenderAttackBonus(_gameState, this.camp)));
         }
         const auraAtk = getCommanderAuraAttackBonus(this);
         let base;
@@ -607,7 +615,7 @@ export class Unit {
         const mods = this.getCampaignEffectMods();
         // 士气：①攻击乘区直接百分比加成（±20%），HUD 攻击值、攻城、反击统一生效
         const moraleMulti = isMechanicEnabled(_gameState, 'morale') ? 1 + (MORALE_CONFIG[this.morale]?.atkBonus || 0) : 1;
-        return Math.round((base * (1 + mods.atkPct / 100 + aureliaOathBonus + getNeverSurrenderAttackBonus(_gameState, this.camp)) + mods.atkFlat) * moraleMulti);
+        return Math.round((base * (1 + mods.atkPct / 100 + aureliaOathBonus + getIrisNavalMedalBonus(_gameState, this) + getNeverSurrenderAttackBonus(_gameState, this.camp)) + mods.atkFlat) * moraleMulti);
     }
 
     getEffectiveRange() {
@@ -805,7 +813,7 @@ export class Unit {
         }
         defSum += getCommanderAuraDefenseBonus(defender);
         defSum += defender.getCampaignDefenseBonus(attacker);
-        defSum += getFellowRobeDefenseBonus(defender, _gameState);
+        defSum += getFellowRobeDefenseBonus(defender, _gameState) + getIrisNavalMedalBonus(_gameState, defender);
         if (hasAureliaOathEffect(defender, _gameState)) defSum += AURELIA_OATH_EFFECT.defenseBonusPct;
         defSum += getNeverSurrenderStatBonus(_gameState, defender.camp);
         // 对普通防御项（Terrain/Unit/City 等）先结算破甲，再扣除焦土破防并叠加防空层
@@ -871,7 +879,8 @@ export class Unit {
                 this,
                 targetUnit,
                 1,
-                carrierRankBonus + colonelBonus + aureliaOathBonus + neverSurrenderBonus,
+                carrierRankBonus + colonelBonus + aureliaOathBonus + neverSurrenderBonus
+                    + getIrisNavalMedalBonus(gs, this) + getIrisAirDamageBonus(gs, this.camp, 'strafe'),
                 false,
                 false,
                 true,
@@ -944,7 +953,7 @@ export class Unit {
             this,
             targetUnit,
             options?.baseMulti || 1,
-            cavBonus + assaultBonus + cannonSiegeBonus + antiSubBonus + fleetBonus + supportLandBonus + submergedBonus + weatherBonus,
+            cavBonus + assaultBonus + cannonSiegeBonus + getIrisArtillerySiegeBonus(gs, this, isStrongpointTarget(targetUnit), getUnitBaseType(this)) + antiSubBonus + fleetBonus + supportLandBonus + submergedBonus + weatherBonus,
             false,
             false,
             false,
@@ -1430,7 +1439,7 @@ export class Unit {
                 unit: this, until: this._deferImpactFxUntil,
                 onImpact: _emitDeathFx
             });
-        } else {
+        } else if (!this._campaignDeathScene) {
             _emitDeathFx();
         }
         emit('match:unitKilled', deathSnapshot);

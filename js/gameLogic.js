@@ -1,6 +1,7 @@
 import { UNIT_CONFIG, hexDistance, invalidateBoard, HEX_NEIGHBORS, TERRAIN_CONFIG, calcIncome, WEATHER_CYCLE, TACTICAL_CARD_CONFIG, CARD_SYSTEM_CONFIG, DECK_COMPOSITION, SKIRMISH_EXTRAS, VILLAGE_GOLD, applyNeutralEconomyRate, VILLAGE_MIN_DIST, HEX_SIZE, COLONEL_CARDS, COLONEL_CARD_GOLD, COMMANDER_REROLL_COST, getRound, getRoundIndex, getFactionCount } from './config.js';
 import { allCommanders as COMMANDER_CONFIG } from '../commander/index.js';
-import { isStrongpointTarget, isBuildingUnit, isStaticBattleStructure, canUnitBeRecruitedAtSite, isUniqueCultureUnit, getAttackRangeCap, getMinimumAttackRange, getUniqueRecruitmentLimit, getUniqueRecruitmentStatus, countLivingUnitsOfType } from '../rules/units.js';
+import { applyIrisSecondAction, getIrisArtillerySiegeBonus, getIrisDrawBaseCost, getIrisAirDamageBonus, getIrisNavalMedalBonus } from '../rules/irisBloodMedals.js';
+import { getUnitBaseType, isStrongpointTarget, isBuildingUnit, isStaticBattleStructure, canUnitBeRecruitedAtSite, isUniqueCultureUnit, getAttackRangeCap, getMinimumAttackRange, getUniqueRecruitmentLimit, getUniqueRecruitmentStatus, countLivingUnitsOfType } from '../rules/units.js';
 import {
     calculateCityStructureDamage,
     damageCityPool,
@@ -742,7 +743,7 @@ export function drawCard(camp) {
     if (gameState.playerHands[campKey].length >= maxHand) {
         notifyRule(`当前手牌队列已满`, 'error'); return null;
     }
-    const drawCost = getHistoricalCost(gameState.playerDrawsThisTurn[campKey] === 0 ? CARD_SYSTEM_CONFIG.drawCost : CARD_SYSTEM_CONFIG.drawCost * 2, gameState, camp);
+    const drawCost = getHistoricalCost(getIrisDrawBaseCost(gameState.playerDrawsThisTurn[campKey] === 0 ? CARD_SYSTEM_CONFIG.drawCost : CARD_SYSTEM_CONFIG.drawCost * 2, gameState, camp), gameState, camp);
     if (gameState.playerGold[campKey] < drawCost) {
         notifyRule(`资金不足`, 'error'); return null;
     }
@@ -1461,7 +1462,11 @@ function _resolveFrenchHeavyCannonTurnStartVolley(startingCamp, impactAt) {
 }
 
 async function _doEndTurnPhase() {
-    return withMatchAction('endTurn', () => resolveEndTurnPhase());
+    const result = withMatchAction('endTurn', () => resolveEndTurnPhase());
+    // Story-driven turns can queue a second sequence (e.g. a counterattack
+    // starts an intermission). Drain the live tail before advancing camps.
+    while (gameState._campaignSequence) await gameState._campaignSequence;
+    return result;
 }
 
 function resolveEndTurnPhase() {
@@ -1802,6 +1807,7 @@ function resolveEndTurnPhase() {
 }
 
 export async function endTurn(options = {}) {
+    if (gameState._campaignSequence) return;
     if (gameState._replayMode || gameState.gameOver || _turnProcessing) return;
     // 网络游戏中仅当前回合方可结束回合
     if (isNetworkGame() && !isMyTurn(gameState.currentCamp)) return;
@@ -2131,6 +2137,7 @@ export function recruitUnit(type) {
 
     gameState.playerGold[currentPlayerKey] -= effectiveCost;
     const recruitedUnit = new Unit(type, gameState.currentCamp, selectedCityTile, true);
+    if (gameState._royalOrder) emit('match:unitRecruited', { unit: recruitedUnit });
     if (getArtilleryCostDiscount(gameState, gameState.currentCamp, type) > 0) presentHistoricalPassive('soviet', selectedCityTile);
     if (shoreBatteryRecruit) {
         recruitedUnit._isImmobile = true;
@@ -2246,6 +2253,7 @@ function _isInEnemyZoC(tile, friendlyCamp, movingUnit = null, ignoreHiddenEnemie
 // BFS pathfinding. The fog-safe presentation pass ignores information supplied
 // only by unseen units so the range silhouette cannot disclose an ambush.
 function _computeMovableTiles(unit, fogSafePreview = false, breachedCity = null) {
+    if (unit._campaignCanMove === false) return { tiles: [], parents: new Map() };
     // 无人机：实时检查信号范围，同步士气状态（不刷新其他无人机）
     if (unit._isDrone) {
         const inSignal = isDroneInSignal(gameState, unit);
@@ -2384,6 +2392,7 @@ function _getMovableTiles(unit) {
 }
 
 export function getAttackableTiles(unit, { forAiAction = false, automaticHeavyCannon = false, previewHeavyCannon = false, ignoreHeavyCannonAutoFiredLimit = false } = {}) {
+    if (unit._campaignCanAttack === false) return [];
     if (unit.type === 'carrier' && isNeutralAi(unit.camp)) return [];
     if (unit.type === 'fr_heavy_cannon' && !previewHeavyCannon
         && (!automaticHeavyCannon || !isHeavyCannonDeployed(unit))) return [];
@@ -2711,7 +2720,7 @@ function _moveUnit(unit, targetTile) {
     if (unit.remainingMP > 0) {
         gameState.movableTiles = getMovableTiles(unit);
         gameState.selectionTime = performance.now();
-    } else if (gameState.attackableTiles.length === 0) {
+    } else if (gameState.attackableTiles.length === 0 && unit._royalBadge !== 'king') {
         unit.canAct = false;
         clearselection({ preserveInspection: gameState.aiActing });
     }
@@ -3363,7 +3372,8 @@ function _attackUnit(attackerUnit, targetUnit, options) {
                 }
                 _ctrCmdFxData = _atkCmdFxCapture;
             }
-            if (!atkCmdResult || !atkCmdResult.canActAgain) {
+            if (atkCmdResult?.canActAgain) applyIrisSecondAction(gameState, attackerUnit);
+            else {
                 const canLightCavalryWithdraw = attackerUnit.specializationKey === 'lightCavalry' && attackerUnit.remainingMP > 0;
                 attackerUnit.canAct = canLightCavalryWithdraw;
                 if (canLightCavalryWithdraw) attackerUnit._specializationAttackSpent = true;
@@ -3427,6 +3437,7 @@ function _attackUnit(attackerUnit, targetUnit, options) {
             const specializationKillHeal = attackerUnit.getSpecializationAbility?.('killHeal') || 0;
             if (specializationKillHeal > 0) attackerUnit.heal(Math.round(attackerUnit.maxHp * specializationKillHeal));
             const canActAgain = (killResult && killResult.canActAgain) || (atkCmdResult && atkCmdResult.canActAgain);
+            if (canActAgain) applyIrisSecondAction(gameState, attackerUnit);
             const ambushKillRefund = ambush && !attackDodged ? (GUERRILLA_CONCEALMENT_CONFIG.ambushKillMovementRefund || 0) : 0;
             if (!canActAgain) {
                 if (ambushKillRefund > 0) {
@@ -3609,7 +3620,7 @@ export function updateDistrictColor(cityTile, camp, attackerUnit = null) {
 
     cityTile.setCampWithFade(camp);
     if (cityTile.installation) cityTile.installation.campKey = _campKey(camp);
-    const nextMaxHp = getCityMaxHp(cityTile.cityRadius ?? 0, gameState, camp);
+    const nextMaxHp = cityTile._campaignMaxHp ?? getCityMaxHp(cityTile.cityRadius ?? 0, gameState, camp);
     if (Number.isFinite(nextMaxHp) && nextMaxHp > 0 && nextMaxHp !== cityTile.maxHp) {
         const hpRatio = cityTile.maxHp > 0 ? (cityTile.hp / cityTile.maxHp) : 0;
         cityTile.maxHp = nextMaxHp;
@@ -3815,6 +3826,10 @@ async function handleSurrender() {
     if (gameState.gameMode === 'pve') {
         const confirmed = await showConfirm('确定要退出当前游戏吗？\n进度将不会保存。');
         if (!confirmed) return;
+        if (gameState.campaignMode && gameState.campaignId === 'iris-blood') {
+            emit('campaign:returnToAtlas');
+            return;
+        }
         const fromEditor = gameState.campaignId === '__editor__';
         if (gameState.campaignMode) stopCampaignRuntime();
         gameState.gameOver = true;
@@ -4377,7 +4392,7 @@ function _getAirfieldStatsAttacker(launcherTile, airCampKey, colonel = getAirfie
 }
 
 function _resolveAirCommandDamage(basePower, multiplier, target, launcherTile, {
-    missingHpBonus = false, allowAntiAirPierce = true, estimate = false, airDefenseTiles = gameState.tileMap
+    missingHpBonus = false, allowAntiAirPierce = true, estimate = false, airDefenseTiles = gameState.tileMap, kind
 } = {}) {
     if (!estimate && target?.rollDodge?.(gameState)) {
         return { damage: 0, isCrit: false, antiAir: 0, dodged: true };
@@ -4397,7 +4412,7 @@ function _resolveAirCommandDamage(basePower, multiplier, target, launcherTile, {
         airAttacker,
         target,
         multiplier,
-        airBonus + neverSurrenderAtk,
+        airBonus + neverSurrenderAtk + getIrisAirDamageBonus(gameState, launcherTile.camp, kind),
         false,
         false,
         true,
@@ -4429,7 +4444,7 @@ function _resolveAirCommandDamage(basePower, multiplier, target, launcherTile, {
 /** 对可见单位估算空军伤害，沿用实战防御计算且不消耗本局随机数。 */
 export function estimateAirCommandDamage(kind, launcher, target, multiplier, airDefenseTiles) {
     return _resolveAirCommandDamage(AIRFIELD_BASE_POWER, multiplier ?? AIR_COMMAND_CONFIG[kind].multiplier, target, launcher, {
-        missingHpBonus: kind === 'strafe', allowAntiAirPierce: kind !== 'stukaDiveBomb', estimate: true, airDefenseTiles
+        missingHpBonus: kind === 'strafe', allowAntiAirPierce: kind !== 'stukaDiveBomb', estimate: true, airDefenseTiles, kind
     }).damage;
 }
 
@@ -4451,6 +4466,7 @@ function _resolveGroundNavalSiegeDamage(attacker, targetTile) {
     const landDamageBonus = attacker.getSpecializationAbility('landDamage') || 0;
     const cmdDamageBonus = areCommanderMechanicsSuppressed(attacker) ? 0 : getCommanderDamageBonusPct(attacker);
     const damageBonus = crossDomainBonus + cannonSiegeBonus + fortificationBonus + landDamageBonus + cmdDamageBonus
+        + getIrisArtillerySiegeBonus(gameState, attacker, isStrongpointTarget({ tile: targetTile }), getUnitBaseType(attacker))
         + getKmtLinkDamageBonus(attacker, gameState);
     const floatMult = attacker._calcFloat(false, false, attacker._rankCritBonus || 0);
     // 空城无驻军、无城墙固定减伤：城市HP自身即是缓冲，伤害不再走额外防御乘区。
@@ -4461,7 +4477,7 @@ function _resolveGroundNavalSiegeDamage(attacker, targetTile) {
 }
 
 /** 轰炸命中无驻军的敌方/中立城市：结构照抄 _resolveAirCommandDamage；空城无城墙固定减伤，只剩防空覆盖。 */
-function _resolveCityBombingSiegeDamage(basePower, multiplier, targetTile, launcherTile, { antiAirBypassPct = 0, allowAntiAirPierce = true } = {}) {
+function _resolveCityBombingSiegeDamage(basePower, multiplier, targetTile, launcherTile, { antiAirBypassPct = 0, allowAntiAirPierce = true, kind } = {}) {
     const colonel = getAirfieldColonel(launcherTile);
     const commanderAttackBonus = getMountedCommanderAirAttackBonus(launcherTile.unit, basePower);
     const campKey = _campKey(launcherTile.camp);
@@ -4480,7 +4496,7 @@ function _resolveCityBombingSiegeDamage(basePower, multiplier, targetTile, launc
     const reduction = Math.min(COMBAT_BALANCE.defense.maximumReduction, antiAir);
     return {
         damage: Math.max(1, Math.round(power * multiplier
-            * (1 + airBonus + neverSurrenderAtk + getKmtLinkDamageBonus(launcherTile.unit, gameState)) * floatMultiplier * (1 - reduction))),
+            * (1 + airBonus + neverSurrenderAtk + getKmtLinkDamageBonus(launcherTile.unit, gameState) + getIrisAirDamageBonus(gameState, launcherTile.camp, kind)) * floatMultiplier * (1 - reduction))),
         isCrit: !!launcherTile.unit && floatMultiplier > COMBAT_BALANCE.float.attack.critThreshold,
         antiAir: reduction
     };
@@ -4514,6 +4530,7 @@ function _resolveCarrierCityStrafeDamage(carrierUnit, targetTile) {
     );
     return {
         damage: Math.max(1, Math.round(power * (1 + carrierRankBonus + colonelBonus + aureliaOathBonus
+            + getIrisNavalMedalBonus(gameState, carrierUnit) + getIrisAirDamageBonus(gameState, carrierUnit.camp, 'strafe')
             + getKmtLinkDamageBonus(carrierUnit, gameState)) * floatMult * defenseMulti)),
         isCrit: floatMult > COMBAT_BALANCE.float.attack.critThreshold,
         antiAir: cappedAntiAir
@@ -4527,6 +4544,7 @@ export function attackCityTile(attackerUnit, targetTile, options) {
         : _attackCityTile(attackerUnit, targetTile, options));
 }
 function _attackCityTile(attackerUnit, targetTile, options) {
+    if (attackerUnit._campaignCanAttack === false) return false;
     if (gameState._replayMode || gameState.gameOver || attackerUnit.camp !== gameState.currentCamp) return false;
     if (!attackerUnit.canAct || !getAttackableTiles(attackerUnit, options).includes(targetTile)) {
         notifyRule('无法攻城：超出射程或单位已行动', 'error');
@@ -4745,12 +4763,12 @@ function _executeAirCommand(kind, launcherTile, targetTile, aiPhase) {
         aaSources = _collectAirStrikeAaSources([targetTile], launcherTile.camp);
         const target = targetTile.unit;
         if (target) {
-            const result = _resolveAirCommandDamage(AIRFIELD_BASE_POWER, 1, target, launcherTile, { missingHpBonus: true });
+            const result = _resolveAirCommandDamage(AIRFIELD_BASE_POWER, 1, target, launcherTile, { missingHpBonus: true, kind });
             strikeAntiAir = Math.min(COMBAT_BALANCE.defense.maximumReduction, result.antiAir || 0);
             results.push({ q: targetTile.q, r: targetTile.r, unitId: target.id, damage: result.damage, killed: false, isCrit: result.isCrit, dodged: !!result.dodged });
         } else if ((targetTile.isCity || targetTile.isUrban) && targetTile.hp > 0 && canAttack(gameState, launcherTile.camp, targetTile.camp)) {
             // 扫射无驻军但HP>0的敌方/中立城市：与轰炸同一城市结构管线，削减城市HP
-            const result = _resolveCityBombingSiegeDamage(AIRFIELD_BASE_POWER, 1, targetTile, launcherTile);
+            const result = _resolveCityBombingSiegeDamage(AIRFIELD_BASE_POWER, 1, targetTile, launcherTile, { kind });
             strikeAntiAir = Math.min(COMBAT_BALANCE.defense.maximumReduction, result.antiAir || 0);
             results.push({ q: targetTile.q, r: targetTile.r, damage: result.damage, killed: false, isCrit: result.isCrit, isCitySiege: true });
         } else {
@@ -4784,11 +4802,11 @@ function _executeAirCommand(kind, launcherTile, targetTile, aiPhase) {
             const target = tile.unit;
             if (target) {
                 if (!canAttack(gameState, launcherTile.camp, target.camp) || target._campaignTargetable === false) continue;
-                const result = _resolveAirCommandDamage(AIRFIELD_BASE_POWER, index === 0 ? 1 : 0.5, target, launcherTile);
+                const result = _resolveAirCommandDamage(AIRFIELD_BASE_POWER, index === 0 ? 1 : 0.5, target, launcherTile, { kind });
                 maxRawAntiAir = Math.max(maxRawAntiAir, result.antiAir || 0);
                 results.push({ q: tile.q, r: tile.r, unitId: target.id, damage: result.damage, killed: false, isCrit: result.isCrit, dodged: !!result.dodged });
             } else if ((tile.isCity || tile.isUrban) && tile.hp > 0 && canAttack(gameState, launcherTile.camp, tile.camp)) {
-                const result = _resolveCityBombingSiegeDamage(AIRFIELD_BASE_POWER, index === 0 ? 1 : 0.5, tile, launcherTile);
+                const result = _resolveCityBombingSiegeDamage(AIRFIELD_BASE_POWER, index === 0 ? 1 : 0.5, tile, launcherTile, { kind });
                 maxRawAntiAir = Math.max(maxRawAntiAir, result.antiAir || 0);
                 results.push({ q: tile.q, r: tile.r, damage: result.damage, isCrit: result.isCrit, isCitySiege: true });
             }

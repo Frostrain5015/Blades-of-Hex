@@ -48,6 +48,7 @@ import { CONSTRUCTION_CONFIG, canBuildAirfieldAt, canFieldRepair, constructionCo
 import { measure, perfEnabled } from './perf.js';
 import { AIR_COMMAND_CONFIG, getAirCommandAvailability, getAirCommandCost, getAirCommandRange, getAirfieldColonel, getVisibleAirCommandKinds } from '../rules/airCommands.js';
 import { isUnitVisibleToCamp } from '../rules/visibility.js';
+import { getIrisDrawBaseCost } from '../rules/irisBloodMedals.js';
 import { HEAVY_CANNON_STANCE, UNDERGROUND_INTELLIGENCE, getHistoricalCost, getHeavyCannonStanceBlock, isHeavyCannonDeployed, getActiveFactionCulture, getCultureForFaction, getCulturalReinforceCostScale, getFireSeaDefenseReduction, getNeverSurrenderStatBonus, hasNegativeWeatherImmunity } from '../rules/cultures.js';
 import {
     AURELIA_FACTION_PASSIVE,
@@ -1088,7 +1089,7 @@ function _handleCardCanvasClick(e) {
         // 上校与其他将领一样可普通抽牌（专属空军卡为金币门控、不经此入口）
 
         // 普通抽牌（E3 纵横家合纵：手牌上限覆盖）
-        const _dcCost = getHistoricalCost(gameState.playerDrawsThisTurn[campKey] === 0 ? CARD_SYSTEM_CONFIG.drawCost : CARD_SYSTEM_CONFIG.drawCost * 2, gameState, myCamp);
+        const _dcCost = getHistoricalCost(getIrisDrawBaseCost(gameState.playerDrawsThisTurn[campKey] === 0 ? CARD_SYSTEM_CONFIG.drawCost : CARD_SYSTEM_CONFIG.drawCost * 2, gameState, myCamp), gameState, myCamp);
         const handSizeBonus = _getActiveDiplomatOverride(campKey)?.handSizeBonus || 0;
         if (hand.length >= CARD_SYSTEM_CONFIG.maxHandSize + handSizeBonus ||
             gameState.playerGold[campKey] < _dcCost ||
@@ -2642,10 +2643,9 @@ export function initInput() {
     _bindBoardAbilityControls();
     function toLogical(e) {
         const rect = canvas.getBoundingClientRect();
-        return {
-            x: (e.clientX - rect.left) * (LOGICAL_W / rect.width),
-            y: (e.clientY - rect.top) * (LOGICAL_H / rect.height)
-        };
+        const x = (e.clientX - rect.left) * (LOGICAL_W / rect.width);
+        const y = (e.clientY - rect.top) * (LOGICAL_H / rect.height);
+        return gameState._campaignCamera?.unproject(x, y) || { x, y };
     }
 
     // 对策卡手牌独立画布交互
@@ -2873,6 +2873,13 @@ export function initInput() {
             return;
         }
 
+        if (gameState._royalOrder?.(gameState.selectedUnit, clickedTile.unit)) {
+            clearselection();
+            gameState.selectedTile = clickedTile;
+            showSelectionHudForTile(clickedTile);
+            return;
+        }
+
         // Action: friendly unit selected, clicking a movable tile → move (hidden stealth occupiers trigger ambush inside _moveUnit)
         if (gameState.selectedUnit && gameState.movableTiles.includes(clickedTile)
             && (!clickedTile.unit || !isUnitVisibleToCamp(clickedTile.unit, gameState.selectedUnit.camp, gameState))) {
@@ -2935,7 +2942,7 @@ export function initInput() {
                 gameState.attackableTiles = getAttackableTiles(clickedTile.unit);
                 refreshChainAttackPlans(clickedTile.unit);
                 // 碉堡等不可移动单位：若无攻击目标则直接标记为不可行动
-                if (clickedTile.unit.type !== 'fr_heavy_cannon'
+                if (clickedTile.unit.type !== 'fr_heavy_cannon' && clickedTile.unit._royalBadge !== 'king'
                     && gameState.movableTiles.length === 0 && gameState.attackableTiles.length === 0) {
                     clickedTile.unit.canAct = false;
                     gameState.selectedUnit = null;
@@ -3213,7 +3220,11 @@ export function initSettingsPanel() {
 
     exitBtn.addEventListener('click', () => {
         settingsOverlay.classList.remove('show');
-        window.location.reload();
+        if (gameState.campaignId === 'iris-blood' && gameState.campaignMode) {
+            emit('campaign:returnToAtlas');
+        } else {
+            window.location.reload();
+        }
     });
 
     const choiceOverlay = document.getElementById('weatherChoiceOverlay');

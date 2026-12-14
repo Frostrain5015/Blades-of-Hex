@@ -1,0 +1,200 @@
+// Standalone Playwright regression for the atlas, independent of the battle runtime.
+// TEST_PORT=... node test/irisBlood-atlas.mjs or BOH_IRIS_BASE=http://localhost:... to test a built site.
+import assert from 'node:assert/strict';
+import { BASE, launchBrowser, startServer } from './lib/helpers.mjs';
+import { IRIS_BLOOD_SCENARIOS as scenarios, IRIS_BLOOD_STORAGE_KEY as storageKey } from '../campaign/content/irisBlood/chronicle.js';
+
+const base = process.env.BOH_IRIS_BASE || BASE;
+const stop = process.env.BOH_IRIS_BASE ? () => {} : await startServer();
+let browser;
+try {
+    browser = await launchBrowser();
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+    const failures = [];
+    const resources = [];
+    page.setDefaultTimeout(7500);
+    page.on('pageerror', e => failures.push(e.message));
+    page.on('response', r => { if (r.status() >= 400) failures.push(r.status() + ' ' + r.url()); });
+    page.on('request', r => resources.push(new URL(r.url()).pathname));
+    await page.goto(base + '/iris-blood/');
+    const ready = () => page.locator('#enter').waitFor();
+    await ready();
+    assert.equal(page.url(), base + '/iris-blood');
+    assert.equal(await page.locator('.stars').textContent(), '☆☆☆');
+    assert.equal(await page.locator('.titles h2').textContent(), '王冠之重');
+    assert.equal(await page.locator('.general').count(), 5);
+    assert.deepEqual(resources.filter(p => p.includes('/img/campaign/atlas/')), ['/img/campaign/atlas/chart.webp']);
+    // In particular, adding a shared game-rules import here used to pull the engine into the Vite entry.
+    assert.equal(resources.some(p => /\/(?:js\/main|campaign\/runtime\/|assets\/(?:campaign-runtime|game-|pixi|iris-16))/.test(p)), false);
+
+    // Every geographic marker remains selectable, including the exercise near the main party.
+    const inaccessible = await page.locator('.loc:not(.small)').evaluateAll(buttons => buttons
+        .filter(button => {
+            const b = button.getBoundingClientRect();
+            return !button.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2));
+        })
+        .map(button => button.title));
+    assert.deepEqual(inaccessible, []);
+
+    await page.click('#booklet');
+    assert.match(await page.locator('#bookSpread').innerText(), /00 \/ 16/);
+    await page.click('#bookClose');
+    await page.click('#case');
+    assert.equal(await page.locator('.medal-slot.empty').count(), 8);
+    await page.keyboard.press('Escape');
+    for (let i = 0; i < 15; ++i) await page.click('#prev');
+    for (const [i, scenario] of scenarios.entries()) {
+        assert.equal(await page.locator('.titles h2').textContent(), scenario.title);
+        assert.equal(await page.locator('.loc.selected').count(), 1);
+        assert.equal(await page.locator('.locked-label').count(), scenario.available ? 0 : 1);
+        assert.equal(await page.locator('[data-launch]').count(), 0);
+        if (i !== scenarios.length - 1) await page.click('#next');
+    }
+    await page.click('#enter');
+    assert.equal(await page.locator('.titles h2').textContent(), '王冠之重');
+    for (const region of ['ford', 'pe', 'ak']) {
+        await page.click('[data-place="' + region + '"]');
+        if (await page.locator('#geo').getAttribute('data-base') !== region) {
+            await page.click('[data-place="' + region + '"]');
+        }
+        assert.equal(await page.locator('#geo').getAttribute('data-base'), region);
+        await page.click('#backBtn');
+        assert.equal(await page.locator('#geo').getAttribute('data-base'), 'chart');
+    }
+    await page.waitForLoadState('networkidle');
+    assert.deepEqual(new Set(resources.filter(p => p.includes('/img/campaign/atlas/'))),
+        new Set(['chart', 'ak', 'ford', 'pe'].map(key => '/img/campaign/atlas/' + key + '.webp')));
+
+    // Synthetic guest data is confined to this new, disposable browser context.
+    const profileKey = 'blades-of-hex.player-profile.v2';
+    const oldKey = 'bladesOfHex.campaign.bloodIris';
+    const legacy = { scenarioStars: { 'bi-t1-sheath': 3 } };
+    const profile = { schemaVersion: 2, campaigns: { [oldKey]: legacy } };
+    const seed = async () => {
+        await page.evaluate(([key, value]) => localStorage.setItem(key, JSON.stringify(value)), [profileKey, profile]);
+        await page.reload();
+        await ready();
+    };
+    await seed();
+    assert.equal(await page.locator('.stars').textContent(), '☆☆☆');
+    await page.click('#case');
+    assert.equal(await page.locator('[data-wear]').count(), 0, 'old campaign never grants new medals');
+    profile.campaigns[storageKey] = { scenarioStars: { 'iris-16': 2 } };
+    await seed();
+    assert.equal(await page.locator('.stars').textContent(), '★★☆');
+    await page.click('#booklet');
+    assert.match(await page.locator('#bookSpread').innerText(), /01 \/ 16/);
+    await page.click('#bookClose');
+    await page.click('#case');
+    assert.equal(await page.locator('[data-wear]').count(), 0, 'preview does not silently clear prerequisites');
+    profile.campaigns[storageKey].scenarioStars = { 'iris-01': 1, 'iris-05': 2, 'iris-e1': 1, 'iris-16': 2 };
+    await seed();
+    await page.click('#case');
+    assert.equal(await page.locator('[data-wear]').count(), 3);
+    const wear = id => page.click('[data-wear="' + id + '"]');
+    await wear(1);
+    await wear(5);
+    await wear(17);
+    assert.equal(await page.locator('[data-wear][aria-pressed=true]').count(), 2);
+    assert.match(await page.locator('.medal-count').innerText(), /先卸下/);
+    await page.keyboard.press('Escape');
+    await page.click('#enter');
+    await page.click('#enter');
+    const brief = await page.locator('#drawer').innerText();
+    for (const line of ['击败三阶段塞维鲁并占领王座厅', '【王室圣堂】立足点全程未失守', '18 回合内结束战斗']) {
+        assert.ok(brief.includes(line), line);
+    }
+    assert.equal(await page.locator('[data-launch="iris-16"]').count(), 1);
+    await wear(1);
+    await wear(17);
+    const saved = await page.evaluate(key => JSON.parse(localStorage.getItem(key)), profileKey);
+    assert.deepEqual(saved.campaigns[storageKey].variables.equippedRoyalMedals, [5, 17]);
+    assert.deepEqual(saved.campaigns[oldKey], legacy);
+    assert.deepEqual(saved.campaigns[storageKey].scenarioStars, profile.campaigns[storageKey].scenarioStars);
+    await page.reload();
+    await ready();
+    await page.click('#case');
+    assert.equal(await page.locator('[data-wear][aria-pressed=true]').count(), 2);
+    await page.keyboard.press('Escape');
+    for (const [width, height] of [[390, 844], [844, 390], [320, 568]]) {
+        await page.setViewportSize({ width, height });
+        await page.click('#booklet');
+        await page.click('[data-book-sec="0"]');
+        for (let i = 0; i < 3; i++) await page.click('#bookNext');
+        const fit = await page.evaluate(() => {
+            const onScreen = el => {
+                const b = el.getBoundingClientRect();
+                return b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight;
+            };
+            return [...document.querySelectorAll('#bookClose,.book-mark,.book-nav button')].every(onScreen);
+        });
+        assert.ok(fit, 'book controls stay on screen at ' + width + '×' + height);
+        await page.click('#bookSpread [data-book-go="16"]');
+        assert.equal(await page.locator('#geo').getAttribute('data-base'), 'ak');
+        await page.click('#backBtn');
+    }
+    // Never use an actual account. Intercept both the profile endpoint and the outbound stage navigation.
+    if (['localhost', '127.0.0.1'].includes(new URL(base).hostname)) {
+        const frost = await browser.newPage({ reducedMotion: 'reduce' });
+        frost.setDefaultTimeout(7500);
+        const requests = [];
+        let remote = structuredClone(profile);
+        let mode = 'offline';
+        await frost.addInitScript(key => {
+            localStorage.setItem('blades_token', 'mock-game-profile');
+            if (!localStorage.getItem(key)) localStorage.setItem(key, 'untouched guest data');
+        }, profileKey);
+        await frost.route('**/api/player-profile', async route => {
+            if (route.request().method() === 'PUT') {
+                await new Promise(resolve => setTimeout(resolve, 150));
+                remote = route.request().postDataJSON();
+                requests.push('saved');
+                return route.fulfill({ json: remote });
+            }
+            requests.push(mode);
+            if (mode === 'offline') return route.fulfill({ status: 503, json: { error: 'unavailable' } });
+            if (mode === 'invalid') return route.fulfill({ json: { schemaVersion: 999 } });
+            return route.fulfill({ json: remote });
+        });
+        await frost.route('**/iris-blood?stage=iris-16', route => {
+            requests.push('stage');
+            return route.fulfill({ contentType: 'text/html', body: '<body>Stage handoff</body>' });
+        });
+        await frost.goto(base + '/iris-blood');
+        await frost.locator('#retryProfile').waitFor();
+        assert.equal(await frost.locator('#enter').count(), 0, 'unread cloud saves are not treated as fresh profiles');
+        if (resources.includes('/js/playerProfile.js')) {
+            await frost.evaluate(async key => {
+                const profile = await import('/js/playerProfile.js');
+                profile.writeCampaignProfile(key, {});
+                await profile.waitForPlayerProfileWrites();
+            }, storageKey);
+            assert.deepEqual(requests, ['offline'], 'a failed profile read prevents full-profile PUT');
+        }
+        mode = 'invalid';
+        await frost.click('#retryProfile');
+        await frost.locator('#retryProfile').waitFor();
+        assert.deepEqual(requests, ['offline', 'invalid']);
+        assert.equal(await frost.evaluate(key => localStorage.getItem(key), profileKey), 'untouched guest data');
+        mode = 'online';
+        await frost.click('#retryProfile');
+        await frost.locator('#enter').waitFor();
+        assert.equal(await frost.locator('.stars').textContent(), '★★☆');
+        await frost.click('#enter');
+        await frost.click('#enter');
+        await frost.click('[data-wear="5"]');
+        await frost.click('[data-wear="1"]');
+        await frost.click('[data-launch="iris-16"]');
+        await frost.waitForURL(/stage=iris-16$/);
+        assert.deepEqual(requests, ['offline', 'invalid', 'online', 'saved', 'saved', 'stage']);
+        assert.deepEqual(remote.campaigns[storageKey].variables.equippedRoyalMedals, [5, 1]);
+        assert.deepEqual(remote.campaigns[oldKey], legacy);
+        assert.equal(await frost.evaluate(key => localStorage.getItem(key), profileKey), 'untouched guest data');
+        await frost.close();
+    }
+    assert.deepEqual(failures, []);
+    console.log('Iris atlas: 20 map entries, 4 sheets, lock states, isolated saves, medals and exact finale briefing passed.');
+} finally {
+    await browser?.close();
+    stop();
+}

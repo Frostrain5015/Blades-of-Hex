@@ -2,6 +2,7 @@
 // 卡牌的数值说明由 balance 派生，禁止在描述里重复写伤害、回合或金币数字。
 // 执行函数只操作传入的对局状态（targetTile/gameState/helpers），不访问 DOM。
 
+import { applyIrisSecondAction } from './irisBloodMedals.js';
 import { deepFreeze } from './freeze.js';
 import { percent, rangeText } from './format.js';
 import { EMOJI } from './symbols.js';
@@ -152,7 +153,10 @@ export const TACTICAL_CARD_CONFIG = deepFreeze({
     forceMarch: {
         ...TACTICAL_CARD_DATA.forceMarch,
         execute(targetTile, gameState, helpers) {
-            targetTile.unit.remainingMP += TACTICAL_CARD_DATA.forceMarch.balance.movementPoints;
+            const unit = targetTile.unit;
+            const regainsAction = !unit.canAct || unit.remainingMP <= 0;
+            unit.remainingMP += TACTICAL_CARD_DATA.forceMarch.balance.movementPoints;
+            if (regainsAction) applyIrisSecondAction(gameState, unit);
             targetTile.unit.canAct = true;
             return { forceMarch: true, targetTile };
         }

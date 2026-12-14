@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { exerciseIris } from './lib/bloodIrisFlow.mjs';
 import { playDrill } from './lib/playDrill.mjs';
 import { newGamePage, waitFor, sleep, Reporter } from './lib/helpers.mjs';
@@ -37,13 +38,23 @@ export async function run(browser) {
     const R = new Reporter('campaign');
     const page = await newGamePage(browser);
 
-    await page.click('#soloGameBtn');   // 首页 → 单人游戏二级菜单
-    await page.click('#campaignBtn');
-    await waitFor(() => page.evaluate(() => {
-        const view = document.getElementById('campaignLobbyContent');
-        return view?.classList.contains('active') && getComputedStyle(view).display === 'flex';
-    }), 3000, '单人战役页签切换');
-    R.assert(true, '单人战役拥有独立大厅页签');
+    // The retired chronicle is no longer a product entry point. Keep its old
+    // scenario, editor, save and collection contracts under a test-only host.
+    const fixture = name => readFile(new URL('./fixtures/legacyCampaign.' + name, import.meta.url), 'utf8');
+    await page.addStyleTag({ content: await fixture('css') });
+    await page.evaluate(async html => {
+        const { renderCampaignLobby } = await import('/campaign/lobby.js');
+        const { startScenario } = await import(document.querySelector('script[src*="js/main.js"]').src);
+        const panel = document.getElementById('lobbyLeftPanel');
+        panel.insertAdjacentHTML('beforeend', html);
+        document.body.append(document.getElementById('campaignCollectiblesOverlay'));
+        panel.querySelectorAll('.lobby-view').forEach(el => el.classList.remove('active'));
+        document.getElementById('campaignLobbyContent').classList.add('active');
+        panel.classList.add('campaign-active');
+        document.body.classList.add('campaign-lobby-active');
+        renderCampaignLobby({ onStartScenario: startScenario });
+    }, await fixture('html'));
+    R.assert(await page.locator('#campaignLobbyContent').isVisible(), '旧版传记测试宿主已挂载');
     R.assert((await page.textContent('#campaignChronicleTitle')).trim() === '染血的鸢尾花', '第一部传记名为《染血的鸢尾花》');
     R.assert((await page.textContent('.campaign-chronicle-index')).includes('将星列传'), '传记档案编号正确');
     R.assert((await page.textContent('#campaignCollectiblesBtn')).includes('0/15'), '关卡列表右上角显示收藏物入口与当前收集进度');

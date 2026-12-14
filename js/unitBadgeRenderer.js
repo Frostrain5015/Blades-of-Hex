@@ -133,6 +133,14 @@ function flagAxisSegments(start, span, imageSize, destStart, destSize) {
  * ground-plane shadow: it is the first spatial cue in the 2.5D presentation,
  * not a blur attached to the circular HUD.
  */
+// 颜色独立于阵营小旗；不会把普通谋士替换成终章专属棋子。
+const ROYAL_PALETTES = Object.freeze({
+    king: { highlight: '#fff3c4', light: '#ffe082', main: '#d4a034', dark: '#7a5310',
+        outline: '#fff6db', glyph: '#ffe885', glyphOutline: '#774713' },
+    regent: { highlight: '#d9b3ff', light: '#ae72ed', main: '#5c1f8c', dark: '#1a062b',
+        outline: '#251034', glyph: '#913ccd', glyphOutline: '#e4e6ff' }
+});
+
 export function drawUnitBadge(context, options = {}) {
     if (!context || typeof context.save !== 'function') return;
     const radius = Math.max(1, Number(options.radius) || UNIT_BADGE_RADIUS);
@@ -140,8 +148,9 @@ export function drawUnitBadge(context, options = {}) {
     const hpRatio = clamp(options.hpRatio);
     const shieldRatio = clamp(options.shieldRatio);
     const relationColor = typeof options.relationColor === 'string' ? options.relationColor : '#9e9e9e';
-    const palette = createUnitSpherePalette(options.flagColors);
-    const glyph = typeof options.glyph === 'string' && options.glyph ? options.glyph : '?';
+    const royal = ROYAL_PALETTES[options.royalBadge];
+    const palette = royal || createUnitSpherePalette(options.flagColors);
+    const glyph = royal ? '⚜\ufe0e' : (typeof options.glyph === 'string' && options.glyph ? options.glyph : '?');
     const waterColor = normalizeHex(options.waterColor, null);
 
     context.save();

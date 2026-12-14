@@ -1,0 +1,70 @@
+// 奖章只作用于新版战役的本地玩家阵营，不影响旧档、多人、AI 或其他战役。
+import { sanitizeIrisMedals } from '../campaign/irisMedalData.js';
+import { campToKey } from './camps.js';
+import { getRoundIndex } from './turns.js';
+
+export function hasIrisMedal(state, medalId, camp) {
+    return Boolean(state?.campaignMode && state.campaignId === 'iris-blood' && state.localPlayerCampKey
+        && camp && campToKey(camp) === state.localPlayerCampKey && state._irisMedals?.includes(medalId));
+}
+
+export function isIrisNavalMedalTarget(unit) {
+    return !!unit && (unit.isEmbarked || unit.config?.movementDomain === 'naval');
+}
+
+export function getIrisNavalMedalBonus(state, unit) {
+    return hasIrisMedal(state, 17, unit?.camp) && isIrisNavalMedalTarget(unit) ? .15 : 0;
+}
+
+export function getIrisDrawBaseCost(base, state, camp) {
+    return hasIrisMedal(state, 18, camp) ? Math.max(1, base - 1) : base;
+}
+
+export function getIrisAirfieldBaseCost(base, state, camp) {
+    return hasIrisMedal(state, 20, camp) ? Math.max(1, base - 3) : base;
+}
+
+export function getIrisAirDamageBonus(state, camp, kind) {
+    return (kind === 'strafe' || kind === 'bombing') && hasIrisMedal(state, 20, camp) ? .15 : 0;
+}
+
+export function getIrisArtillerySiegeBonus(state, unit, strongpoint, baseType) {
+    return strongpoint && baseType === 'archer' && hasIrisMedal(state, 19, unit?.camp) ? .30 : 0;
+}
+
+// 只在规则明确授予再次行动时调用，不在自然回合刷新或普通移动时触发。
+export function applyIrisSecondAction(state, unit) {
+    if (!unit || unit.hp <= 0 || !hasIrisMedal(state, 14, unit.camp)
+        || campToKey(state.currentCamp) !== state.localPlayerCampKey) return false;
+    const round = getRoundIndex(state);
+    if (unit._irisSecondActionRound === round) return false;
+    unit._irisSecondActionRound = round;
+    unit._aureliaOathUntilRound = Math.max(unit._aureliaOathUntilRound || 0, round + 1);
+    return true;
+}
+
+export function applyIrisOpeningMedals(state, ids) {
+    if (!state?.campaignMode || state.campaignId !== 'iris-blood' || !state.localPlayerCampKey) return [];
+    if (Array.isArray(state._irisMedals)) return [...state._irisMedals];
+    const equipped = sanitizeIrisMedals(ids);
+    state._irisMedals = equipped;
+    const key = state.localPlayerCampKey;
+    if (equipped.includes(1)) {
+        for (const { unit } of state.tiles || []) {
+            if (!unit || unit.hp <= 0 || !(unit.isCommanderUnit || unit.commander) || !hasIrisMedal(state, 1, unit.camp)) continue;
+            const prev = unit.maxHp;
+            const hpRatio = unit.hp / prev;
+            (unit._campaignEffects ||= []).push({ id: 'iris-medal-oath', name: '鸢尾花誓章', statMods: { hpPct: 25 } });
+            unit.refreshCampaignEffectState?.();
+            unit.hp = Math.max(1, Math.min(unit.maxHp, Math.round(unit.maxHp * hpRatio)));
+            unit.displayHp = unit.hp;
+        }
+    }
+    if (equipped.includes(5) && state.playerGold) state.playerGold[key] = (state.playerGold[key] || 0) + 10;
+    if (equipped.includes(10) && state.playerHands) {
+        const required = ['forceMarch', 'shield'];
+        const previous = state.playerHands[key] || [];
+        state.playerHands[key] = [...required, ...previous.filter(card => !required.includes(card?.id || card))].slice(0, 3);
+    }
+    return [...equipped];
+}

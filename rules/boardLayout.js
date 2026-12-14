@@ -86,7 +86,16 @@ export function getViewportHexCoordinates({ includePartial = false, rules = BOAR
     return frozen;
 }
 
+// Indoor scenario boards may specify independent axial extents instead of
+// the third-axis cut of a regular hex. The scenario owns its camera fit.
+function hasAxialBounds(board) {
+    const bounds = board?.axialBounds;
+    return bounds && Number.isInteger(bounds.q) && Number.isInteger(bounds.r)
+        && bounds.q > 0 && bounds.r > 0 && bounds.q <= 18 && bounds.r <= 18;
+}
+
 export function isBoardCoordinatePlayable(board, q, r, rules = BOARD_RULES) {
+    if (hasAxialBounds(board)) return Math.abs(q) <= board.axialBounds.q && Math.abs(r) <= board.axialBounds.r;
     if (normalizeBoardLayout(board?.layout) === BOARD_LAYOUT.BORDERLESS) {
         return isBoardHexFullyVisible(q, r, rules);
     }
@@ -95,6 +104,13 @@ export function isBoardCoordinatePlayable(board, q, r, rules = BOARD_RULES) {
 }
 
 export function getPlayableBoardCoordinates(board, rules = BOARD_RULES) {
+    if (hasAxialBounds(board)) {
+        const positions = [], extents = board.axialBounds;
+        for (let q = -extents.q; q <= extents.q; q++) {
+            for (let r = -extents.r; r <= extents.r; r++) positions.push({ q, r });
+        }
+        return positions;
+    }
     if (normalizeBoardLayout(board?.layout) === BOARD_LAYOUT.BORDERLESS) {
         return getViewportHexCoordinates({ rules });
     }

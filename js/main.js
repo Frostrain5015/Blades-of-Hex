@@ -52,8 +52,8 @@ import { createHeroCarousel } from './heroCarousel.js';
 import { createPreparationController } from './preparationController.js';
 import { initChat, updateChatAvailability, initEmblemChatClicks, addChatMessage, openChat, isChatViewing } from './chatController.js';
 import { createCampaignController, setCampaignControllerRef } from './campaignController.js';
-import { getChronicle, loadScenario } from '../campaign/catalog.js';
-import { renderCampaignLobby } from '../campaign/lobby.js';
+import { irisLobbyUrl, requestedIrisStage } from '../campaign/irisRoute.js';
+import { applyIrisOpeningMedals } from '../rules/irisBloodMedals.js';
 import { isScenarioUnlocked, readProgress } from '../campaign/progress.js';
 import './visualEventBridge.js';
 import './cheat.js';
@@ -77,7 +77,7 @@ import { resolveCampaignLeader } from '../campaign/runtime/storyCommanders.js';
 import { NPC_DIALOGUE_PORTRAITS } from '../campaign/portraits.js';
 import { renderResultFlagPreviews } from './resultFlagPreview.js';
 import {
-    ensurePlayerProfileReady,
+    ensurePlayerProfileReady, waitForPlayerProfileWrites, playerProfileReadFailed,
     readStandardFlagPreferences,
     writeStandardFlagPreference
 } from './playerProfile.js';
@@ -177,6 +177,8 @@ function _applyFactionRuleDefaults({ randomizeAi = false, includeAi = true } = {
     }
 }
 
+const irisStageId = requestedIrisStage(new URL(location.href));
+if (irisStageId === 'iris-16') document.documentElement.dataset.irisStage = irisStageId;
 await ensurePlayerProfileReady();
 loadSettings();
 initCanvas();
@@ -543,8 +545,8 @@ function gameLoop() {
 }
 requestAnimationFrame(gameLoop);
 
-// 首次进入大厅时后台预加载所有将领头像，避免对局中慢加载
-preloadPortraits();
+// 标准大厅可选任意将领；独立战役只在取得关卡后预载参演立绘。
+if (irisStageId === null) preloadPortraits();
 
 // 首屏立绘就绪信号：首图加载完成/失败/无图均 resolve，用于延后撤下加载遮罩
 let _heroReadyResolve;
@@ -564,7 +566,7 @@ function _dismissLoadingWhenReady() {
 }
 
 // 启动首页将领立绘轮播（异步：内部会预检立绘存在性，失败静默跳过）
-requestAnimationFrame(() => { _startHeroCarousel().catch(err => { console.warn('[轮播] 启动失败:', err); _signalHeroReady(); }); });
+if (irisStageId === null) requestAnimationFrame(() => { _startHeroCarousel().catch(err => { console.warn('[轮播] 启动失败:', err); _signalHeroReady(); }); });
 
 // 初始化聊天系统（事件绑定，仅一次）
 initChat();
@@ -608,26 +610,29 @@ function setConnectionState(state) {
     if (state === 'connected') reconnectBtn.style.display = 'none';
 }
 
-// 首页常驻连接状态（页面加载时自动检测服务器）
-connectionBar.classList.add('visible');
-setConnectionState('connecting');
-connectToServer(serverWebSocketUrl()).then(() => {
-    setConnectionState('connected');
-    setNetworkCallbacks({
-        onDisconnected: () => setConnectionState('disconnected'),
-        onReconnecting: (n) => { setConnectionState('connecting'); connectionLabel.textContent = '重连中...'; },
-        onReconnectFailed: () => { setConnectionState('disconnected'); connectionLabel.textContent = '连接断开，正在自动重连'; },
-        onSocketReconnected: () => setConnectionState('connected')
+// The independent campaign must not open the multiplayer socket or let its
+// asynchronous connection callbacks restore the home screen over a battle.
+if (irisStageId === null) {
+    connectionBar.classList.add('visible');
+    setConnectionState('connecting');
+    connectToServer(serverWebSocketUrl()).then(() => {
+        setConnectionState('connected');
+        setNetworkCallbacks({
+            onDisconnected: () => setConnectionState('disconnected'),
+            onReconnecting: (n) => { setConnectionState('connecting'); connectionLabel.textContent = '重连中...'; },
+            onReconnectFailed: () => { setConnectionState('disconnected'); connectionLabel.textContent = '连接断开，正在自动重连'; },
+            onSocketReconnected: () => setConnectionState('connected')
+        });
+        // 连接成功 → 首屏立绘就绪后撤下加载遮罩、展示主页
+        _dismissLoadingWhenReady();
+        showHome();
+    }).catch(() => {
+        setConnectionState('disconnected');
+        // 连接失败 → 仍展示主页（本地/PVE 模式不需要服务器）
+        _dismissLoadingWhenReady();
+        showHome('服务器未连接，您仍可进行本地游戏');
     });
-    // 连接成功 → 首屏立绘就绪后撤下加载遮罩、展示主页
-    _dismissLoadingWhenReady();
-    showHome();
-}).catch(() => {
-    setConnectionState('disconnected');
-    // 连接失败 → 仍展示主页（本地/PVE 模式不需要服务器）
-    _dismissLoadingWhenReady();
-    showHome('服务器未连接，您仍可进行本地游戏');
-});
+}
 
 // 手动重连按钮
 reconnectBtn.addEventListener('click', () => {
@@ -646,14 +651,7 @@ function _switchLobbyView(viewId, anim = true) {
     if (!target || _activeLobbyView === viewId) return;
 
     const leftPanel = document.getElementById('lobbyLeftPanel');
-    leftPanel?.classList.toggle('campaign-active', viewId === 'campaignLobbyContent');
     leftPanel?.classList.toggle('solo-active', viewId === 'soloLobbyContent');
-    if (viewId === 'campaignLobbyContent') {
-        if (leftPanel) leftPanel.scrollTop = 0;
-        const lobbyBox = document.querySelector('.lobby-box');
-        if (lobbyBox) lobbyBox.scrollTop = 0;
-    }
-    document.body.classList.toggle('campaign-lobby-active', viewId === 'campaignLobbyContent');
 
     const oldEl = _activeLobbyView ? document.getElementById(_activeLobbyView) : null;
     const prevView = _activeLobbyView;
@@ -733,26 +731,16 @@ function showHome(msg) {
     document.addEventListener('touchstart', _bgmPlayHandler);
 }
 
-function showCampaignLobby() {
-    _stopHeroCarousel();
-    renderCampaignLobby({
-        onStartScenario: (chronicleId, scenarioId) => startScenario(chronicleId, scenarioId),
-        onPortraitChange: (commanderId) => _heroCarousel.showCommander(commanderId)
-    });
-    document.getElementById('lobbyOverlay').style.display = '';
-    document.getElementById('gameWrapper').style.display = 'none';
-    connectionBar.classList.add('visible');
-    _switchLobbyView('campaignLobbyContent');
-}
+on('campaign:returnToAtlas', returnToCampaignLobby);
 
-function returnToCampaignLobby() {
+async function returnToCampaignLobby() {
     _campaignController.stop();
     resetGameState();
     _deploymentStarted = false;
     document.body.style.pointerEvents = '';
     stopBattleBGM();
-    playSound('lobby_bgm');
-    showCampaignLobby();
+    await waitForPlayerProfileWrites();
+    location.replace(irisLobbyUrl);
 }
 
 function showMultiplayerLobby() {
@@ -1073,6 +1061,10 @@ document.getElementById('exitToLobbyBtn').addEventListener('click', () => {
     vo.style.opacity = '';
     vo.style.backgroundColor = '';
     document.body.style.pointerEvents = '';
+    if (gameState.campaignId === 'iris-blood') {
+        void returnToCampaignLobby();
+        return;
+    }
     const fromEditor = gameState.campaignId === '__editor__';
     if (gameState.campaignMode) _campaignController.stop();
     resetGameState();
@@ -1122,7 +1114,7 @@ const _preparationController = createPreparationController({
 });
 _preparationController.init();
 
-// ==== 单人游戏二级菜单：将星列传 / 标准对局 / 训练场 ====
+// ==== 单人游戏二级菜单：染血的鸢尾花 / 标准对局 / 训练场 ====
 function showSoloMenu() {
     _switchLobbyView('soloLobbyContent');
     connectionBar.classList.add('visible');
@@ -1130,20 +1122,7 @@ function showSoloMenu() {
 document.getElementById('soloGameBtn').addEventListener('click', showSoloMenu);
 document.getElementById('soloBackBtn').addEventListener('click', () => showHome());
 
-document.getElementById('campaignBtn').addEventListener('click', showCampaignLobby);
-document.getElementById('campaignBackBtn').addEventListener('click', () => {
-    // 将星列传隶属单人游戏 → 返回上级二级菜单，并恢复立绘轮播
-    showSoloMenu();
-    // 隐藏电影海报，恢复立绘可见性
-    const poster = document.getElementById('campaignPoster');
-    if (poster) poster.classList.remove('active');
-    for (const id of ['heroPortraitA', 'heroPortraitB']) {
-        const el = document.getElementById(id);
-        if (el) el.style.opacity = '';
-    }
-    _startHeroCarousel().catch(err => console.warn('[轮播] 恢复失败:', err));
-});
-// 关卡卡/进入按钮由 campaign/lobby.js 依数据生成并绑定（见 showCampaignLobby）。
+document.getElementById('campaignBtn').addEventListener('click', () => location.assign(irisLobbyUrl));
 
 // ==== 战役编辑器（大厅第三入口；模块按需加载） ====
 document.getElementById('editorBtn').addEventListener('click', async () => {
@@ -1311,24 +1290,22 @@ function beginTrainingMatch() {
 let _currentChronicleId = null;
 let _currentScenarioId = null;
 
-async function startScenario(chronicleId, scenarioId) {
-	const chronicle = getChronicle(chronicleId);
-	if (!chronicle || !isScenarioUnlocked(chronicle.scenarios, scenarioId, readProgress(chronicle.storageKey))) {
-		console.warn(`[campaign] 关卡尚未解锁：${chronicleId}/${scenarioId}`);
-		return;
-	}
-	let scenario;
-	try {
-		scenario = await loadScenario(chronicleId, scenarioId);
-	} catch (err) {
-		console.error(`[campaign] 关卡加载失败：${chronicleId}/${scenarioId}`, err);
-		return;
-	}
-	if (!scenario) { console.warn(`[campaign] 未找到关卡：${chronicleId}/${scenarioId}`); return; }
-	_currentChronicleId = chronicleId;
-	_currentScenarioId = scenarioId;
-	_playtestConfig = null;
-	_launchScenario(scenario);
+export async function startScenario(chronicleId, scenarioId) {
+    const { getChronicle, loadScenario } = await import('../campaign/catalog.js');
+    const chronicle = getChronicle(chronicleId);
+    if (!chronicle || !isScenarioUnlocked(chronicle.scenarios, scenarioId, readProgress(chronicle.storageKey))) {
+        return false;
+    }
+    const scenario = await loadScenario(chronicleId, scenarioId);
+    if (!scenario) return false;
+    if (chronicleId === 'iris-blood') preloadPortraits(scenario.portraits);
+    const medals = chronicleId === 'iris-blood'
+        ? (await import('../campaign/content/irisBlood/medals.js')).readEquippedIrisMedals() : [];
+    _currentChronicleId = chronicleId;
+    _currentScenarioId = scenarioId;
+    _playtestConfig = null;
+    _launchScenario(scenario, medals);
+    return true;
 }
 
 // 编辑器测试：配置直接包装为 scenario 启动，跳过选将与倒计时，不写通关进度。
@@ -1357,7 +1334,7 @@ function returnToEditorFromPlaytest() {
 	import('../campaign/editor/editor.js').then(m => m.reopenEditorAfterPlaytest());
 }
 
-function _launchScenario(scenario) {
+function _launchScenario(scenario, medals = []) {
 	_campaignController.stop();
 	_stopHeroCarousel();
 	_deploymentStarted = true;
@@ -1403,6 +1380,7 @@ function _launchScenario(scenario) {
 	// 配置关卡自带棋盘（半径/城市/区划由配置决定），跳过标准建图。
 	if (!scenario.buildsOwnBoard) initMap();
 	scenario.buildBattlefield();
+	if (gameState.campaignId === 'iris-blood') applyIrisOpeningMedals(gameState, medals);
 	// 手写与配置战役都在战场完全构建后重建记录基线，避免把脚本布置误记成玩家行动。
 	startMatchRecording(gameState);
 	loadCommanderFx(gameState).catch(err => console.warn('[campaign] 将领特效加载失败:', err));
@@ -4680,3 +4658,30 @@ for (const [cardId, campKey] of [['campCard1', 'player1'], ['campCard2', 'player
 }
 import { CULTURE_STRIKE_TIMING } from '../rules/cultureStrike.js';
 import { presentCultureStrike } from './cultureStrikeFx.js';
+
+// Start only after the engine has registered all input, HUD and event handlers.
+if (irisStageId !== null) {
+    try {
+        if (playerProfileReadFailed()) throw new Error('Frost ID 档案读取失败');
+        if (await startScenario('iris-blood', irisStageId)) {
+            document.title = gameState.scenarioTitle + ' · 染血的鸢尾花';
+            document.getElementById('loadingOverlay').classList.add('hidden');
+        } else {
+            location.replace(irisLobbyUrl);
+        }
+    } catch (error) {
+        console.error('[iris-blood] 战役加载失败', error);
+        const overlay = document.getElementById('loadingOverlay');
+        overlay.querySelector('.loading-spinner').hidden = true;
+        overlay.querySelector('.loading-text').textContent = playerProfileReadFailed() ? 'Frost ID 档案读取失败' : '战役加载失败';
+        const retry = document.createElement('button');
+        retry.className = 'mp-nav-btn';
+        retry.textContent = '重新加载';
+        retry.onclick = () => location.reload();
+        const back = document.createElement('a');
+        back.href = irisLobbyUrl;
+        back.className = 'mp-nav-btn';
+        back.textContent = '返回战役大厅';
+        overlay.querySelector('.loading-content').append(retry, back);
+    }
+}

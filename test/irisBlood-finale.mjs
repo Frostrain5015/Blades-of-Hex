@@ -1,0 +1,151 @@
+// Run from the checkout with node test/irisBlood-finale.mjs. A temporary
+// browser context isolates save data from the actual player's Frost profile.
+import assert from 'node:assert/strict';
+import { createServer } from 'vite';
+import { launchBrowser } from './lib/helpers.mjs';
+
+const vite=await createServer({server:{port:0,host:'127.0.0.1',hmr:false},logLevel:'error'});
+await vite.listen();
+let browser;
+try {
+    browser=await launchBrowser();
+    const p=await browser.newPage({viewport:{width:1440,height:900}});
+    p.setDefaultTimeout(25000);
+    const errors=[];
+    p.on('pageerror',e=>{errors.push(e.message);console.error(e.stack);});
+    p.on('response',r=>{if(r.status()>=400 && r.url().startsWith(vite.resolvedUrls.local[0]))
+        errors.push(r.status()+' '+r.url());});
+    const scene=id=>p.waitForSelector('.iris-theatre[data-scene="'+id+'"]');
+    const skip=()=>p.locator('.iris-theatre .skip').click();
+    const next=()=>p.locator('.iris-theatre .next').click();
+    const ready=()=>p.waitForFunction(()=>!s._campaignSequence && !s._campaignInputLock);
+    const talk=async()=>{await scene('battle');await next();await next();};
+    const round=async n=>p.waitForFunction(n=>s.turnCounter===2*(n-1)&&!s._campaignSequence,n);
+    const hit=()=>p.evaluate(()=>find('severus').applyDamage(2000,{source:'true',attacker:find('marcus')}));
+    const stars=()=>p.evaluate(()=>readProgress(sc.storageKey).scenarioStars['iris-16']||0);
+    const clickUnit=async id=>{
+        const position=await p.evaluate(id=>{
+            const {x,y}=find(id).tile,{zoom,dx,dy,x:cx,y:cy}=s._campaignCamera.view;
+            const rect=document.querySelector('#gameCanvas').getBoundingClientRect();
+            return [rect.left+(500+(x-cx)*zoom+dx)*rect.width/1000,rect.top+(375+(y-cy)*zoom+dy)*rect.height/750];
+        },id);
+        await p.mouse.click(...position);
+    };
+    await p.goto(vite.resolvedUrls.local[0]+'iris-blood?stage=iris-16',{waitUntil:'domcontentloaded'});
+    await scene('palace');
+    const initial=await p.evaluate(async()=>{
+        window.s=(await import('/js/state.js')).gameState;
+        window.sc=(await import('/campaign/content/irisBlood/iris-16.js')).default;
+        window.logic=await import('/js/gameLogic.js');
+        window.at=(q,r)=>s.tileMap.get(q+','+r);
+        window.find=id=>s.tiles.find(t=>t.unit?.id===id)?.unit;
+        window.end=()=>{void logic.endTurn({skipConfirmation:true});};
+        window.guardReport=phase=>s.tiles.flatMap(({unit:u,...t})=>String(u?.id).startsWith('bodyguard-'+phase+'-')
+            ?[[u.specializationKey,u._rank,Math.max(Math.abs(t.q-6),Math.abs(t.r),Math.abs(t.q+t.r-6))]]:[]);
+        window.readProgress=(await import('/campaign/progress.js')).readProgress;
+        const {validateLevel}=await import('/campaign/runtime/schema.js');
+        const boss=find('severus');
+        const {canBuildAirfieldAt}=await import('/rules/construction.js');
+        end(); // the opening owns input
+        return {id:s.campaignId,count:s.tiles.length,base:boss._regentBaseHp,hp:boss.hp,
+            turn:s.turnCounter,synergy:s.factionRuleMode,air:s.mechanics.airCommands||canBuildAirfieldAt(at(-8,0),s.factions.crown,s),
+            treasury:at(-1,-4).camp.id,guard:at(8,3).isCity,
+            outer:s.tiles.filter(t=>t.urbanCenterKey==='-2,0'&&t.maxHp===260&&t.hp===260).length,
+            trenches:[-1,0,1].every(r=>at(2,r).fortification==='trench'),
+            validation:validateLevel(sc._config),ordinaryAttacks:logic.getAttackableTiles(find('adrian')).length};
+    });
+    assert.deepEqual(initial,{id:'iris-blood',count:247,base:288,hp:Math.round(288*1.3),
+        turn:0,synergy:'synergy',air:false,treasury:'guard',guard:true,outer:7,trenches:true,
+        validation:{errors:[],warnings:[]},ordinaryAttacks:0});
+    const roster=await p.evaluate(()=>s.tiles.flatMap(({unit:u})=>u?[[u.id,u.type,u._rank,u._royalBadge||null,u.commanderName,u._campaignEffects.map(e=>e.id)]]:[]));
+    assert.deepEqual(roster.filter(row=>row[3]).map(row=>[row[0],row[3]]).sort(),[['adrian','king'],['severus','regent']]);
+    assert.deepEqual(roster.find(row=>row[0]==='adrian').slice(4,5),['阿德里安·塞雷利亚']);
+    assert.ok(roster.filter(row=>['north-gun','south-gun'].includes(row[0])).every(row=>row[1]==='archer' && row[2]===2 && !row[5].includes('royal-gun')));
+    await skip();
+    for(let i=0;i<6;i++)await next();
+    await ready();
+    assert.equal(await stars(),0);
+    await p.evaluate(()=>end());
+    await talk();
+    await round(2);
+    assert.deepEqual(await p.evaluate(()=>[s.playerGold.crown,s.tiles.filter(t=>t.unit?.camp===s.factions.crown&&t.unit.morale===1).length]),[35,3]);
+    assert.deepEqual(await p.evaluate(()=>{
+        const u=find('marcus'),normal=u.getEffectiveAttack(),defense=u.getCampaignDefenseBonus();
+        u.morale=2;
+        return [defense,u.getCampaignDefenseBonus(),normal===Math.round(u.getEffectiveAttack()*.8),
+            s.cardDrawPile.length>0,s.cardDrawPile.includes('airdrop')];
+    }),[-.2,0,true,true,false]);
+    console.log('✓ 247 palace cells, 260 shared wall HP, opening, P1 morale and co-controlled minister');
+
+    const treasury=await p.evaluate(()=>{
+        const vault=at(-1,-4),c=s.factions.crown,g=s.factions.guard;
+        const prior=s.playerGold.crown;
+        logic.updateDistrictColor(vault,c);
+        const first=s.playerGold.crown;
+        logic.updateDistrictColor(vault,g);
+        logic.updateDistrictColor(vault,c);
+        return [first-prior,s.playerGold.crown-first];
+    });
+    assert.deepEqual(treasury,[15,0]);
+    assert.equal(await hit(),false);
+    await scene('throne');
+    const p2=await p.evaluate(()=>[find('severus').hp,find('severus').tile===at(6,0),guardReport(2)]);
+    assert.equal(p2[0],Math.round(288*1.6));assert.equal(p2[1],true);assert.equal(p2[2].length,3);
+    assert.ok(p2[2].every(([_,rank,d])=>rank===2&&d<=3));
+    await skip();await talk();await ready();
+    assert.deepEqual(await p.evaluate(()=>[find('agrius')._irisLock,logic.getMovableTiles(find('agrius')).length]),[3,0]);
+    await p.evaluate(()=>{
+        const u=find('agrius');u.hp=60;u.canAct=false;u.remainingMP=0;
+        s._irisMedals=[14]; // isolate the reward hook; no progression data is edited
+    });
+    await clickUnit('adrian');
+    assert.equal(await p.evaluate(()=>s.selectedUnit?.id),'adrian');
+    await clickUnit('agrius');
+    await ready();
+    assert.deepEqual(await p.evaluate(()=>{
+        const u=find('agrius');
+        return [u.hp,u.remainingMP,u.getEffectiveSpeed(),u.canAct,!!u._irisLock,
+            logic.getMovableTiles(u).length>0,u._aureliaOathUntilRound,find('adrian').canAct];
+    }),[60+Math.round(250*.33),8,8,true,false,true,2,false]);
+    console.log('✓ treasury +15 once, P2 transfer, 3 guards, click-to-cast royal order, lock break and medal');
+
+    await p.evaluate(async()=>{
+        const {Unit}=await import('/js/Unit.js');
+        new Unit('infantry',s.factions.crown,at(4,1),false,'volunteer');
+    });
+    await hit();await scene('throne');
+    const p3=await p.evaluate(()=>[find('severus').hp,guardReport(3)]);
+    assert.equal(p3[0],Math.round(288*1.9));assert.equal(p3[1].length,4);
+    assert.ok(p3[1].every(([type,rank,d])=>rank===(type==='fieldGun'?2:3)&&d<=3));
+    assert.ok(await p.evaluate(()=>s.tiles.filter(t=>String(t.unit?.id).startsWith('bodyguard-3-')&&t.unit?.specializationKey==='fieldGun')
+        .some(t=>t.unit.type==='archer'&&t.unit._rank===2&&!t.unit._campaignEffects.some(e=>e.id==='royal-gun'))));
+    await skip();await talk();await ready();
+    assert.equal(await p.evaluate(()=>find('volunteer').camp.id),'guard');
+    await p.evaluate(()=>end());await round(3);
+    assert.ok(await p.evaluate(()=>['marcus','agrius','cato'].some(id=>find(id)?._irisLock===2&&find(id).morale===0)));
+    console.log('✓ P3 transfer, 4 guards, regular defection, no-regular confusion fallback');
+    await hit();await scene('battle');await next();await ready();
+    assert.deepEqual(await p.evaluate(()=>[!!find('severus'),s.gameOver,at(6,0).hp]),[false,false,0]);
+    assert.equal(await stars(),0);
+    // Exercise both optional-loss paths, including a recaptured sanctuary.
+    await p.evaluate(()=>{
+        logic.updateDistrictColor(at(-5,4),s.factions.guard);
+        logic.updateDistrictColor(at(-5,4),s.factions.crown);
+        s.turnCounter=36;
+        logic.updateDistrictColor(at(6,0),s.factions.crown,find('marcus'));
+    });
+    for(const id of ['dawn','investiture','tomb']) {
+        await scene(id);assert.equal(await stars(),0);
+        await skip();
+    }
+    await scene('credits');assert.equal(await stars(),0);await next();
+    await p.waitForFunction(()=>s.gameOver);
+    assert.deepEqual(await p.evaluate(()=>s.objectiveStates),{throne:'completed',chapel:'failed',time:'failed'});
+    assert.equal(await stars(),1);
+    assert.equal(await p.locator('#campaignResultStars').innerText(),'★☆☆');
+    assert.deepEqual(errors,[]);
+    console.log('✓ no early victory, permanent chapel loss, post-18 victory, three epilogues and credits before guest save');
+} finally {
+    await browser?.close();
+    await vite.close();
+}

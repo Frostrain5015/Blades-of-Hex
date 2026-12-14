@@ -394,7 +394,7 @@ export function collectBattlefieldFlags(gameState, now) {
             flags.push({ ...cityFlag, ...appearance, phase: phaseFrom(`tile:${tile.id}`) });
         }
         const unit = tile.unit;
-        if (!unit || tile.isCity || tile.isVillage || tile.isPort || isUnitWaitingForAirdrop(unit, now)) continue;
+        if (!unit || unit._campaignHidden || tile.isCity || tile.isVillage || tile.isPort || isUnitWaitingForAirdrop(unit, now)) continue;
         if (!isUnitVisibleToCamp(unit, viewerCamp, gameState, { ignoreAiBypass: true })) continue;
         if ((unit._airliftLandAt && now < unit._airliftLandAt) || (unit._soulRecallLandAt && now < unit._soulRecallLandAt)) continue;
         const pos = getUnitVisualPos(unit);

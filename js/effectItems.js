@@ -288,8 +288,8 @@ export function buildUnitEffectItems(unit, gameState) {
                 label: eff.name,
                 desc: eff.desc || campaignEffectDesc(eff),
                 color: "#ffd866",
-                count: eff.duration ? "⏳" + eff.duration : "",
-                status: eff.duration ? "剩余" + eff.duration + "回合" : "持续生效",
+                count: eff.turnsLeft ?? (eff.duration ? "⏳" + eff.duration : ""),
+                status: (eff.turnsLeft || eff.duration) ? "剩余" + (eff.turnsLeft || eff.duration) + "回合" : "持续生效",
                 kind: 'effect'
             });
         }

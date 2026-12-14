@@ -26,6 +26,10 @@ export function registerFxLayer(layer, fn, order = 0) {
     const entry = { fn, order };
     const idx = arr.findIndex(e => e.order > order);
     if (idx === -1) arr.push(entry); else arr.splice(idx, 0, entry);
+    return () => {
+        const pos = arr.indexOf(entry);
+        if (pos !== -1) arr.splice(pos, 1);
+    };
 }
 
 // fx 模块注册每帧 update 回调（粒子更新、弹道更新等），由 renderGame 末尾统一驱动

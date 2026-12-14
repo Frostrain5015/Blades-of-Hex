@@ -1,0 +1,65 @@
+// Isolated browser route smoke. Use BOH_IRIS_BASE for a separate locally built server.
+import assert from 'node:assert/strict';
+import { BASE, launchBrowser, startServer } from './lib/helpers.mjs';
+
+const base = process.env.BOH_IRIS_BASE || BASE;
+const stop = process.env.BOH_IRIS_BASE ? () => {} : await startServer();
+let browser;
+try {
+    browser = await launchBrowser();
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const page = await context.newPage();
+    const errors = [];
+    const responses = [];
+    const resources = [];
+    page.on('pageerror', err => errors.push(err.message));
+    page.on('response', r => r.status() >= 400 && responses.push(r.status() + ' ' + r.url()));
+    page.on('request', r => resources.push(new URL(r.url()).pathname));
+
+    await page.goto(base);
+    assert.equal(resources.some(path => /(?:^|\/)(?:iris-blood(?:-\w+)?\.(?:js|css)|irisAtlas|aurelia-atlas)(?:\/|$)/.test(path)), false,
+        'the main menu never fetches atlas code or art');
+    await page.locator('#soloGameBtn').click();
+    await page.locator('#campaignBtn').click();
+    await page.waitForURL(/\/iris-blood$/);
+    resources.length = 0;
+    await page.reload();
+    await page.locator('#enter').waitFor();
+    assert.equal(await page.locator('#gameCanvas').count(), 0, 'atlas is a separate document');
+    assert.equal(await page.locator('#campaignChronicleList').count(), 0, 'legacy campaign lobby is gone');
+    assert.equal(resources.some(path => /(?:^|\/)(?:pixi(?:-\w+)?\.js|game(?:-rules)?-\w+\.js|js\/main\.js|iris-16(?:-\w+)?\.js)$/.test(path)), false,
+        'atlas does not load the battle engine or finale');
+
+    const maybeLocal = async () => {
+        if (!(await page.locator('[data-launch="iris-16"]').count())) await page.locator('#enter').click();
+    };
+    await maybeLocal();
+    await maybeLocal();
+    await page.locator('[data-launch="iris-16"]').click();
+    await page.waitForURL(/\/iris-blood\?stage=iris-16$/);
+    await page.locator('#gameCanvas').waitFor({ state: 'visible', timeout: 30000 });
+    await page.waitForFunction(() => document.title.includes('王冠之重'));
+    await page.locator('.iris-theatre').getByText('右边的椅子').waitFor();
+    const backdrop = await page.locator('body').evaluate(node => getComputedStyle(node).backgroundImage);
+    assert.ok(!backdrop.includes('bg.jpg'), 'palace has no outdoor backdrop');
+
+    await page.goto(base + '/iris-blood?stage=iris-01');
+    await page.waitForURL(/\/iris-blood$/);
+    await page.locator('#enter').waitFor();
+    assert.equal(await page.locator('#gameCanvas').count(), 0, 'cannot bypass locked stages by typing the URL');
+    assert.deepEqual(errors, [], 'no uncaught page JS errors');
+    assert.deepEqual(responses.filter(s => !s.includes('/api/') && !s.includes('/auth/')), [], 'no failed static resources');
+
+    const mobile = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, deviceScaleFactor: 2 });
+    await mobile.goto(base + '/iris-blood');
+    await mobile.locator('#enter').waitFor();
+    const mobileWidth = await mobile.evaluate(() => ({
+        document: document.documentElement.scrollWidth,
+        viewport: window.innerWidth
+    }));
+    assert.ok(mobileWidth.document <= mobileWidth.viewport + 1, 'mobile atlas has no horizontal page overflow');
+    console.log('Iris atlas route, isolation, direct battle and lock, and mobile entry verified.');
+} finally {
+    await browser?.close();
+    stop();
+}

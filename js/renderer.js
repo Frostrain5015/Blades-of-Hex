@@ -11,6 +11,7 @@ import {
     getBorderlessBoundaryTopology, getBorderlessVisualGrid, drawVisualFillerTile, drawVisualFillerTiles
 } from './militaryMap.js';
 import { capAntiAirReduction, getAntiAirReduction, resolveAntiAirCoverage } from '../rules/antiAir.js';
+import { getIrisDrawBaseCost } from '../rules/irisBloodMedals.js';
 import { getHistoricalCost } from '../rules/cultures.js';
 import { getRiverGate, getRiverGateOpenLane, isRiverSegmentFlooded } from '../rules/riverGate.js';
 import { isCityDisabled, isSiegeableCityTile } from '../rules/citySiege.js';
@@ -698,6 +699,12 @@ function _renderGame() {
     ctx.translate(screenShake.x, screenShake.y);
     ctx.clearRect(-20, -20, LOGICAL_W + 40, LOGICAL_H + 40);
 
+    const campaignCamera = gameState._campaignCamera;
+    if (campaignCamera) {
+        campaignCamera.transform(ctx);
+        campaignCamera.backdrop?.(ctx, now);
+    }
+
     // Terrain materials are skipped only while the Pixi adapter actually owns
     // the static terrain slice (never inferred from settings, which can point
     // at a backend that failed to initialize or has fallen back mid-game).
@@ -705,9 +712,10 @@ function _renderGame() {
     const tileBaseOptions = layeredTerrain
         ? (visualGrid ? FLAT_LAYERED_TILE_BASE_OPTIONS : LAYERED_TILE_BASE_OPTIONS)
         : (visualGrid ? FLAT_TILE_BASE_OPTIONS : undefined);
-    if (!battlefieldDelegation.terrain) {
+    if (!campaignCamera?.floor && !battlefieldDelegation.terrain) {
         _drawTerrainMaterials(ctx, now, { tiles, visualGrid, layeredTerrain, materialOptions, tileBaseOptions });
     }
+    campaignCamera?.floor?.(ctx, now);
     drawRiverGateMapMarkers();
     const linkedBrigadePositions = drawKmtLinkGround(now);
     // Faction-tinted military-map city outline stays below every object, but
@@ -739,7 +747,7 @@ function _renderGame() {
     // 委托 Pixi 时由 PixiBattlefieldRenderer 绘制，跳过 Canvas 版本避免双重绘制。
     if (!battlefieldDelegation.interactionHints) drawOperationInteractionRoute(now);
     // Units — 全部绘制，非可见地块会在后续迷雾阶段被地形覆绘+遮罩覆盖
-    for (let i = 0, len = tiles.length; i < len; i++) tiles[i].drawUnit();
+    for (let i = 0, len = tiles.length; i < len; i++) if (!tiles[i].unit?._campaignHidden) tiles[i].drawUnit();
     // 飞行类攻击的阵亡单位在弹着帧退场，并播放对应的爆炸。
     const deathGhosts = gameState.unitDeathGhosts;
     if (deathGhosts?.length) {
@@ -769,12 +777,12 @@ function _renderGame() {
     for (let i = 0, len = tiles.length; i < len; i++) {
         const tile = tiles[i];
         tile.drawFlagFinial();
-        if (tile.unit) drawUnitFlagFinial(tile.unit, gameState);
+        if (tile.unit && !tile.unit._campaignHidden) drawUnitFlagFinial(tile.unit, gameState);
     }
     // 将领名牌置于城池血条框、工事前景与旗帜之上，保证名牌不被遮挡。
     for (let i = 0, len = tiles.length; i < len; i++) {
         const unit = tiles[i].unit;
-        if (unit) drawCommanderNameBadge(unit, gameState);
+        if (unit && !unit._campaignHidden) drawCommanderNameBadge(unit, gameState);
     }
     if (deathGhosts?.length) {
         for (let i = 0; i < deathGhosts.length; i++) {
@@ -1234,9 +1242,11 @@ function _renderGame() {
     drawAirliftEffects(now);
 
     // ── 将领特效图层：top（最高图层；魂卒回魂黑烟）──
+    if (campaignCamera) { ctx.save(); campaignCamera.transform(ctx); }
     drawFxLayer('top', ctx, now);
     if (gameState.campaignMode) drawMapPlaceNames(ctx, gameState._campaignFactionConfig?.board, gameState.tileMap);
 
+    if (campaignCamera) ctx.restore();
     // 不跟随震动的粒子更新
     if (coinParticles.length > 0) updateCoinParticles(dt);
     // 将领特效模块的每帧 update（粒子寿命、弹道、环绕剑跟随等）
@@ -3865,7 +3875,7 @@ export function drawCardCanvas(now) {
             : (gameState.gameMode === 'pve'
                 ? (campToKey(gameState.currentCamp) === campKey && !isNeutralTurn)
                 : (gameState.currentCamp === myCamp && !isNeutralTurn));
-    const currentDrawCost = getHistoricalCost(CARD_SYSTEM_CONFIG.drawCost * (1 + (gameState.playerDrawsThisTurn[campKey] || 0)), gameState, myCamp);
+    const currentDrawCost = getHistoricalCost(getIrisDrawBaseCost(CARD_SYSTEM_CONFIG.drawCost * (1 + (gameState.playerDrawsThisTurn[campKey] || 0)), gameState, myCamp), gameState, myCamp);
     const canDraw = isMyTurn && !gameState.cardTargeting
         && hand.length < CARD_SYSTEM_CONFIG.maxHandSize
         && gameState.playerDrawsThisTurn[campKey] < CARD_SYSTEM_CONFIG.maxDrawsPerTurn
@@ -4264,6 +4274,7 @@ function drawCommanderPennants() {
         if (!unit || !unit.isCommanderUnit) continue;
         if (!isUnitVisibleToCamp(unit, viewingCamp, gameState, { ignoreAiBypass: true })) continue;
         if (gameState.skirmishFog && !isTileVisible(tile, viewingCamp, gameState)) continue;
+        if (unit._campaignHidden) continue;
         const portrait = getTransparentPortrait(unit.getCommanderPortraitId());
         if (!portrait) continue;
 

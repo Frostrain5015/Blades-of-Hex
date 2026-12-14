@@ -81,9 +81,12 @@ export function unlockCollectible(storageKey, collectibleId) {
  */
 export function isScenarioUnlocked(scenarios, scenarioId, progress) {
     const index = scenarios.findIndex(scenario => scenario.id === scenarioId);
-    if (index < 0) return false;
+    if (index < 0 || scenarios[index].available === false) return false;
+    const scenario = scenarios[index];
+    if (scenario.previewUnlocked || progress?.scenarioStars?.[scenarioId] >= 1) return true;
+    if (scenario.prerequisiteId) return (progress?.scenarioStars?.[scenario.prerequisiteId] || 0) >= 1;
     // 增补缺章后，旧档里已打过的关卡仍可重玩。
-    if (index === 0 || progress?.scenarioStars?.[scenarioId] >= 1) return true;
+    if (index === 0) return true;
     const previousScenario = scenarios[index - 1];
     return (progress?.scenarioStars?.[previousScenario.id] || 0) >= 1;
 }

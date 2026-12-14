@@ -65,7 +65,7 @@ export default {
 
   // 攻击命中后触发：被击杀目标不会再承受攻心效果。
   onAttack(unit, target, dmg, helpers) {
-    if (!target || target.hp <= 0) return null;
+    if (!target || target.hp <= 0 || unit._royalBadge === 'regent') return null;
     return this._gongxin(unit, target, helpers);
   }
 };

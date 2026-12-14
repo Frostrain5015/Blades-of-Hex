@@ -1,0 +1,138 @@
+import { isFriendly } from '../../../rules/diplomacy.js';
+import { hexDistance } from '../../../rules/hex.js';
+import { applyIrisSecondAction } from '../../../rules/irisBloodMedals.js';
+import { getRoundIndex } from '../../../rules/turns.js';
+import { on, emit } from '../../../js/eventBus.js';
+import { playSound } from '../../../js/audio.js';
+import { updateUI, logMessage } from '../../../js/state.js';
+import { animate, createSequence } from './sequence.js';
+import { royalLayers } from './royalFx.js';
+
+const AURA = 'true-king-blessing';
+const LOCK = 'palace-edict';
+const living = state => state.tiles.map(t => t.unit).filter(u => u?.hp > 0);
+const king = state => living(state).find(u => u.id === 'adrian');
+const allied = (state, adrian, unit) => isFriendly(state,adrian.camp,unit.camp);
+const range = (a,b) => hexDistance(a.tile,b.tile);
+
+export function prepareKing(adrian) {
+    adrian._royalBadge = 'king';
+    adrian._campaignCanAttack = false;
+    adrian._campaignNoCounter = true;
+    adrian._campaignEffects.push({
+        id:'royal-order', name:'真王敕令', emoji:'⚜️',
+        desc:'不能普攻。选中阿德里安，点击 3 格内友军：恢复 33% 最大生命、回满行动力、解除禁锢并赋予再动。'
+    });
+}
+
+export function refreshRoyalAura(state) {
+    const adrian = king(state);
+    for (const unit of living(state)) {
+        const eligible = !!adrian && allied(state,adrian,unit) && range(adrian,unit) <= 2;
+        const effects = unit._campaignEffects ||= [];
+        const index = effects.findIndex(e => e.id === AURA);
+        if (eligible === (index !== -1)) continue;
+        // Transfer only the change in allowance. Walking out then in must not
+        // refill the whole bar or restore an already spent action.
+        const old = unit.getEffectiveSpeed();
+        if (eligible) effects.push({id:AURA,name:'真王的祝福',emoji:'⚜️',
+            desc:'阿德里安与 2 格内友军行动力 +2。',statMods:{spdFlat:2}});
+        else effects.splice(index,1);
+        unit.displaySpeed = unit.getEffectiveSpeed();
+        unit.remainingMP = Math.min(unit.displaySpeed,Math.max(0,unit.remainingMP + unit.displaySpeed - old));
+    }
+}
+
+export function canGiveOrder(state,adrian,target) {
+    return !!(adrian?._royalBadge === 'king' && adrian.canAct && adrian.hp > 0 && !adrian._imprisoned
+        && adrian.morale > 0 && adrian.camp === state.currentCamp && !adrian.isNewRecruit
+        && target && target !== adrian && target.hp > 0 && !target._constructionScaffold
+        && !target._engineerScaffold && target._campaignCanAct !== false
+        && allied(state,adrian,target) && range(adrian,target) <= 3);
+}
+
+export function bindGeneral(target, turns, confused = false) {
+    if (!target._irisLock) target._irisMoveBefore = target._campaignCanMove;
+    target._campaignCanMove = false;
+    target._irisLock = turns;
+    target._irisConfused = confused;
+    updateLock(target);
+}
+
+function updateLock(target) {
+    const turns = target._irisLock;
+    target._campaignEffects = target._campaignEffects.filter(e => e.id !== LOCK);
+    if (turns) {
+        target._campaignEffects.push({id:LOCK,name:'禁锢',emoji:'🔒',turnsLeft:String(turns),
+            desc:'王庭禁令：无法移动，剩余 ' + turns + ' 回合。可由阿德里安解除。'});
+    } else {
+        target._campaignCanMove = target._irisMoveBefore;
+        delete target._irisLock;
+        delete target._irisMoveBefore;
+        delete target._irisConfused;
+    }
+}
+
+export function tickPalaceLocks(state, camp) {
+    // Decrement only AFTER the restrained side had its playable turn, not
+    // when the opponent moves or when generic one-turn prison cards expire.
+    for (const target of living(state)) {
+        if (target.camp !== camp || !target._irisLock) continue;
+        target._irisLock--;
+        updateLock(target);
+    }
+}
+
+export function releaseOrder(state,adrian,target) {
+    const secondAction = !target.canAct || target.movedThisTurn || !!target._irisLock || target._imprisoned;
+    if (target._irisLock) {
+        target._irisLock = 0;
+        updateLock(target);
+    }
+    target._imprisoned = false;
+    target.heal(Math.round(target.maxHp*.33));
+    target.remainingMP = target.displaySpeed = target.getEffectiveSpeed();
+    target.movedThisTurn = false;
+    target.moveDistance = 0;
+    target._specializationAttackSpent = false;
+    target.isNewRecruit = false;
+    target.canAct = target.morale > 0;
+    adrian.canAct = false;
+    adrian.remainingMP = 0;
+    return !!(secondAction && target.canAct && applyIrisSecondAction(state,target));
+}
+
+export function enableRoyal(state, sequence = createSequence(state)) {
+    const adrian = king(state);
+    if (!adrian) return () => {};
+    if (!adrian._royalBadge) prepareKing(adrian);
+    const refresh = () => refreshRoyalAura(state);
+    const effect = { order:null };
+    const cleanup = ['turn:started','match:unitRecruited','match:unitMoved','match:unitKilled','match:combatResolved']
+        .map(event => on(event,refresh));
+    cleanup.push(...royalLayers(state,adrian,effect,canGiveOrder));
+    refresh();
+    state._royalOrder = (unit,target) => {
+        if (state._campaignInputLock || !canGiveOrder(state,unit,target)) return false;
+        sequence.run(async signal => {
+            const order = effect.order = {unit,target,elapsed:0,locked:!!target._irisLock,applied:false};
+            await animate(1080,t => {
+                order.elapsed = t;
+                if (order.applied || t < 550) return;
+                order.applied = true;
+                order.oath = releaseOrder(state,unit,target);
+                playSound('heal');
+                logMessage('【真王敕令】' + (target.commanderName || target.config.name)
+                    + (order.locked ? '解除禁锢，' : '') + '恢复生命与行动力' + (order.oath ? '，获得鸢尾花的加护' : ''));
+                emit('input:commanderSkillUsed',{unit,target,skill:'royal-order',round:getRoundIndex(state)});
+                updateUI();
+            },signal);
+            effect.order = null;
+        });
+        return true;
+    };
+    return () => {
+        cleanup.forEach(fn => fn());
+        delete state._royalOrder;
+    };
+}

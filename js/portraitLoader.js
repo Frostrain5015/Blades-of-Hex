@@ -23,12 +23,13 @@ function _loadNpcFallback(id, cfg) {
     _trPortraits.set(id, trImg);
 }
 
-export function preloadPortraits() {
+export function preloadPortraits(ids = null) {
+    const requested = Array.isArray(ids) ? new Set(ids) : null;
     for (const [id, cfg] of Object.entries(COMMANDER_CONFIG)) {
-        if (!_portraits.has(id)) _loadOne(id, cfg);
+        if ((!requested || requested.has(id)) && !_portraits.has(id)) _loadOne(id, cfg);
     }
     for (const [id, cfg] of Object.entries(NPC_DIALOGUE_PORTRAITS)) {
-        if (!_portraits.has(id)) _loadNpcFallback(id, cfg);
+        if ((!requested || requested.has(id)) && !_portraits.has(id)) _loadNpcFallback(id, cfg);
     }
 }
 

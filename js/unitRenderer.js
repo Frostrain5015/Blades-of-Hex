@@ -163,6 +163,7 @@ export function resolveViewerCamp(gameState) {
 }
 
 function _resolveUniqueBadgeOptions(unit, gameState) {
+    if (unit?._royalBadge) return { royalBadge: unit._royalBadge };
     if (!unit || unit._engineerScaffold || !isUniqueCultureUnit(unit.type)) return {};
     const faction = gameState?.factions?.[campToKey(unit.camp)] || unit.camp || null;
     const cultureId = getActiveCultureId(gameState, unit.camp);

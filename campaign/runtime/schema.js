@@ -299,7 +299,7 @@ export function validateLevel(config) {
     if (layout === BOARD_LAYOUT.HEX && (radius < BOARD_RADIUS_MIN || radius > BOARD_RADIUS_MAX)) {
         errors.push(`棋盘半径 ${radius} 超出允许范围 ${BOARD_RADIUS_MIN}~${BOARD_RADIUS_MAX}。`);
     }
-    const inBoard = (q, r) => isBoardCoordinatePlayable({ layout, radius }, q, r);
+    const inBoard = (q, r) => isBoardCoordinatePlayable({ layout, radius, axialBounds: c.board?.axialBounds }, q, r);
 
     // Surface is a sparse water-only table. It is resolved before every other
     // board feature so invalid ownership/urban overlays cannot leak onto water.

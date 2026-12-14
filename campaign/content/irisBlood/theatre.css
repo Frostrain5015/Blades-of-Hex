@@ -1,0 +1,118 @@
+:host{position:fixed;inset:0;display:block;z-index:2147483645;color:#fcf1da;font-family:"Source Han Serif SC","Noto Serif SC",STSong,SimSun,serif;text-shadow:0 2px 6px #151320;letter-spacing:.04em}
+*{box-sizing:border-box}button{font:inherit;cursor:pointer;background:transparent;color:inherit;border:0;padding:10px 16px;letter-spacing:.08em}
+button:is(:hover,:focus-visible){color:#fff3af;outline:1px solid #e6c59470}button:disabled{opacity:.45}
+main{width:100%;height:100%;overflow:hidden;position:relative;background:radial-gradient(ellipse at 50% 30%,#3f384b,#0d0e18 72%);animation:appear .38s ease-out;isolation:isolate}
+.stage-art{width:100%;height:100%;position:absolute;inset:0;z-index:-3;object-fit:cover}
+main::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(ellipse at 50% 35%,transparent 14%,#080b1b66 70%,#060814ed),linear-gradient(#050813cb,transparent 25%,transparent 53%,#090c1ac9 82%)}
+header{display:flex;position:absolute;top:0;width:100%;align-items:center;padding:clamp(12px,3.8vh,40px) 5vw;gap:12px;z-index:4;color:#e8ce9a;font-size:clamp(13px,1vw,18px)}
+h1{margin:0 auto 0 0;font-size:clamp(22px,2.4vw,36px);font-weight:500;letter-spacing:.16em}
+header small{display:block;font:normal 13px/1.8 system-ui;letter-spacing:.14em;color:#e7ddc9}
+.people{position:absolute;inset:0 0 14%;overflow:hidden;z-index:-2}
+img{position:absolute;height:74%;width:43%;object-fit:contain;object-position:bottom;bottom:0;filter:brightness(.58) saturate(.62);transition:transform .65s,opacity .55s,filter .55s;opacity:.72;mask-image:linear-gradient(black 66%,transparent 98%)}
+img.active{filter:drop-shadow(0 0 20px #0f102b83);opacity:1;z-index:1;transform:scale(1.055)}
+article{position:absolute;left:8%;right:8%;bottom:4.7%;z-index:3;max-height:42%;min-height:23%;background:linear-gradient(102deg,#0b1021f9,#15172deb,#0f1022f4);border-block:1px solid #bd9c66;padding:clamp(13px,2.45vh,32px) 4vw clamp(38px,5.5vh,68px);box-shadow:0 12px 58px #0609117d;overflow:auto;cursor:pointer}
+article:before{content:"";position:absolute;left:0;top:0;bottom:0;width:2px;background:#ffe0a6}
+b{font-size:clamp(18px,1.7vw,28px);font-weight:550;color:#f7d290;letter-spacing:.15em}
+i{font-style:normal;font-size:clamp(13px,1vw,16px);color:#cabfae}
+p{margin:.46em 0;white-space:pre-line;font-size:clamp(16px,1.4vw,24px);line-height:1.75;letter-spacing:.06em;text-align:justify}
+p.narrator{color:#e0d9ce;font-size:clamp(16px,1.35vw,22px)}
+footer{position:absolute;right:8.8%;bottom:5.3%;z-index:4;display:flex;align-items:center;gap:1em;font-size:14px;letter-spacing:.12em;color:#e6c78a;font-family:system-ui}
+progress{appearance:none;width:9vw;height:2px;background:#3f3945;border:none}progress::-webkit-progress-bar{background:#3f3945}progress::-webkit-progress-value{background:#ecc07a}
+aside{position:absolute;background:#0e1020f7;inset:0;z-index:8;padding:8vh max(8%,calc((100vw - 920px)/2));overflow:auto}aside button{position:sticky;float:right;top:0;background:#191c30;border:1px solid #ac9258}
+aside p{font-size:18px;margin:1.5em 0}
+#chair,#banners,#torches,#ray,#runes,#oath,#seal2,#slash,#medals,#petals,#whiteflower,#cups,#flower{opacity:0}
+.palace #chair,.throne #banners,.throne #torches,.dawn #ray{opacity:1}
+.palace #chair{transition:transform .8s cubic-bezier(.15,.43,.22,1);transform-origin:746px 366px}
+.chair #chair{transform:translate(48px,23px)}
+.crash #chair{transform:translate(293px,32px) rotate(79deg);transition-duration:.75s}
+[data-cue=crash] .stage-art,[data-cue=sparks] .stage-art{animation:impact .28s .61s}
+.banners #banners,.banners #torches{animation:drop .67s both}
+:is(.runes,.power) #runes{opacity:.95;filter:drop-shadow(0 0 10px #d343ff);animation:pulse .4s infinite alternate}
+:is(.power,.mist,.sparks) .stage-art{filter:drop-shadow(0 0 35px #6821a6)}
+[data-cue=power]::before,[data-cue=mist]::before{background:radial-gradient(ellipse at 57% 62%,#ba50e491 4%,#56268c9e 28%,transparent 69%);animation:pulse .85s infinite alternate}
+[data-cue=sparks]::before{background:repeating-conic-gradient(from 25deg at 57% 44%,transparent 0 14deg,#fbd78380 14.1deg,transparent 14.8deg);animation:flash .4s both}
+[data-cue=empty] .people,[data-cue=empty] article,[data-cue=empty] footer{opacity:0;pointer-events:none}
+[data-cue=empty] .stage-art{transform-origin:63% 45%;animation:zoom 2s both}
+.stairs [data-name=阿德里安],.crown [data-name=阿德里安]{left:28%!important;transform:translateY(-13%) scale(.66)}
+.crown #ray{animation:pulse 1.1s alternate infinite}
+.oath #oath,.slash #slash,.print #seal2,.medals #medals,.cheers #petals,.iris #whiteflower,.cups #cups,.flower #flower{opacity:1}
+.slash #slash{animation:appear .5s both}
+.print #seal2 ellipse{transform-box:fill-box;transform-origin:center;animation:stamp .5s both}
+.medals #oath,.cheers #medals,.first #medal1,.second #medal2{opacity:0}
+.cheers #petals{animation:fall 3s ease-in both}
+.iris #whiteflower{animation:appear .6s both}
+.cups #cup1{animation:appear 1s both}.lift #cup0{opacity:0}.sway #cup1 ellipse{animation:pulse .75s infinite alternate}
+.flower #flower,.tomb #grass{transform-box:fill-box;transform-origin:bottom center;animation:wind 2.8s ease-in-out infinite alternate}
+.leave img{opacity:0;transform:scale(.3) translateX(-120%);transition-duration:1.8s}
+[data-cue=fade]::after{content:"";position:absolute;inset:0;z-index:9;background:#000;animation:appear 2s 1.5s both}
+.battle{background:none}.battle::before{background:none}.battle article{min-height:0;left:17%;right:17%;bottom:3%;padding:13px 28px 32px;background:#0d1124ed}
+.battle p{font-size:clamp(14px,1.22vw,19px)}.battle footer{right:18%;bottom:3.1%}
+.credits{background:#000}.credits section{margin:0 auto;height:100%;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:3vh;animation:rise 5s ease-out both}
+.credits section p{color:#cfbfac;text-align:center}
+@keyframes rise{from{transform:translateY(60%);opacity:0}to{transform:none;opacity:1}}
+@keyframes appear{from{opacity:0}to{opacity:1}}
+@keyframes flash{0%,100%{opacity:0}40%{opacity:1}}
+@keyframes zoom{to{transform:scale(1.24)}}
+@keyframes wind{from{rotate:-2deg}to{rotate:3deg}}
+@keyframes impact{30%,80%{translate:-6px 5px}60%{translate:5px -5px}}
+@keyframes stamp{from{opacity:0;scale:1.9}to{opacity:1;scale:1}}
+@keyframes fall{from{translate:0 -360px}to{translate:73px 390px}}
+@keyframes drop{from{translate:0 -360px;opacity:0}to{translate:0 0;opacity:1}}
+@keyframes pulse{from{opacity:.32}to{opacity:1}}
+@media(max-aspect-ratio:1/1){.stage-art{height:68%;top:6%}img{height:62%;width:50%;bottom:18%}article,.battle article{left:3%;right:3%;bottom:3%;min-height:29%;max-height:45%;padding:16px 18px 34px}footer,.battle footer{right:5%;bottom:3.6%}header{gap:0}header button{padding:9px}header small{font-size:11px}}
+@media(max-height:560px){header{padding:5px 3vw}header h1{font-size:19px}article,.battle article{bottom:2%;padding:8px 18px 28px;max-height:45%;left:5%;right:5%}p,.battle p,p.narrator{font-size:14px;line-height:1.45}footer,.battle footer{bottom:2%;right:6%}footer button{padding:6px 10px}}
+
+/* Blocking: keep the guard and council in the wings. Portraits leave the
+   centre clear for the chair, evidence, ceremony and graveside props. */
+:is(.palace,.throne,.investiture,.dawn) .people img:not(.active):not([data-name=塞维鲁]):not([data-name=近卫校官]){
+    width:28%;height:62%!important;filter:brightness(.65) saturate(.72);opacity:1!important;
+}
+.people img[data-name=阿德里安]:not(.active){left:18%!important}
+main:not(.tomb) .people img[data-name=马库斯]:not(.active){left:7%!important}
+.people img[data-name=阿格利乌斯]:not(.active){left:-3%!important}
+.people img[data-name=卡托]:not(.active){left:-12%!important}
+.investiture .people img[data-name=阿格利乌斯]:not(.active){left:61%!important}
+.investiture .people img[data-name=卡托]:not(.active){left:75%!important}
+main:not(.tomb) .people:has(.active) img:not(.active){filter:brightness(.45) saturate(.45)!important}
+.palace .people img[data-name=塞维鲁],.throne .people img[data-name=塞维鲁]{left:61%!important;opacity:1!important}
+.palace.retreat .people img[data-name=塞维鲁]{opacity:.54!important;filter:brightness(.54)}
+main:is(.palace,.throne,.investiture,.dawn) .people img.active:not([data-name=塞维鲁]):not([data-name=近卫校官]){left:2%!important}
+.investiture .people img.active[data-name=阿格利乌斯]{left:60%!important}
+.dawn:not(.kneel) .people img[data-name=近卫校官]{visibility:hidden}
+.dawn.kneel .people img[data-name=近卫校官]{opacity:.9!important}
+.dawn.stairs .people img[data-name=阿德里安]:not(.active){left:35%!important;transform:translateY(-13%) scale(.66)!important}
+.dawn.crown .people img[data-name=近卫校官]{opacity:0!important}
+.dawn.crown .people img[data-name=阿德里安]:not(.active){left:35%!important;transform:translateY(-17%) scale(.59)!important;filter:brightness(1.45) drop-shadow(0 0 30px #ffc565b8)}
+#letter,#bloodOath,#regentStaff,#sword,#gates,#brokenGlass,#flask{opacity:0}
+.dawn #brokenGlass,.throne #regentStaff,.tomb.walk #flask{opacity:1}
+.tomb.lift #flask{opacity:0}
+main[data-cue=sword] #sword{animation:draw .55s both;transform-origin:370px 425px}
+main[data-cue=sparks] #regentStaff{animation:strike .46s both;transform-origin:730px 280px}
+main[data-cue=banners] #gates{animation:slam 1s both;transform-origin:600px 200px}
+main[data-cue=letter] #letter,main[data-cue=oath] #bloodOath{animation:appear .72s both}
+:is(.throne[data-cue=letter],.throne[data-cue=oath],.investiture.oath:not(.medals)) .people{opacity:.23;transition:opacity .32s ease}
+.investiture.medals .people{opacity:1}
+.investiture.first .people::after,.investiture.second .people::before,.tomb.walk .people::before{
+    content:"";position:absolute;z-index:10;left:77%;bottom:21%;width:clamp(18px,2.4vw,47px);aspect-ratio:1;
+    background:linear-gradient(125deg,#d2ccbb 10%,#fff 48%,#778093 58%,#e0e1e9 90%);
+    clip-path:polygon(35% 0,65% 0,60% 40%,100% 35%,100% 65%,60% 60%,65% 100%,35% 100%,40% 60%,0 65%,0 35%,40% 40%);
+    animation:pinRight .82s ease-out both;
+}
+.investiture.second .people::before,.tomb.walk .people::before{left:26%;animation-name:pinLeft}
+.tomb.walk .people::before{animation:appear .55s both}
+.tomb.leave .people{opacity:0;transition:opacity 1.7s ease}
+.tomb .people img[data-name=马库斯]{left:-2%!important;opacity:1!important}
+.tomb:not(.walk) .people{opacity:0}
+.tomb.cups #cup1{animation:push .95s both}
+.tomb.sway #cup1 ellipse{animation:sway 1.2s ease-out alternate infinite;transform-box:fill-box;transform-origin:center}
+.tomb.flower #flower{animation:lay .93s ease-out both;transform-box:view-box;transform-origin:0 0}.tomb.flower #flower path{transform-box:fill-box;transform-origin:center;animation:wind 2.8s 1s ease-in-out infinite alternate}
+.tomb[data-cue=fade] :is(header,article,footer){opacity:0;pointer-events:none}
+.tomb[data-cue=fade] .stage-art{filter:brightness(.78)}
+@keyframes draw{from{opacity:0;rotate:70deg}to{opacity:1;rotate:0deg}}
+@keyframes strike{50%{rotate:-16deg}80%{rotate:43deg}to{rotate:35deg}}
+@keyframes slam{from{scale:2 1;opacity:1}55%{scale:1 1;opacity:1}to{scale:1 1;opacity:0}}
+@keyframes push{from{translate:-44px 0;opacity:0}to{translate:0 0;opacity:1}}
+@keyframes sway{from{scale:1 .74}to{scale:1 1.2}}
+@keyframes lay{from{translate:-170px -120px;opacity:0}to{translate:0 0;opacity:1}}
+@keyframes pinRight{from{translate:-21vw 3vh;scale:1.75}to{translate:0 0;scale:1}}
+@keyframes pinLeft{from{translate:21vw 3vh;scale:1.75}to{translate:0 0;scale:1}}

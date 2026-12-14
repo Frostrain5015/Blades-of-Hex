@@ -186,7 +186,7 @@ const MIME = {
 };
 // 浏览器入口引用的根级背景图，以及被 ESM 状态模型导入的纯算法模块，都属于公开静态资源。
 // 其余根级文件仍默认拒绝，避免把服务器代码和本地配置暴露出去。
-const STATIC_ROOT_FILES = new Set(['/index.html', '/favicon.ico', '/bg.jpg']);
+const STATIC_ROOT_FILES = new Set(['/index.html', '/iris-blood.html', '/favicon.ico', '/bg.jpg']);
 const STATIC_DIRECTORIES = ['/assets/', '/vendor/', '/js/', '/css/', '/img/', '/sounds/', '/locales/', '/commander/', '/rules/', '/engine/', '/protocol/', '/core/', '/ai/', '/campaign/'];
 
 function resolvePublicFile(urlPath) {
@@ -241,6 +241,14 @@ function staticHandler(req, res) {
       handlePlayerProfileApi(req, res);
       return;
     }
+    // The atlas is a separate document. Only an explicit stage loads the
+    // battle engine; never treat a supplied stage name as a filesystem path.
+    if (urlPath === '/iris-blood/') {
+        res.writeHead(308, { Location: '/iris-blood' + (rawQuery ? '?' + query.toString() : '') });
+        res.end();
+        return;
+    }
+    if (urlPath === '/iris-blood') urlPath = query.has('stage') ? '/index.html' : '/iris-blood.html';
     // Map the root (and any directory path) to its index file. Must run AFTER
     // stripping the query string, otherwise "/?token=..." stays as "/" and
     // path.join() resolves to the project directory → fs read → EISDIR crash.

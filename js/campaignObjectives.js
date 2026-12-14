@@ -375,6 +375,13 @@ export function createCampaignObjectives(state) {
             const status = state.objectiveStates[id];
             if (status && status !== 'hidden') change(id, status, 'hidden');
         }
+        // The independent atlas already presents the briefing and loadout.
+        // Keep the mission HUD and its tabs, but do not interrupt the theatre.
+        if (state.campaignId === 'iris-blood') {
+            refresh();
+            onContinue?.();
+            return;
+        }
         if (onContinue) {
             begin = onContinue;
             opening.hidden = false;
