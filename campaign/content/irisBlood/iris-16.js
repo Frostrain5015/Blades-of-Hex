@@ -72,6 +72,9 @@ const scenario = scenarioFromConfig({
         unit('petra-chapel-horse','cavalry','petra',-7,5,2,'heavyCavalry'),
         unit('severus','infantry','guard',0,0,4,'garrisonInfantry','severus'),
         watch('outer-watch',-2,0), watch('treasury-watch',-1,-4),
+        watch('reserve-line-north',0,-2), watch('reserve-line-south',0,2),
+        unit('reserve-north-horse','cavalry','guard',4,-3,2,'lightCavalry'),
+        unit('reserve-south-assault','infantry','guard',4,3,2,'assaultInfantry'),
         unit('north-arch','mgNest','guard',3,-2,0),
         unit('south-arch','mgNest','guard',3,2,0),
         unit('north-gun','archer','guard',4,-2,2,'fieldGun'),
@@ -79,7 +82,7 @@ const scenario = scenarioFromConfig({
     ],
     objectives:{
         throne:{title:'击败塞维鲁',detail:'夺取王室御库可削弱增援。阿德里安可以治疗并解除友军控制。'+IRIS_FINALE_DEFEAT_CONDITION,main:true,active:true},
-        chapel:{title:conditions[0].text,detail:'佩特拉盟军自行守卫圣堂，只攻击进入附近的敌军。',active:true,main:false},
+        chapel:{title:conditions[0].text,detail:'卡托始终驻守圣堂。佩特拉先协助东进，遇骑兵突袭后撤回守卫圣堂。',active:true,main:false},
         time:{title:conditions[1].text,detail:'超过 18 回合仍可完成任务。',active:true,main:false}
     },
     optionalObjectives:conditions,
@@ -117,10 +120,16 @@ export default {
                 prepareKing(unit);
                 unit._campaignNameplate = '阿德里安';
             }
-            if (unit.camp === state.factions.petra) unit._campaignCanMove = false;
-            if (unit.id === 'cato') unit._campaignEffects.push({id:'petra',name:'佩特拉盟军',
-                emoji:'⚜️',desc:'独立守卫王室圣堂；屯田收入归佩特拉。'});
+            if (unit.id === 'cato') {
+                unit._campaignCanMove = false;
+                unit._campaignEffects.push({id:'petra',name:'佩特拉盟军',
+                    emoji:'⚜️',desc:'卡托留守王室圣堂，屯田收入归佩特拉。'});
+            }
             if (unit.id === 'severus') {
+                // A fixed change to the ranked panel feeds both the tooltip and combat.
+                // Rebuilding this one unit's stats never adds a status or a passive.
+                unit._scenarioBaseDefenseAdd = .25;
+                unit._rebuildRankProfile({adjustResources:false});
                 unit._royalBadge = 'regent';
                 unit._regentBaseHp = unit.maxHp;
                 setPhase(unit,1);

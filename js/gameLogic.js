@@ -123,6 +123,7 @@ import {
     resolveMovementStep
 } from '../rules/movement.js';
 import { isLandTile, isWaterTile } from '../rules/surfaces.js';
+import { qixueTargets } from '../rules/qixue.js';
 import { canNeutralAttackTile, isNeutralAi } from '../rules/neutralDefense.js';
 import { applyHistoricalNeutralAppearance } from '../rules/historicalNeutral.js';
 import { getActivePlayerKeys, getSurvivingPlayerKeys, hasFactionSurrendered } from '../rules/matchOutcome.js';
@@ -2986,6 +2987,7 @@ function _attackUnit(attackerUnit, targetUnit, options) {
     let katyushaCounterSplash = [];
     let extraSalvoResult = null;
     const qixueSplashResults = [];
+    let qixueImpactMs = 0;
     let supportSplashEligible = false;
     let marineCounterDodged = false;
     let katyushaCounterDodged = false;
@@ -3109,24 +3111,29 @@ function _attackUnit(attackerUnit, targetUnit, options) {
             }
         }
         if (qixueActive) {
-            for (const [dq, dr] of HEX_NEIGHBORS) {
-                const splashTile = gameState.tileMap.get(`${primaryTargetTile.q + dq},${primaryTargetTile.r + dr}`);
-                const splashUnit = splashTile?.unit;
-                if (!splashUnit || splashUnit.camp === qixueAttackCamp || splashUnit.hp <= 0
-                    || !canNeutralAttackTile(gameState, attackerUnit, splashTile)) continue;
-                const splashResult = attackerUnit._resolveDamage(attackerUnit, splashUnit, 0.40);
+            qixueImpactMs = strongholdImpactMs;
+            for (const { tile: splashTile, unit: splashUnit, multiplier } of
+                qixueTargets(gameState, attackerUnit, attackerStartTile, primaryTargetTile, qixueAttackCamp)) {
+                const splashResult = attackerUnit._resolveDamage(attackerUnit, splashUnit, multiplier);
                 const splashDmg = Math.round(splashResult.dmg);
                 if (splashDmg <= 0) continue;
+                if (qixueImpactMs) {
+                    splashUnit._hpBarDelayUntil = performance.now() + qixueImpactMs;
+                    splashUnit._deferImpactFxUntil = splashUnit._hpBarDelayUntil;
+                }
+                const before = splashUnit.hp;
                 const killed = splashUnit.applyDamage(splashDmg, {
-                    source: 'ranged', attacker: attackerUnit
+                    source: 'ranged', attacker: attackerUnit, impactDelayMs: qixueImpactMs
                 });
                 qixueSplashResults.push({
+                    unitId: splashUnit.id,
                     x: splashTile.x, y: splashTile.y, q: splashTile.q, r: splashTile.r,
                     dmg: splashDmg, isCrit: splashResult.isCrit, killed
                 });
-                enqueueFloatText({
+                const dealt = before - splashUnit.hp;
+                if (dealt > 0) enqueueFloatText({
                     x: splashTile.x, y: splashTile.y, q: splashTile.q, r: splashTile.r,
-                    value: splashDmg, isCrit: splashResult.isCrit, timeLeft: 900
+                    value: dealt, isCrit: splashResult.isCrit, timeLeft: 900, delayMs: qixueImpactMs
                 });
                 logMessage(`狂战士【泣血】溅射对${splashUnit.camp.name}${splashUnit.config.name}造成${splashDmg}伤害`);
             }
@@ -3193,8 +3200,10 @@ function _attackUnit(attackerUnit, targetUnit, options) {
             });
         } else if (!attackDodged && !ambush) {
             triggerAttackFlash(toX, toY, isCrit);
-            spawnMeleeSlash(toX, toY, fromX, fromY, isCrit);
-            triggerScreenShake(isCrit ? 6 : 3, isCrit ? 200 : 120);
+            if (!qixueActive) {
+                spawnMeleeSlash(toX, toY, fromX, fromY, isCrit);
+                triggerScreenShake(isCrit ? 6 : 3, isCrit ? 200 : 120);
+            }
         }
         if (!attackDodged && extraSalvoResult) {
             setTimeout(() => {
@@ -3216,16 +3225,11 @@ function _attackUnit(attackerUnit, targetUnit, options) {
             }
         }
         if (!attackDodged && qixueActive) {
-            spawnCommanderSkillEffect(fromX, fromY, '🩸', '泣血');
-            spawnExplosionParticles(toX, toY, '#b71c1c', 24);
-            spawnExplosionParticles(toX, toY, '#ff6b4a', 14);
-            for (const splash of qixueSplashResults) {
-                spawnDirectionalParticles(toX, toY, splash.x, splash.y, '#d63c3c', splash.isCrit ? 12 : 8);
-                spawnExplosionParticles(splash.x, splash.y, '#b71c1c', splash.isCrit ? 16 : 10);
-                spawnExplosionParticles(splash.x, splash.y, '#ff8a65', splash.isCrit ? 8 : 5);
-            }
-            if (qixueSplashResults.length > 0) playSound('explosion');
-            triggerScreenShake(8, 260);
+            emit('fx:qixueSlash', {
+                fromX, fromY, fromQ: attackerStartTile.q, fromR: attackerStartTile.r,
+                x: toX, y: toY, q: primaryTargetTile.q, r: primaryTargetTile.r,
+                isCrit, berserkerSplash: qixueSplashResults, qixueImpactMs
+            });
         }
         // 近战突进特效（击杀时由 movePath 处理位移，不重复触发；碉堡/无人机不可移动，无突进）
         if (!ambush && attackPresentation === ATTACK_PRESENTATION.ASSAULT && !isTargetDead) {
@@ -3561,6 +3565,7 @@ function _attackUnit(attackerUnit, targetUnit, options) {
             katyushaCounterSplash: katyushaCounterSplash.length ? katyushaCounterSplash : null,
             extraSalvoResult,
             berserkerQixue: qixueActive,
+            ...(qixueImpactMs ? { qixueImpactMs } : {}),
             berserkerSplash: qixueSplashResults.length ? qixueSplashResults : null,
             aureliaOathEvents: aureliaOathEvents.length ? aureliaOathEvents : null,
             eagleSynergyEvents: eagleSynergyEvents.length ? eagleSynergyEvents : null,

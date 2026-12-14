@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { engine } from '../core/headless.js';
 import { getActiveCultureId, CULTURE_CONFIG } from '../rules/cultures.js';
 import { PLAYER_FACTION_COLOR_KEYS } from '../rules/camps.js';
@@ -21,17 +21,40 @@ function setup(cultures, factionRuleMode = 'culture') {
     return engine.gameState;
 }
 
-test('校对手改文档中的全部 28 对阵，包括换边、年代、旗帜文件与色板', () => {
-    const doc = readFileSync(new URL('../docs/历史模式中立守备对阵表.md', import.meta.url), 'utf8');
-    const ids = new Map(Object.values(CULTURE_CONFIG).map(culture => [culture.name, culture.id]));
-    ids.set('中共', 'cpc');
-    ids.set('国民政府', 'kmt');
-    const rows = doc.split(/\r?\n/).filter(line => /^\|[^|]*×[^|]*\|/.test(line));
+test('校对全部 28 对阵，包括换边、年代、旗帜文件与色板', () => {
+    const rows = [
+        [["de","fr"],"比利时","1940"],
+        [["de","ru"],"波兰","1939"],
+        [["de","gb"],"挪威","1940"],
+        [["de","us"],"法国","1944"],
+        [["de","jp"],"意大利","1940"],
+        [["de","kmt"],"日本","1937"],
+        [["de","cpc"],"苏联","1941"],
+        [["ru","gb"],"伊朗","1941"],
+        [["ru","fr"],"德国","1945"],
+        [["ru","us"],"德国","1948–1949"],
+        [["ru","jp"],"中华民国","1945"],
+        [["ru","kmt"],"蒙古","1945–1946"],
+        [["ru","cpc"],"蒙古","1945"],
+        [["gb","fr"],"挪威","1940"],
+        [["gb","us"],"德国","1944"],
+        [["gb","jp"],"马来亚","1941–1942"],
+        [["gb","kmt"],"印度","1942"],
+        [["gb","cpc"],"国民政府","1949"],
+        [["fr","us"],"摩洛哥","1942"],
+        [["fr","jp"],"越南","1940"],
+        [["fr","kmt"],"北越共产党武装","1945–1946"],
+        [["fr","cpc"],"越南西贡政权","1950"],
+        [["us","jp"],"菲律宾","1941"],
+        [["us","kmt"],"缅甸","1944"],
+        [["us","cpc"],"韩国","1950"],
+        [["jp","kmt"],"满洲国","1932"],
+        [["jp","cpc"],"中华民国","1942"],
+        [["kmt","cpc"],"苏联","1945–1946"],
+    ];
     const pairs = new Set();
-    for (const row of rows) {
-        const [, pair, name, period] = row.split('|').map(cell => cell.trim());
-        const cultures = pair.split(' × ').map(nameOfCamp => ids.get(nameOfCamp));
-        assert.ok(cultures.every(Boolean), pair);
+    for (const [cultures, name, period] of rows) {
+        const pair = cultures.join(':');
         pairs.add([...cultures].sort().join(':'));
         const appearance = getHistoricalNeutralAppearance(setup(cultures));
         assert.equal(appearance?.name, name, pair);

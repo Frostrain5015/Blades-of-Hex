@@ -441,7 +441,7 @@ export class Unit {
         this._pendingSpecialization = profile.pendingSpecialization;
         this._rankPanelHpBonus = profile.hp - this.config.hp;
         this._rankPanelAttackBonus = profile.attack - this.config.attack;
-        this._rankPanelDefenseBonus = profile.defense - (this.config.defense || 0);
+        this._rankPanelDefenseBonus = profile.defense - (this.config.defense || 0) + (this._scenarioBaseDefenseAdd || 0);
         this._rankPanelSpeedBonus = profile.speed - this.config.speed;
         this._rankPanelRangeBonus = profile.range - this.config.range;
         this._rankCritBonus = profile.rankCritBonus;

@@ -1,0 +1,39 @@
+import { HEX_NEIGHBORS } from './hex.js';
+import { COMMANDER_CONFIG } from './commanders.js';
+import { canAttack } from './diplomacy.js';
+import { canNeutralAttackTile } from './neutralDefense.js';
+
+// 轴坐标投影到六条单位轴（同倍数的整数点积）。远攻恰好在两轴间时，
+// 一律取逆时针那条轴，包括 5 → 0，保证转动棋盘后扇面跟着转动。
+export function qixueFacing(origin, target) {
+    const q = target?.q - origin?.q, r = target?.r - origin?.r;
+    if (!Number.isFinite(q + r) || (!q && !r)) return -1;
+    const dots = [2*q+r, q-r, -q-2*r, -2*q-r, r-q, q+2*r];
+    const max = Math.max(...dots);
+    return dots.findIndex((v, i) => v === max && dots[(i + 1) % 6] < v);
+}
+
+// 固定按棋盘邻格顺序结算，避免因为朝向改变暴击等随机数的消费顺序。
+export function qixueFan(origin, target) {
+    const facing = qixueFacing(origin, target);
+    if (facing < 0) return [];
+    const rates = COMMANDER_CONFIG.berserker.balance.qixueFan;
+    const slots = [];
+    HEX_NEIGHBORS.forEach(([dq, dr], i) => {
+        const d = Math.abs(i - facing);
+        if (d === 3) return; // 朝向攻击者的那一格永不溅射，远攻也一样
+        const multiplier = d === 0 ? rates.rear : (d === 1 || d === 5) ? rates.rearSide : rates.side;
+        slots.push({ q: target.q + dq, r: target.r + dr, multiplier });
+    });
+    return slots;
+}
+
+export function* qixueTargets(state, attacker, origin, target, camp = attacker.camp) {
+    for (const { q, r, multiplier } of qixueFan(origin, target)) {
+        const tile = state.tileMap.get(`${q},${r}`);
+        const unit = tile?.unit;
+        if (!unit || unit.hp <= 0 || unit === attacker || unit.camp === camp
+            || !canAttack(state, camp, unit.camp) || !canNeutralAttackTile(state, attacker, tile)) continue;
+        yield { tile, unit, multiplier };
+    }
+}

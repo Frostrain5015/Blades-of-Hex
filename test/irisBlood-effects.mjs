@@ -174,49 +174,89 @@ try {
     assert.equal(cast.freed.count,'');
     console.log('✓ Severus: three vertical casts, four chain anchors land once, zoom returns and royal order breaks the lock');
 
-    // The full-route suite checks real clicks and the resulting HP/action.
-    // Sample the matching visual timeline independently of the GPU frame rate.
-    const order=await p.evaluate(async()=>{
+    // The trigger owns the gameplay effect, not the next RAF. Check during
+    // the same JS stack, including a re-entrant attempt in the heal callback.
+    const castNow=await p.evaluate(async()=>{
         const {gameState:s}=await import('/js/state.js');
-        const {settings}=await import('/js/settingsRuntime.js');
-        const {drawRoyalOrder,chainJitter}=await import('/campaign/content/irisBlood/royalOrderFx.js');
+        const {on}=await import('/js/eventBus.js');
+        const {drawFxLayer}=await import('/js/fxRegistry.js');
+        const {bindGeneral}=await import('/campaign/content/irisBlood/royal.js');
         const unit=id=>s.tiles.find(t=>t.unit?.id===id).unit;
         const king=unit('adrian'),target=unit('agrius');
+        king.canAct=true; king.remainingMP=king.getEffectiveSpeed();
+        target.hp=60; target.remainingMP=0; target.canAct=false;
+        bindGeneral(target,3);
+        let casts=0,heals=0,repeated;
+        const offCast=on('input:commanderSkillUsed',e=>{ if (e.skill==='royal-order') casts++; });
+        const offHeal=on('match:unitHpChanged',e=>{
+            if (e.unit!==target || e.source!=='heal') return;
+            if (++heals===1) repeated=s._royalOrder(king,target);
+        });
+        try {
+            const accepted=s._royalOrder(king,target);
+            const c=document.createElement('canvas').getContext('2d');
+            let petals=0;
+            c.stroke=()=>{
+                const m=c.getTransform();
+                if (c.strokeStyle==='#ffec98' && c.globalAlpha>.4 && Math.hypot(m.e-target.tile.x,m.f-target.tile.y-11)<.01) petals++;
+            };
+            drawFxLayer('aboveUnits',c,performance.now());
+            const snapshot=()=>[target.hp,target.remainingMP===target.getEffectiveSpeed(),target.canAct,!!target._irisLock,
+                king.canAct,king.remainingMP,casts,heals];
+            const now=snapshot(), locked=!!s._campaignInputLock;
+            await s._campaignSequence;
+            return {accepted,repeated,locked,petals,now,after:snapshot(),released:!s._campaignInputLock,
+                blocked:!s._royalOrder(king,target),expected:60+Math.round(.33*target.maxHp)};
+        } finally { offCast(); offHeal(); }
+    });
+    assert.ok(castNow.accepted && castNow.locked && castNow.released && castNow.blocked);
+    assert.equal(castNow.repeated,false);
+    assert.equal(castNow.petals,3);
+    assert.deepEqual(castNow.now,[castNow.expected,true,true,false,false,0,1,1]);
+    assert.deepEqual(castNow.after,castNow.now);
+    console.log('✓ Adrian: instant single heal, unlock and action refill, three visible petals before the first RAF');
+
+    // With no caster in the presentation object, all light must originate
+    // at the receiving tile. Count the motes separately from the lock links.
+    const order=await p.evaluate(async()=>{
+        const {settings}=await import('/js/settingsRuntime.js');
+        const {drawRoyalOrder,drawOrderGround,chainJitter,ORDER_DURATION}=await import('/campaign/content/irisBlood/royalOrderFx.js');
+        const target={tile:{x:244,y:212}};
         const sample=(elapsed,locked=true,oath=false)=>{
-            const order={unit:king,target,elapsed,applied:elapsed>=550,locked,oath};
+            const order={target,elapsed,locked,oath};
             const c=document.createElement('canvas').getContext('2d');
             const rays=trackColumns(c);
-            let motes=0,petals=0,tip=0,flash=0,crest=0,flight=false,arc=null;
-            c.ellipse=()=>motes++;
+            let motes=0,petals=0,tip=0,flash=0,crest=0,arc=null,links=0;
+            c.ellipse=(_x,_y,rx)=>rx<3?motes++:links++;
             c.arc=(_x,_y,r,from,to)=>{arc={r,from,to};};
             c.fillText=g=>{if(g==='⚜️')crest++;};
             c.stroke=()=>{
-                if (c.strokeStyle==='#ffe885') flight=true;
                 if (c.strokeStyle==='#ffec98') petals++;
                 if (c.strokeStyle==='#f6b533' && arc?.r===21) tip=(arc.to-arc.from)/(Math.PI*2);
                 if (c.strokeStyle==='#ffffff' && arc?.r===16) flash=c.globalAlpha;
             };
+            drawOrderGround(c,order);
             drawRoyalOrder(c,order);
-            return {flight,motes,petals,tip,flash,crest,jitter:chainJitter(order),
-                column:elapsed>=320?null:rays.map(([x,tx,d])=>[x===tx && x===(elapsed<156?king:target).tile.x,d])};
+            return {motes,petals,tip,flash,crest,links,jitter:chainJitter(order),rays};
         };
         const before={...settings};
         try {
             Object.assign(settings,{reducedMotion:false,performanceProfile:'high',particleDensity:1});
-            const normal={start:sample(106),drop:sample(217),shake:sample(505),impact:sample(635),restored:sample(802,true,true),
-                ordinary:sample(802,false)};
+            const normal={start:sample(0),shake:sample(86),impact:sample(192),restored:sample(425,true,true),
+                ordinary:sample(425,false),done:sample(ORDER_DURATION)};
             settings.reducedMotion=true;
-            const quiet=sample(635),stable=sample(505),noFlight=sample(106);
+            const quiet=sample(0),stable=sample(86);
             settings.reducedMotion=false;settings.performanceProfile='low';
-            return {...normal,quiet,stable,noFlight,low:sample(635)};
+            return {...normal,quiet,stable,low:sample(0)};
         } finally { Object.assign(settings,before); }
     });
-    assert.ok(order.start.flight && !order.start.petals && !order.start.motes);
-    assert.deepEqual(order.start.column,[[true,-1]]);
-    assert.deepEqual(order.drop.column,[[true,1]]);
-    assert.deepEqual(order.noFlight.column,[]);
-    assert.ok(order.shake.jitter && !order.shake.motes && !order.shake.tip);
-    assert.equal(order.impact.petals,3);
+    // The only linear gradient belongs to the iris itself, not a projectile.
+    for (const [phase,frame] of Object.entries(order)) {
+        assert.deepEqual(frame.rays,phase==='done'?[]:[[0,0,1]],phase);
+    }
+    assert.equal(order.start.petals,3);
+    assert.ok(order.shake.jitter && order.shake.links && !order.shake.motes);
+    assert.equal(order.impact.links,0);
     assert.equal(order.impact.motes,18);
     assert.ok(order.impact.tip>0 && order.impact.tip<1 && order.impact.flash>0);
     assert.equal(order.restored.tip,1);
@@ -228,7 +268,7 @@ try {
     assert.ok(order.quiet.petals===3 && order.quiet.tip===1 && !order.quiet.flash && !order.quiet.motes);
     assert.deepEqual(order.low,order.quiet);
     assert.deepEqual(errors,[]);
-    console.log('✓ Adrian: golden lift and descent, three petals, 18 motes, one white pulse, full action ring, oath and reduced motion');
+    console.log('✓ Adrian: no flight, lock shatters into 18 motes, one white pulse, full action ring, oath and reduced motion');
 
     // Exercise both real lethal hits, including P2 -> P3 when the boss is
     // already on the throne. A fresh top pass with visible troops must be

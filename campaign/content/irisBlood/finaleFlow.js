@@ -7,6 +7,7 @@ import { changeUnitCamp } from '../../../js/commanderInterface.js';
 import { getMovableTiles, getAttackableTiles, moveUnit, attackUnit, attackCityTile,
     recalcAllFlankingMorale } from '../../../js/gameLogic.js';
 import { hexDistance, invalidateBoard } from '../../../js/config.js';
+import { spawnRecruitEffect } from '../../../js/effects.js';
 import { playSound, stopBattleBGM } from '../../../js/audio.js';
 import { getRound } from '../../../rules/turns.js';
 import { scenes, battleLines } from './finaleScript.js';
@@ -17,7 +18,7 @@ import { settings } from '../../../js/settingsRuntime.js';
 import { enableRoyal, bindGeneral, tickPalaceLocks, refreshRoyalAura } from './royal.js';
 import { createFinaleFx } from './finaleFx.js';
 import { at, alive, PHASES, TREASURY_REWARD, selectTargets, lowerMorale, planBodyguard,
-    relocate, setPhase, takeTreasury, reinforceWings } from './palaceRules.js';
+    relocate, setPhase, takeTreasury, reinforceWings, springPalaceAmbushes } from './palaceRules.js';
 
 function deploy(state,spec,tile,id) {
     const [type,specializationKey,rank]=spec;
@@ -37,7 +38,7 @@ export function createFinaleFlow(state,api) {
     const epilogue=createSequence(state);
     let boss,chapel,throne,fx,disposeRoyal;
     let active=false,transitioning=false,defeated=false,failed=false;
-    let previous=null,whispered=false,raided=false;
+    let previous=null,whispered=false,raided=false,frontier=-Infinity;
     const valid=()=>active && !failed && !signal.aborted && !state.gameOver;
     const crown=()=>state.factions.crown,petra=()=>state.factions.petra,guard=()=>state.factions.guard;
     const theatre=(spec,sceneSignal=signal)=>playTheatre({...spec,signal:sceneSignal});
@@ -193,7 +194,10 @@ export function createFinaleFlow(state,api) {
 
     async function flank() {
         if (raided || !valid())return;
-        raided=true;fx.showFocus([chapel]);
+        raided=true;
+        state._campaignFlags.add('petra:withdrawn');
+        logMessage('佩特拉盟军 · 停止东进，回援王室圣堂');
+        fx.showFocus([chapel]);
         await talk(battleLines.flank);fx.showFocus([]);
     }
 
@@ -214,18 +218,45 @@ export function createFinaleFlow(state,api) {
     }
 
     async function petraTurn() {
-        // Independent, stationary fire support. Never chase, recruit, or
-        // attack a city. The garrison fires only at threats to its chapel.
         let earliest=performance.now()+AI_ACTION_DELAY_MS;
         let issued=false;
-        const targetFor=unit=>getAttackableTiles(unit,{forAiAction:true})
-            .filter(tile=>tile.unit?.camp===guard() && hexDistance(tile,chapel)<=3)
-            .sort((a,b)=>hexDistance(a,chapel)-hexDistance(b,chapel) || a.unit.hp-b.unit.hp)[0]?.unit;
+        const preferences=(unit,hold)=>getAttackableTiles(unit,{forAiAction:true})
+            .filter(tile=>tile.unit?.camp===guard() && (!hold || hexDistance(tile,chapel)<=3))
+            .sort((a,b)=>(hold ? hexDistance(a,chapel)-hexDistance(b,chapel) : b.q-a.q)||a.unit.hp-b.unit.hp);
         for(const unit of alive(state,petra())) {
             if(!valid() || transitioning || defeated)break;
-            if(!unit.canAct || !targetFor(unit))continue;
+            if(!unit.canAct)continue;
+            const cato=unit.id==='cato';
+            const hold=cato || raided;
+            const choose=()=>preferences(unit,hold)[0]?.unit;
+            const outside=raided && hexDistance(unit.tile,chapel)>2;
+            if(!cato && (outside || (!raided && !choose()))) {
+                const east=at(state,4,2);
+                const threatened=raided ? null : alive(state,guard())
+                    .filter(u=>u.tile.q>=unit.tile.q-1 && u.tile.r>=0 && hexDistance(u.tile,unit.tile)<=5)
+                    .sort((a,b)=>hexDistance(unit.tile,a.tile)-hexDistance(unit.tile,b.tile))[0]?.tile;
+                const goal=raided?chapel:threatened||east;
+                const distance=tile=>hexDistance(tile,goal);
+                const desired=threatened && unit.type==='archer'?2:threatened?1:0;
+                const score=tile=>Math.abs(distance(tile)-desired);
+                const destination=getMovableTiles(unit)
+                    .sort((a,b)=>score(a)-score(b)||Math.abs(a.r-goal.r)-Math.abs(b.r-goal.r))[0];
+                if(destination && score(destination)<score(unit.tile)) {
+                    if(!(await scriptedActionReady(earliest,petra())))break;
+                    if(!unit.canAct || !getMovableTiles(unit).includes(destination))continue;
+                    issued=true;state.aiActing=true;
+                    try {
+                        moveUnit(unit,destination);
+                        await waitForGuardMovement(unit);
+                    } finally {
+                        if(!signal.aborted)state.aiActing=false;
+                    }
+                    earliest=performance.now()+AI_ACTION_DELAY_MS;
+                }
+            }
+            if(!valid() || !unit.canAct || !choose())continue;
             if(!(await scriptedActionReady(earliest,petra())))break;
-            const target=targetFor(unit);
+            const target=choose();
             if(!unit.canAct || !target)continue;
             state.aiActing=true;
             issued=true;
@@ -244,7 +275,17 @@ export function createFinaleFlow(state,api) {
         if(!valid() || defeated || transitioning)return;
         await passive();
         if(!valid() || transitioning)return;
+        const ambushes=springPalaceAmbushes(state,state._campaignFlags,spawn,boss._regentPhase,frontier);
         const sent=reinforceWings(state,spawn);
+        for (const {key,units} of ambushes) {
+            for(const {tile} of units)spawnRecruitEffect(tile.x,tile.y);
+            logMessage(key==='chapel'?'近卫骑兵从南翼杀出，直扑王室圣堂。':'皇家近卫 · 潜伏部队突然现身');
+        }
+        if(ambushes.length) {
+            playSound('spawn');invalidateBoard();
+            await delay(700,signal);
+            if(!valid() || transitioning)return;
+        }
         if(sent.length) {
             logMessage('内廷卫营 · '+sent.map(u=>u._chapelRaid?'近卫骑兵':'皇家近卫').join('、'));
             playSound('spawn');invalidateBoard();
@@ -268,7 +309,7 @@ export function createFinaleFlow(state,api) {
                 const target=()=>getAttackableTiles(unit,{forAiAction:true}).sort((a,b)=>
                     hexDistance(a,goal)-hexDistance(b,goal)||Number(!a.unit)-Number(!b.unit))[0];
                 const hold=unit===boss || unit.id==='outer-watch' || unit.id==='treasury-watch'
-                    || unit.id==='north-gun' || unit.id==='south-gun' || unit.config.building;
+                    || String(unit.id).startsWith('reserve-line-') || unit.id==='north-gun' || unit.id==='south-gun' || unit.config.building;
                 if(!hold && (raid || !target())) {
                     const destination=getMovableTiles(unit).sort((a,b)=>hexDistance(a,goal)-hexDistance(b,goal)
                         ||Math.abs(a.r-goal.r)-Math.abs(b.r-goal.r))[0];
@@ -318,6 +359,9 @@ export function createFinaleFlow(state,api) {
         },
         onTurnEnded({camp}) {
             if(valid() && (camp===crown() || camp===petra()))tickPalaceLocks(state,camp);
+        },
+        onUnitMoved({unit}) {
+            if(valid() && unit?.camp===crown())frontier=Math.max(frontier,unit.tile.q);
         },
         onUnitHpChanged,
         onUnitKilled({unitId}) {

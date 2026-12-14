@@ -34,6 +34,8 @@ export async function loadCommanderFx(gameState) {
         ]
             .filter(id => id && FX_MANIFEST.has(id))
     );
+    // 剧情将领可以直接挂在棋子上，不一定占用选将槽。
+    if (gameState.tiles?.some(t => t.unit?.commander === 'berserker')) picked.add('berserker');
     for (const id of picked) {
         // 单个模块失败不影响其余将领的特效装载
         try {

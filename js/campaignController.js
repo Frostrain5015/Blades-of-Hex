@@ -1,7 +1,9 @@
 // 通用战役控制器（内容无关引擎）。
 // 具体关卡的剧本、目标、流程、结算文案全部来自 scenario 模块（见 campaign/content/**）。
 // 本文件只负责：渲染步骤对白、目标 HUD、目标环/提示、结算面板、事件订阅与输入校验的分发。
-import { canvas, HEX_SIZE, LOGICAL_W, LOGICAL_H, CAMP, invalidateBoard, hexPath } from './config.js';
+import { canvas, HEX_SIZE, CAMP, invalidateBoard, hexPath } from './config.js';
+import { boardPointToClient } from './boardOverlay.js';
+import { registerFxLayer } from './fxRegistry.js';
 import { gameState, logMessage, updateUI, notify, isLocalRuleActor } from './state.js';
 import { emit, on } from './eventBus.js';
 import { saveVictory, unlockCollectible } from '../campaign/progress.js';
@@ -142,56 +144,48 @@ export function createCampaignController({ onRetry, onReturn }) {
         holeBorder?.classList.remove('visible');
     }
 
-    function syncRing() {
-        const step = gameState._inlineStepData;
-        if (!active || !step || step?.phase === 'dialog' || step?.phase === 'card' || step?.phase === 'action') {
-            ring?.classList.remove('visible');
-            _clearAreaHighlights();
-            return;
-        }
-        const hl = step.highlight;
-        if (!hl) { ring?.classList.remove('visible'); _clearAreaHighlights(); return; }
-
-        // 地块高亮 → 正旋脉冲边框
-        if (hl.tiles) _drawAreaHighlights(hl.tiles);
-        else _clearAreaHighlights();
-
-        // 单位高亮 → 单格圆环（与地块高亮可并存）
-        if (hl.unit) {
-            const tile = tileForTarget(hl.unit);
-            if (tile) {
-                const rect = canvas.getBoundingClientRect();
-                const scaleX = rect.width / LOGICAL_W;
-                const scaleY = rect.height / LOGICAL_H;
-                const size = Math.max(56, Math.min(rect.width, rect.height) * 0.09);
-                ring.style.width = `${size}px`;
-                ring.style.height = `${size}px`;
-                ring.style.left = `${rect.left + tile.x * scaleX - size / 2}px`;
-                ring.style.top = `${rect.top + tile.y * scaleY - size / 2}px`;
-                ring.classList.add('visible');
-                return;
-            }
-        }
+    // Ordinary maps only need to position the DOM ring once, on setup or
+    // resize. Camera maps can also move while the same guidance is visible.
+    let clearHighlightLayer;
+    function clearHighlights() {
+        clearHighlightLayer?.();
+        clearHighlightLayer = null;
         ring?.classList.remove('visible');
     }
 
-    // 区域高亮：在画布上为每个地块绘制正旋脉冲边框
-    let _areaHighlightTiles = [];
-    let _areaHighlightFrame = 0;
-    function _drawAreaHighlights(tiles) {
-        const renderFn = () => {
-            if (!active) return;
-            const c = canvas.getContext('2d');
-            _areaHighlightTiles = tiles;
-            const now = performance.now();
+    function syncRing() {
+        clearHighlights();
+        const step = gameState._inlineStepData;
+        const hl = step?.highlight;
+        if (!active || !hl || ['dialog','card','action'].includes(step.phase)) return;
+        const target = hl.unit && tileForTarget(hl.unit);
+        const positionRing = () => {
+            const rect = canvas.getBoundingClientRect();
+            const p = boardPointToClient(target, rect);
+            const size = Math.max(56, Math.min(rect.width, rect.height) * 0.09);
+            ring.style.width = ring.style.height = `${size}px`;
+            ring.style.left = `${p.x - size / 2}px`;
+            ring.style.top = `${p.y - size / 2}px`;
+        };
+        if (target && ring) {
+            positionRing();
+            ring.classList.add('visible');
+        }
+        const trackUnit = target && ring && gameState._campaignCamera;
+        if (!hl.tiles?.length && !trackUnit) return;
+
+        // The renderer applies the board transform (including DPR) exactly
+        // once. A second standalone RAF on the raw canvas misses the camera.
+        clearHighlightLayer = registerFxLayer('top', (c, now) => {
+            if (trackUnit) positionRing();
+            if (!hl.tiles?.length) return;
             const pulse = (Math.sin(now / 350) + 1) / 2;
             const alpha = 0.5 + pulse * 0.4;
             c.save();
-            for (const t of tiles) {
+            for (const t of hl.tiles) {
                 const tile = gameState.tileMap.get(`${t.q},${t.r}`);
                 if (!tile) continue;
-                const cx = tile.x, cy = tile.y;
-                hexPath(c, cx, cy, HEX_SIZE + 2);
+                hexPath(c, tile.x, tile.y, HEX_SIZE + 2);
                 c.strokeStyle = `rgba(255,215,0,${alpha})`;
                 c.lineWidth = 2.5 + pulse * 1.5;
                 c.shadowColor = `rgba(255,215,0,${0.5 + pulse * 0.3})`;
@@ -199,14 +193,7 @@ export function createCampaignController({ onRetry, onReturn }) {
                 c.stroke();
             }
             c.restore();
-            _areaHighlightFrame = requestAnimationFrame(renderFn);
-        };
-        if (_areaHighlightFrame) cancelAnimationFrame(_areaHighlightFrame);
-        _areaHighlightFrame = requestAnimationFrame(renderFn);
-    }
-    function _clearAreaHighlights() {
-        if (_areaHighlightFrame) { cancelAnimationFrame(_areaHighlightFrame); _areaHighlightFrame = 0; }
-        _areaHighlightTiles = [];
+        });
     }
 
     function showHint(message) {
@@ -318,7 +305,7 @@ export function createCampaignController({ onRetry, onReturn }) {
         coach.classList.remove('campaign-dialog-in', 'campaign-dialog-out');
         setModalBlock(false);
         overlay.classList.remove('show');
-        ring?.classList.remove('visible');
+        clearHighlights();
         hint?.classList.remove('visible');
     }
 

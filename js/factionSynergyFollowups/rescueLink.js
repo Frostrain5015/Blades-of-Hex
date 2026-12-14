@@ -1,15 +1,8 @@
 // 【同一个誓言】独有后半段：亮屏后由救援者向被救者飞线，并播放双方 HP 浮字。
-import { LOGICAL_H, LOGICAL_W } from '../config.js';
+import { createBoardAnchors } from '../boardOverlay.js';
 import { emit } from '../eventBus.js';
 
 const PARTICLE_FRAME_INTERVAL_MS = 1000 / 40;
-
-function toViewportPoint(x, y, stageRect) {
-    return {
-        x: stageRect.left + x / LOGICAL_W * stageRect.width,
-        y: stageRect.top + y / LOGICAL_H * stageRect.height
-    };
-}
 
 function setFocusPosition(element, point) {
     element.style.left = `${point.x}px`;
@@ -92,9 +85,10 @@ export function createRescueLinkFollowup({ root, event, presentation, stageRect 
     if (!container || !hasCoordinates) return null;
 
     const elements = createFollowupElements(container);
-    const viewport = root.getBoundingClientRect();
-    const rescuer = toViewportPoint(event.rescuerX, event.rescuerY, stageRect);
-    const rescued = toViewportPoint(event.rescuedX, event.rescuedY, stageRect);
+    const { points: [rescuer, rescued], viewport, sync } = createBoardAnchors(root, elements.particleCanvas, [
+        { x: event.rescuerX, y: event.rescuerY },
+        { x: event.rescuedX, y: event.rescuedY }
+    ], stageRect);
     const startMs = Number(presentation.followupStartMs) || 3650;
     const durationMs = Number(presentation.durationMs) || 5600;
     const followup = presentation.followup || {};
@@ -103,18 +97,21 @@ export function createRescueLinkFollowup({ root, event, presentation, stageRect 
         : ['#f3d68b', '#d89b62'];
     const particleCount = Math.max(0, Number(followup.particleCount) || 18);
 
-    root.style.setProperty('--rescue-link-focus-size', `${Math.min(96, Math.max(58, stageRect.width * 0.094))}px`);
-    setFocusPosition(elements.donorFocus, rescuer);
-    setFocusPosition(elements.rescuedFocus, rescued);
-    configurePath(elements, rescuer, rescued, stageRect, viewport);
+    function updateAnchors() {
+        const rect = sync();
+        if (!rect) return;
+        root.style.setProperty('--rescue-link-focus-size', Math.min(96, Math.max(58, rect.width * 0.094)) + 'px');
+        setFocusPosition(elements.donorFocus, rescuer);
+        setFocusPosition(elements.rescuedFocus, rescued);
+        configurePath(elements, rescuer, rescued, rect, viewport);
+    }
+    updateAnchors();
 
     let particleFrame = 0;
     let hpTextTimer = 0;
 
     function animateParticles(startedAt) {
         const particleCanvas = elements.particleCanvas;
-        particleCanvas.width = Math.max(1, Math.round(viewport.width));
-        particleCanvas.height = Math.max(1, Math.round(viewport.height));
         const context = particleCanvas.getContext('2d');
         if (!context) return;
         const particles = Array.from({ length: particleCount }, (_, index) =>
@@ -136,6 +133,7 @@ export function createRescueLinkFollowup({ root, event, presentation, stageRect 
 
         let lastDrawAt = 0;
         const draw = now => {
+            updateAnchors();
             const elapsed = now - startedAt;
             if (elapsed < startMs - PARTICLE_FRAME_INTERVAL_MS) {
                 particleFrame = requestAnimationFrame(draw);

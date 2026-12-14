@@ -32,7 +32,7 @@ const appearances = {
     sovietsInManchuria: ['苏联', sovietFlag, 'red']
 };
 
-// 双人对阵以 docs/历史模式中立守备对阵表.md 为准。
+// 双人对阵按稳定阵营 ID 配对，交换席位不改变中立外观。
 const matchups = new Map([
     ['de:fr', ['belgium', '1940']],
     ['de:ru', ['poland', '1939']],

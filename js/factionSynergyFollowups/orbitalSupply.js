@@ -1,18 +1,11 @@
 // 【天基支援协议·轨道补给】独有后半段：亮屏后各将领向天基平台上行业绩数据流，
 // 平台完成战果核算，中心迸发六角金环与补给金币喷泉，并在结算节拍向棋盘发放金币雨与 +$ 浮字。
-import { LOGICAL_H, LOGICAL_W } from '../config.js';
+import { createBoardAnchors } from '../boardOverlay.js';
 import { emit } from '../eventBus.js';
 
 const FRAME_INTERVAL_MS = 1000 / 40;
 const UPLINK_WINDOW_MS = 700;    // 数据上行窗口（相对后半段起点）
 const SETTLE_OFFSET_MS = 560;    // 上行完成后到金币迸发的间隔
-
-function toViewportPoint(x, y, stageRect) {
-    return {
-        x: stageRect.left + x / LOGICAL_W * stageRect.width,
-        y: stageRect.top + y / LOGICAL_H * stageRect.height
-    };
-}
 
 function createUplinkBit(source, center, index, startMs, color) {
     return {
@@ -131,9 +124,20 @@ export function createOrbitalSupplyFollowup({ root, event, presentation, stageRe
     if (!container || commanders.length === 0 || cities.length === 0 || !(event.goldAwarded > 0)) return null;
 
     const elements = createFollowupElements(container, commanders.length);
-    const viewport = root.getBoundingClientRect();
-    const points = commanders.map(commander => toViewportPoint(commander.x, commander.y, stageRect));
-    const cityPoints = cities.map(city => toViewportPoint(city.x, city.y, stageRect));
+    const { points: anchors, viewport, sync } = createBoardAnchors(root, elements.canvas,
+        [...commanders, ...cities], stageRect);
+    const points = anchors.slice(0, commanders.length);
+    const cityPoints = anchors.slice(commanders.length);
+    function updateAnchors() {
+        const rect = sync();
+        if (!rect) return;
+        root.style.setProperty('--orbital-supply-focus-size', Math.min(84, Math.max(52, rect.width * 0.082)) + 'px');
+        elements.focuses.forEach((focus, index) => {
+            focus.style.left = points[index].x + 'px';
+            focus.style.top = points[index].y + 'px';
+        });
+    }
+    updateAnchors();
     const uplinkRoutes = points.map(source => ({
         source,
         center: cityPoints.reduce((nearest, city) => {
@@ -150,19 +154,11 @@ export function createOrbitalSupplyFollowup({ root, event, presentation, stageRe
         : ['#8fd8ff', '#f5d76e'];
     const bitCount = Math.max(6, Number(followup.particleCount) || 26);
 
-    root.style.setProperty('--orbital-supply-focus-size', `${Math.min(84, Math.max(52, stageRect.width * 0.082))}px`);
-    elements.focuses.forEach((focus, index) => {
-        focus.style.left = `${points[index].x}px`;
-        focus.style.top = `${points[index].y}px`;
-    });
-
     let frame = 0;
     let payoutTimer = 0;
 
     function animate(startedAt) {
         const canvas = elements.canvas;
-        canvas.width = Math.max(1, Math.round(viewport.width));
-        canvas.height = Math.max(1, Math.round(viewport.height));
         const context = canvas.getContext('2d');
         if (!context) return;
 
@@ -174,6 +170,7 @@ export function createOrbitalSupplyFollowup({ root, event, presentation, stageRe
 
         let lastDrawAt = 0;
         const draw = now => {
+            updateAnchors();
             const elapsed = now - startedAt;
             if (elapsed < startMs - FRAME_INTERVAL_MS) {
                 frame = requestAnimationFrame(draw);

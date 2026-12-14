@@ -4185,11 +4185,13 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
                         }
                     } else if (!e.dodged && !e.ambushFx) {
                         triggerAttackFlash(e.x, e.y, e.isCrit);
-                        spawnDirectionalParticles(e.fromX ?? e.x, e.fromY ?? e.y, e.x, e.y, '#ff8844', e.isCrit ? 22 : 10);
-                        spawnSlashMarks(e.x, e.y, e.fromX ?? e.x, e.fromY ?? e.y, e.isCrit);
+                        if (!e.berserkerQixue) {
+                            spawnDirectionalParticles(_rmFromX, _rmFromY, e.x, e.y, '#ff8844', e.isCrit ? 22 : 10);
+                            spawnSlashMarks(e.x, e.y, _rmFromX, _rmFromY, e.isCrit);
+                        }
                         if (!e.killed && e.attackerType !== 'mgNest') triggerCharge(e.attackerUnitId ?? 0, e.fromX ?? e.x, e.fromY ?? e.y, e.x, e.y);
                     }
-                    if (!e.dodged && !e.ambushFx && !_rmCulturalImpactMs && _rmPresentation !== ATTACK_PRESENTATION.FIRE_TORPEDO
+                    if (!e.dodged && !e.ambushFx && !e.berserkerQixue && !_rmCulturalImpactMs && _rmPresentation !== ATTACK_PRESENTATION.FIRE_TORPEDO
                         && _rmPresentation !== ATTACK_PRESENTATION.FIRE_AIR_STRAFE
                         && _rmPresentation !== ATTACK_PRESENTATION.FIRE_TRACER) {
                         triggerScreenShake(e.isCrit ? 6 : 3, e.isCrit ? 200 : 120);
@@ -4220,19 +4222,8 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
                             triggerScreenShake(4, 150);
                         });
                     }
-                    if (e.berserkerQixue) {
-                        spawnCommanderSkillEffect(e.fromX ?? e.x, e.fromY ?? e.y, '🩸', '泣血');
-                        spawnExplosionParticles(e.x, e.y, '#b71c1c', 24);
-                        spawnExplosionParticles(e.x, e.y, '#ff6b4a', 14);
-                        for (const splash of e.berserkerSplash || []) {
-                            spawnDirectionalParticles(e.x, e.y, splash.x, splash.y, '#d63c3c', splash.isCrit ? 12 : 8);
-                            spawnExplosionParticles(splash.x, splash.y, '#b71c1c', splash.isCrit ? 16 : 10);
-                            spawnExplosionParticles(splash.x, splash.y, '#ff8a65', splash.isCrit ? 8 : 5);
-                            // 溅射伤害数字由 e.floatTexts 统一重放
-                        }
-                        if (e.berserkerSplash?.length) playSound('explosion');
-                        triggerScreenShake(8, 260);
-                    }
+                    // 与本地攻击共用同一扇面演出；伤害数字仍由 e.floatTexts 统一重放。
+                    if (e.berserkerQixue && !e.dodged) emit('fx:qixueSlash', e);
                     if (e.cityCaptured) {
                         spawnExplosionParticles(e.x, e.y, '#ffd700', 12);
                         // 远端强制播放行政区渐变动画

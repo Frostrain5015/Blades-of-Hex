@@ -5,7 +5,7 @@ import { drawAureliaEmblem } from '../../../js/unitBadgeRenderer.js';
 import { buildPlayableHexRange } from '../../../js/rendering/hexRegionContours.js';
 import { strokeHexRegionContours } from '../../../js/targetingPreviewRenderer.js';
 import { crossedChains, gear } from './edictFx.js';
-import { drawOrderGround, drawRoyalOrder, chainJitter } from './royalOrderFx.js';
+import { drawOrderGround, drawRoyalOrder } from './royalOrderFx.js';
 
 export const TAU = Math.PI*2;
 export const clamp = x => Math.max(0,Math.min(x,1));
@@ -91,8 +91,7 @@ export function royalLayers(state,adrian,effect,canGiveOrder) {
             for (const tile of state.tiles) {
                 const target = tile.unit;
                 if (target?._irisLock && !target._chainFalling) {
-                    const jitter = order?.target === target ? chainJitter(order) : 0;
-                    crossedChains(c,getUnitVisualPos(target),1,jitter);
+                    crossedChains(c,getUnitVisualPos(target));
                 }
             }
             if (order) drawRoyalOrder(c,order);

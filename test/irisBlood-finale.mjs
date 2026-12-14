@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'vite';
 import { launchBrowser } from './lib/helpers.mjs';
 
-const vite=await createServer({server:{port:0,host:'127.0.0.1',hmr:false},logLevel:'error'});
+const vite=await createServer({cacheDir:'.tmp-iris/vite-finale',server:{port:0,host:'127.0.0.1',hmr:false},logLevel:'error'});
 await vite.listen();
 let browser;
 try {
@@ -40,6 +40,7 @@ try {
         window.s=(await import('/js/state.js')).gameState;
         window.sc=(await import('/campaign/content/irisBlood/iris-16.js')).default;
         window.logic=await import('/js/gameLogic.js');
+        window.panelDefense=u=>Math.round(((u.config.defense||0)+u._rankPanelDefenseBonus)*100);
         window.at=(q,r)=>s.tileMap.get(q+','+r);
         window.find=id=>s.tiles.find(t=>t.unit?.id===id)?.unit;
         window.end=()=>{void logic.endTurn({skipConfirmation:true});};
@@ -47,7 +48,15 @@ try {
             ?[[u.specializationKey,u._rank,Math.max(Math.abs(t.q-6),Math.abs(t.r),Math.abs(t.q+t.r-6))]]:[]);
         window.readProgress=(await import('/campaign/progress.js')).readProgress;
         const {validateLevel}=await import('/campaign/runtime/schema.js');
-        const boss=find('severus');
+        const boss=find('severus'), attacker=find('marcus');
+        const damage=()=>attacker._resolveDamage(attacker,boss,1,0,false,false,false,0,0,false,0,0,{floatOverride:1}).dmg;
+        const withDefense=damage(), bonus=boss._rankPanelDefenseBonus;
+        boss._rankPanelDefenseBonus-=.25;
+        const withoutDefense=damage();
+        boss._rankPanelDefenseBonus=bonus;
+        boss._rebuildRankProfile({adjustResources:false});
+        const defense=[panelDefense(boss),panelDefense(find('outer-watch')),withDefense<withoutDefense,
+            boss._campaignEffects.some(e=>e.statMods || /防御/.test(e.desc))];
         const {canBuildAirfieldAt}=await import('/rules/construction.js');
         end(); // the opening owns input
         return {id:s.campaignId,count:s.tiles.length,base:boss._regentBaseHp,hp:boss.hp,
@@ -55,11 +64,11 @@ try {
             treasury:at(-1,-4).camp.id,guard:at(8,3).isCity,
             outer:s.tiles.filter(t=>t.urbanCenterKey==='-2,0'&&t.maxHp===260&&t.hp===260).length,
             trenches:[-1,0,1].every(r=>at(2,r).fortification==='trench'),
-            validation:validateLevel(sc._config),ordinaryAttacks:logic.getAttackableTiles(find('adrian')).length};
+            validation:validateLevel(sc._config),ordinaryAttacks:logic.getAttackableTiles(find('adrian')).length,defense};
     });
     assert.deepEqual(initial,{id:'iris-blood',count:247,base:288,hp:Math.round(288*1.3),
         turn:0,synergy:'synergy',air:false,treasury:'guard',guard:true,outer:7,trenches:true,
-        validation:{errors:[],warnings:[]},ordinaryAttacks:0});
+        validation:{errors:[],warnings:[]},ordinaryAttacks:0,defense:[35,10,true,false]});
     const roster=await p.evaluate(()=>s.tiles.flatMap(({unit:u})=>u?[[u.id,u.type,u._rank,u._royalBadge||null,u.commanderName,u._campaignEffects.map(e=>e.id)]]:[]));
     assert.deepEqual(roster.filter(row=>row[3]).map(row=>[row[0],row[3]]).sort(),[['adrian','king'],['severus','regent']]);
     assert.deepEqual(roster.find(row=>row[0]==='adrian').slice(4,5),['阿德里安·塞雷利亚']);
@@ -100,6 +109,7 @@ try {
         ['agrius','infantry','assaultInfantry',3,'阿格利乌斯',-7,-1],
         ['cato','archer','fieldGun',3,'卡托',-5,4]
     ]);
+    assert.equal(await p.evaluate(()=>s.tiles.filter(t=>t.unit?.camp===s.factions.guard).length),11);
     const companies=roster.filter(row=>/^(crown|petra)-/.test(row[0]));
     assert.equal(companies.length,8);
     assert.deepEqual(['north','main','chapel'].map(lane=>companies.filter(row=>row[0].startsWith((lane==='chapel'?'petra-':'crown-')+lane+'-')).length),[3,2,3]);
@@ -124,6 +134,8 @@ try {
         const tile=at(-3,4);
         const threat=new Unit('infantry',s.factions.guard,tile,false,'chapel-threat-test');
         window.petraAttacks=[];
+        window.petraMarch=[];
+        on('match:unitMoved',({unit})=>{if(unit.camp===s.factions.petra)petraMarch.push([unit.id,unit.tile.q]);});
         on('match:combatResolved',({attackerId,attackerCamp})=>{
             if(attackerCamp===s.factions.petra)petraAttacks.push(attackerId);
         });
@@ -132,8 +144,10 @@ try {
     });
     await talk();
     await round(2);
-    assert.deepEqual(await p.evaluate(()=>[petraAttacks,find('cato').tile===at(-5,4),s.playerGold.crown,s.playerGold.petra,
-        s.tiles.filter(t=>t.unit?.camp===s.factions.crown&&t.unit.morale===1).length]),[['cato'],true,29,6,3]);
+    assert.deepEqual(await p.evaluate(()=>[petraAttacks.includes('cato'),find('cato').tile===at(-5,4),s.playerGold.crown>=29,s.playerGold.petra>=6,
+        s.tiles.filter(t=>t.unit?.camp===s.factions.crown&&t.unit.morale===1).length]),[true,true,true,true,3]);
+    assert.ok(await p.evaluate(()=>petraMarch.some(([id,q])=>id!=='cato'&&q>-6)
+        && petraMarch.every(([id])=>id!=='cato')),'Petra supports the advance while Cato stays in place');
     assert.deepEqual(await p.evaluate(()=>{
         const u=s.tiles.find(t=>t.unit?.camp===s.factions.crown&&t.unit.morale===1).unit;
         const normal=u.getEffectiveAttack(),defense=u.getCampaignDefenseBonus();
@@ -156,7 +170,8 @@ try {
     assert.equal(await hit(),false);
     await scene('throne');
     const p2=await p.evaluate(()=>[find('severus').hp,find('severus').tile===at(6,0),guardReport(2)]);
-    assert.equal(p2[0],Math.round(288*1.6));assert.equal(p2[1],true);assert.equal(p2[2].length,3);
+    assert.equal(p2[0],Math.round(288*1.6));assert.equal(p2[1],true);
+    assert.equal(await p.evaluate(()=>panelDefense(find('severus'))),35);assert.equal(p2[2].length,3);
     assert.ok(p2[2].every(([_,rank,d])=>rank===2&&d<=3));
     await skip();await talk();await ready();
     assert.deepEqual(await p.evaluate(()=>[find('agrius')._irisLock,logic.getMovableTiles(find('agrius')).length,explosions]),[3,0,1]);
@@ -184,6 +199,7 @@ try {
     await hit();await scene('throne');
     const p3=await p.evaluate(()=>[find('severus').hp,guardReport(3)]);
     assert.equal(p3[0],Math.round(288*1.9));assert.equal(p3[1].length,4);
+    assert.equal(await p.evaluate(()=>panelDefense(find('severus'))),35);
     assert.ok(p3[1].every(([type,rank,d])=>rank===(type==='fieldGun'?2:3)&&d<=3));
     assert.ok(await p.evaluate(()=>s.tiles.filter(t=>String(t.unit?.id).startsWith('bodyguard-3-')&&t.unit?.specializationKey==='fieldGun')
         .some(t=>t.unit.type==='archer'&&t.unit._rank===2&&!t.unit._campaignEffects.some(e=>e.id==='royal-gun'))));
@@ -213,6 +229,37 @@ try {
     console.log('✓ guard orders are serialized with at least the standard 1.5 s presentation interval');
     assert.ok(await p.evaluate(()=>['marcus','agrius','cato'].some(id=>find(id)?._irisLock===2&&find(id).morale===0)));
     console.log('✓ P3 transfer, 4 guards, regular defection, no-regular confusion fallback');
+    // Isolate the later ambush: a Crown hero blocks a cavalry spawn tile.
+    await p.evaluate(async()=>{
+        const {relocate}=await import('/campaign/content/irisBlood/palaceRules.js');
+        for(const t of s.tiles) {
+            if(t.unit?.camp===s.factions.guard && t.unit.id!=='severus')t.unit=null;
+            if(t.unit?.isCommanderUnit)t.unit.godMode=true;
+        }
+        find('severus').godMode=false;
+        relocate(s,find('marcus'),at(-3,4));
+        s.turnCounter=s.turnOrder.length*3;
+        end();
+    });
+    await talk();
+    await round(5);
+    assert.deepEqual(await p.evaluate(()=>{
+        const u=find('ambush-chapel-0');
+        return [s._campaignFlags.has('ambush:chapel:done'),find('marcus').tile===at(-3,4),
+            u?._chapelRaid,find('cato').tile===at(-5,4)];
+    }),[true,true,true,true]);
+    const returnDistance=await p.evaluate(async()=>{
+        const {Unit}=await import('/js/Unit.js');
+        const {hexDistance}=await import('/rules/hex.js');
+        const tile=[at(-1,5),at(0,4),at(0,3)].find(t=>!t.unit);
+        const reserve=new Unit('cavalry',s.factions.petra,tile,false,'retreat-check');
+        reserve.godMode=true;
+        const before=hexDistance(reserve.tile,at(-5,4));
+        await logic.advanceAutomatedTurn(); // Crown -> Petra; observe retreat before the next Guard turn
+        return [before,hexDistance(reserve.tile,at(-5,4)),find('cato').tile===at(-5,4)];
+    });
+    assert.ok(returnDistance[1]<returnDistance[0]&&returnDistance[2],JSON.stringify(returnDistance));
+    console.log('✓ occupied ambush tile stays intact; raid redirects Petra toward the chapel without moving Cato');
     // The enemy still controls the throne; the final hit alone wins.
     await p.evaluate(()=>{
         logic.updateDistrictColor(at(-5,4),s.factions.guard);

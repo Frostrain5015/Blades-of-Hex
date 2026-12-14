@@ -99,6 +99,50 @@ export function takeTreasury(state,flags) {
     return true;
 }
 
+const PALACE_AMBUSHES = Object.freeze([
+    {key:'outer',when:({front,flags})=>front>=-3 || flags.has('treasury'),points:[
+        [0,-3,'infantry','garrisonInfantry',2],[0,3,'infantry','assaultInfantry',2]
+    ]},
+    {key:'stairs',when:({front})=>front>=2,points:[
+        [4,-1,'infantry','assaultInfantry',2],[4,1,'archer','fieldGun',2]
+    ]},
+    {key:'chapel',when:({front,round,phase})=>round>=4 && (front>=1 || phase>=2 || round>=6),raid:true,points:[
+        [-3,4,'cavalry','lightCavalry',3],[-4,5,'cavalry','heavyCavalry',2]
+    ]}
+]);
+
+export function springPalaceAmbushes(state,flags,spawn,phase=1,frontier=-Infinity) {
+    const front=Math.max(frontier,...alive(state,state.factions.crown).map(u=>u.tile.q));
+    const round=getRound(state), fresh=[];
+    let mainWaveShown=false;
+    for(const wave of PALACE_AMBUSHES) {
+        const key='ambush:'+wave.key;
+        if(flags.has(key+':done'))continue;
+        if(!flags.has(key) && !wave.when({front,flags,round,phase}))continue;
+        flags.add(key);
+        if(!wave.raid && mainWaveShown)continue; // rushing both lines does not stack two waves at once
+        const batch=[];
+        for (const [i,[q,r,...spec]] of wave.points.entries()) {
+            const marker=key+':'+i;
+            if(flags.has(marker))continue;
+            const origin=at(state,q,r);
+            const tile=origin?.unit || origin?.isCity ? emptyNear(state,origin,2)[0] : origin;
+            if(!tile)continue; // a fully blocked pocket retries next guard turn
+            const unit=spawn(spec,tile,'ambush-'+wave.key+'-'+i);
+            if(!unit)continue;
+            flags.add(marker);
+            if(wave.raid)unit._chapelRaid=true;
+            batch.push(unit);
+        }
+        if(wave.points.every((_,i)=>flags.has(key+':'+i)))flags.add(key+':done');
+        if(batch.length) {
+            if(!wave.raid)mainWaveShown=true;
+            fresh.push({key:wave.key,units:batch});
+        }
+    }
+    return fresh;
+}
+
 export function reinforceWings(state,spawn) {
     const round=getRound(state),guard=state.factions.guard;
     const north=at(state,8,-3),south=at(state,8,3);
@@ -114,7 +158,7 @@ export function reinforceWings(state,spawn) {
         sent.push(unit);
         return unit;
     }
-    if (round%3===0) {
+    if (round>=6 && round%3===0) {
         const cavalry=muster(south,['cavalry','lightCavalry',3],'chapel-raid');
         if (cavalry) cavalry._chapelRaid=true;
     }

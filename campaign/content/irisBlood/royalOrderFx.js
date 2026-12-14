@@ -1,15 +1,16 @@
-// VFX-5 · 真王敕令. Presentation only: read the existing royal.js timeline.
-// The tip arrives at 320 ms; the actual heal/unlock is still applied by the
-// rule at 550 ms, and the last traces fade before input returns at 1080 ms.
+// VFX-5 · 真王敕令. The order has already healed and freed the target.
+// All artwork, including the first frame, is local to the recipient.
 import { BOARD_RULES } from '../../../rules/constants.js';
 import { settings } from '../../../js/settingsRuntime.js';
 import { drawAureliaEmblem } from '../../../js/unitBadgeRenderer.js';
-import { drawSkyRay, skyPass, quietSky as still } from './skyFlight.js';
+import { quietSky as still } from './skyFlight.js';
+import { crossedChains } from './edictFx.js';
 
 const H = BOARD_RULES.hexSize;
 const TAU = Math.PI*2;
 const gold = '#ffe885';
-const arrive = 320, release = 550, end = 1080;
+export const ORDER_DURATION = 760;
+const shatter = 145;
 const phase = (t,a,b) => Math.min(1,Math.max(0,(t-a)/(b-a)));
 const open = p => 1-(1-p)**3;
 // Local gradients, never a full-canvas blur. A dense formation should remain
@@ -38,11 +39,9 @@ function star(c,x,y,r) {
 }
 
 export function drawOrderGround(c,order) {
-    const {elapsed:t,unit,target}=order;
-    const source=unit.tile, dest=target.tile;
-    const charge=phase(t,0,85)*(1-phase(t,140,455));
-    const bloom=phase(t,arrive-65,release)*(1-phase(t,780,end));
-    light(c,source.x,source.y,1.85*H,charge);
+    const {elapsed:t,target}=order;
+    const dest=target.tile;
+    const bloom=(still() ? .62 : .78+.22*phase(t,0,105))*(1-phase(t,460,ORDER_DURATION));
     if (!bloom) return;
     c.save();
     c.translate(dest.x,dest.y+7);
@@ -54,34 +53,17 @@ export function drawOrderGround(c,order) {
     c.restore();
 }
 
-// The same gold point exits above Adrian, then drops straight down over
-// the recipient. Neither the core nor its wake cuts across a third unit.
-function flight(c,from,to,t,quiet) {
-    const rising=t<156;
-    const at=rising?from:to;
-    const p=rising?phase(t,12,156):phase(t,156,arrive);
-    c.save();
-    c.globalAlpha*=phase(t,0,55)*(1-phase(t,arrive,485));
-    if (quiet) {
-        light(c,at.x,at.y,33,.52);
-    } else {
-        const head=skyPass(c,{x:at.x,y:at.y-4},p,rising);
-        drawSkyRay(c,head,true,12);
-        star(c,head.x,head.y,13);
-    }
-    c.restore();
-}
-
 // The central blade and its two curling standards open from one point.
 // Hold out the unit's centre instead of washing out its crest and HP dial.
 function iris(c,t,quiet) {
-    const growth=quiet?1:open(phase(t,arrive,660));
-    const spread=quiet?1:open(phase(t,arrive+35,780));
+    const growth=quiet?1:open(phase(t,0,210));
+    const spread=quiet?1:open(phase(t,0,290));
     c.save();
-    c.globalAlpha*=phase(t,arrive,495)*(1-phase(t,730,end))*(quiet ? .55 : .86);
+    c.globalAlpha*=(quiet ? .55 : .72+.14*phase(t,0,78))*(1-phase(t,410,ORDER_DURATION));
     c.beginPath(); c.rect(-90,-148,180,167); c.moveTo(18,1); c.arc(0,1,18,0,TAU); c.clip('evenodd');
     c.translate(0,11);
-    c.scale(.44+.56*spread,.12+.88*growth);
+    // Even at t=0 all three petals extend beyond the badge and its HP ring.
+    c.scale(.56+.44*spread,.57+.43*growth);
     light(c,0,-61,71,.56);
     const glass=c.createLinearGradient(0,0,0,-129);
     glass.addColorStop(0,'#ffb02010');
@@ -112,7 +94,7 @@ function iris(c,t,quiet) {
         c.restore();
     }
     if (!quiet) {
-        const rim=phase(t,360,760);
+        const rim=phase(t,0,380);
         star(c,0,-124,7*Math.sin(rim*Math.PI));
         for (const dir of [-1,1]) star(c,dir*54,-82,5*Math.sin(rim*Math.PI));
     }
@@ -120,20 +102,22 @@ function iris(c,t,quiet) {
 }
 
 export function chainJitter(order) {
-    if (!order || still()) return 0;
-    const strength=phase(order.elapsed,arrive,480);
+    if (!order?.locked || still() || order.elapsed>=shatter) return 0;
+    const strength=phase(order.elapsed,0,65);
     return Math.sin(order.elapsed*.092)*4.3*strength;
 }
 
-// Light propagates from the knot to the same four anchors as edictFx.js.
-// At release each diagonal breaks into nine motes, never a second particle
-// system or a delayed timer. Lower density scales the number in pairs.
-function breakChains(c,t) {
+// The rule has already removed the lock; draw a short-lived afterimage
+// so the two diagonals can still shatter into nine motes apiece.
+function breakChains(c,order) {
     const half=H*Math.sqrt(3)/2;
-    const rise=phase(t,release,end);
+    const t=order.elapsed;
+    const rise=phase(t,shatter,ORDER_DURATION);
     c.save();
-    if (t<release) {
-        const reach=phase(t,arrive+30,release);
+    if (t<shatter) {
+        const reach=phase(t,0,shatter);
+        c.globalAlpha*=1-.56*reach;
+        crossedChains(c,{x:0,y:0},1,chainJitter(order));
         c.globalAlpha*=reach;
         c.lineCap='round';
         for (const sign of [-1,1]) {
@@ -162,8 +146,8 @@ function breakChains(c,t) {
 }
 
 function renewed(c,t,quiet,oath) {
-    const fill=quiet?1:open(phase(t,release,775));
-    const fade=1-phase(t,829,end);
+    const fill=quiet?1:open(phase(t,0,285));
+    const fade=1-phase(t,509,ORDER_DURATION);
     c.save();
     c.globalAlpha*=fade;
     const tip=TAU*fill-Math.PI/2;
@@ -172,9 +156,9 @@ function renewed(c,t,quiet,oath) {
     c.lineWidth=2; c.strokeStyle='#fff7c2'; c.stroke();
     if (!quiet) {
         if (fill<1) star(c,21*Math.cos(tip),1+21*Math.sin(tip),7);
-        if (t<746) {
+        if (t<230) {
             c.save();
-            c.globalAlpha*=Math.sin(Math.PI*phase(t,release,746));
+            c.globalAlpha*=Math.sin(Math.PI*phase(t,0,230));
             c.beginPath(); c.arc(0,1,16,0,TAU);
             c.fillStyle='#ffffff63'; c.fill();
             c.lineWidth=1.8; c.strokeStyle='#ffffff'; c.stroke();
@@ -183,7 +167,7 @@ function renewed(c,t,quiet,oath) {
     }
     if (oath) {
         // Only a real second action with the Cross earns the golden flame.
-        c.globalAlpha*=phase(t,release,650);
+        c.globalAlpha*=phase(t,60,180);
         c.translate(0,-85);
         light(c,0,0,35,.95);
         for (let i=-2;i<=2;i++) {
@@ -200,15 +184,13 @@ function renewed(c,t,quiet,oath) {
 }
 
 export function drawRoyalOrder(c,order) {
-    const {elapsed:t,unit,target,locked,applied,oath}=order;
+    const {elapsed:t,target,locked,oath}=order;
+    if (t>=ORDER_DURATION) return;
     const quiet=still();
     c.save();
-    if (t<485) flight(c,unit.tile,target.tile,t,quiet);
-    if (t>=arrive) {
-        c.translate(target.tile.x,target.tile.y);
-        iris(c,t,quiet);
-        if (locked && !quiet) breakChains(c,t);
-        if (applied) renewed(c,t,quiet,oath);
-    }
+    c.translate(target.tile.x,target.tile.y);
+    iris(c,t,quiet);
+    if (locked && !quiet) breakChains(c,order);
+    renewed(c,t,quiet,oath);
     c.restore();
 }

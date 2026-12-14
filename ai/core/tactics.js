@@ -29,6 +29,7 @@ import { chooseCultureStrike } from './cultureStrikes.js';
 import { isEmbarkableLandUnit } from '../../rules/movement.js';
 import { isStealthGuerrilla, STEALTH_VISIBILITY_RULES } from '../../rules/visibility.js';
 import { COMMANDER_CONFIG } from '../../rules/commanders.js';
+import { qixueFan } from '../../rules/qixue.js';
 
 const FRAGILE_COMMANDERS = new Set(['advisor', 'diplomat', 'engineer', 'priest', 'staller', 'astrologer', 'necromancer', 'tianyan', 'colonel']);
 const REAR_COMMANDERS = new Set(['minister', 'astrologer']);
@@ -467,15 +468,16 @@ function withVirtualTile(unit, nextTile, fn) {
 
 function qixueSplashSummary(world, unit, entry) {
     if (!entry?.target?.tile) return { hitCount: 0, value: 0, kills: 0 };
-    const { qixueSplashMultiplier, qixueRange } = COMMANDER_CONFIG.berserker.balance;
-    const splashDmg = entry.damage * qixueSplashMultiplier;
+    const fan = qixueFan(unit.tile, entry.target.tile);
     let hitCount = 0;
     let value = 0;
     let kills = 0;
     for (const enemy of [...world.rivalUnits, ...world.neutralUnits]) {
         if (enemy === entry.target || !enemy.tile || enemy.hp <= 0) continue;
         if (!isNeutralEngageable(world, { missions: [], suppressNeutralEngagements: false }, enemy)) continue;
-        if (world.helpers.hexDistance(entry.target.tile, enemy.tile) > qixueRange) continue;
+        const slot = fan.find(s => s.q === enemy.tile.q && s.r === enemy.tile.r);
+        if (!slot) continue;
+        const splashDmg = entry.damage * slot.multiplier;
         hitCount++;
         const pool = enemy.hp + (enemy.activeShield ?? enemy._shield ?? 0);
         value += Math.min(pool, splashDmg) * hpGold(enemy);

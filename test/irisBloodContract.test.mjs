@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getChronicle } from '../campaign/catalog.js';
+import { springPalaceAmbushes } from '../campaign/content/irisBlood/palaceRules.js';
 const storage = new Map();
 globalThis.localStorage = {
     getItem: key => storage.get(key) ?? null,
@@ -107,4 +108,37 @@ test('medal modifiers and one-round second action are scoped by camp, class and 
     assert.equal(getIrisAirDamageBonus(gs, mine, 'bombing'), .15);
     assert.equal(getIrisAirDamageBonus(gs, mine, 'airdrop'), 0);
     assert.equal(hasIrisMedal({ ...gs, campaignId: 'blood-iris' }, 20, mine), false);
+});
+
+test('palace ambushes track player progress and use nearby empty tiles without overwriting occupants',()=>{
+    const crown={id:'crown'},petra={id:'petra'},guard={id:'guard'};
+    const tiles=[];
+    for(let q=-9;q<=9;q++)for(let r=-6;r<=6;r++)tiles.push({q,r,s:-q-r,unit:null});
+    const tileMap=new Map(tiles.map(t=>[t.q+','+t.r,t]));
+    const at=(q,r)=>tileMap.get(q+','+r);
+    const state={tiles,tileMap,turnOrder:['crown','petra','guard'],turnCounter:0,factions:{crown,petra,guard}};
+    const flags=new Set();
+    const spawn=([type,spec,rank],tile,id)=>tile.unit={type,spec,rank,tile,id,camp:guard,hp:100};
+    const set=(tile,camp)=>tile.unit={camp,tile,hp:100};
+    set(at(-4,0),crown);set(at(7,4),petra);
+    assert.deepEqual(springPalaceAmbushes(state,flags,spawn),[]);
+    at(-4,0).unit=null;
+    const player=set(at(0,-3),crown);
+    set(at(2,0),crown);
+    const first=springPalaceAmbushes(state,flags,spawn);
+    assert.deepEqual(first.map(x=>x.key),['outer']);
+    assert.equal(first[0].units.length,2);
+    assert.equal(at(0,-3).unit,player);
+    const fallback=first[0].units[0].tile;
+    assert.equal(Math.max(Math.abs(fallback.q),Math.abs(fallback.r+3),Math.abs(fallback.q+fallback.r+3)),1);
+    state.turnCounter=3;
+    assert.deepEqual(springPalaceAmbushes(state,flags,spawn).map(x=>x.key),['stairs']);
+    state.turnCounter=6;
+    assert.deepEqual(springPalaceAmbushes(state,flags,spawn,2),[]);
+    state.turnCounter=9;
+    const raid=springPalaceAmbushes(state,flags,spawn,2);
+    assert.deepEqual(raid.map(x=>x.key),['chapel']);
+    assert.ok(raid[0].units.every(u=>u.type==='cavalry'&&u._chapelRaid));
+    for(const u of raid[0].units)u.tile.unit=null;
+    assert.deepEqual(springPalaceAmbushes(state,flags,spawn,2),[]);
 });

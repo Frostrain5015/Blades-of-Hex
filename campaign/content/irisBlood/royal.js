@@ -7,6 +7,7 @@ import { playSound } from '../../../js/audio.js';
 import { updateUI, logMessage } from '../../../js/state.js';
 import { animate, createSequence } from './sequence.js';
 import { royalLayers } from './royalFx.js';
+import { ORDER_DURATION } from './royalOrderFx.js';
 
 const AURA = 'true-king-blessing';
 const LOCK = 'palace-edict';
@@ -113,25 +114,25 @@ export function enableRoyal(state, sequence = createSequence(state)) {
     cleanup.push(...royalLayers(state,adrian,effect,canGiveOrder));
     refresh();
     state._royalOrder = (unit,target) => {
-        if (state._campaignInputLock || !canGiveOrder(state,unit,target)) return false;
+        if (state.gameOver || sequence.signal.aborted || state._campaignInputLock || !canGiveOrder(state,unit,target)) return false;
+        // Reserve input before heal() dispatches its synchronous events. Only
+        // the petals and the image of the broken lock remain on the timeline.
+        const order = effect.order = {target,elapsed:0,locked:!!target._irisLock};
         sequence.run(async signal => {
-            const order = effect.order = {unit,target,elapsed:0,locked:!!target._irisLock,applied:false};
-            await animate(1080,t => {
-                order.elapsed = t;
-                if (order.applied || t < 550) return;
-                order.applied = true;
-                order.oath = releaseOrder(state,unit,target);
-                playSound('heal');
-                logMessage('【真王敕令】' + (target.commanderName || target.config.name)
-                    + (order.locked ? '解除禁锢，' : '') + '恢复生命与行动力' + (order.oath ? '，获得鸢尾花的加护' : ''));
-                emit('input:commanderSkillUsed',{unit,target,skill:'royal-order',round:getRoundIndex(state)});
-                updateUI();
-            },signal);
-            effect.order = null;
+            try {
+                await animate(ORDER_DURATION,t=>{order.elapsed=t;},signal);
+            } finally { effect.order=null; }
         });
+        order.oath = releaseOrder(state,unit,target);
+        playSound('heal');
+        logMessage('【真王敕令】' + (target.commanderName || target.config.name)
+            + (order.locked ? '解除禁锢，' : '') + '恢复生命与行动力' + (order.oath ? '，获得鸢尾花的加护' : ''));
+        emit('input:commanderSkillUsed',{unit,target,skill:'royal-order',round:getRoundIndex(state)});
+        updateUI();
         return true;
     };
     return () => {
+        effect.order = null;
         cleanup.forEach(fn => fn());
         delete state._royalOrder;
     };

@@ -10,6 +10,7 @@ import { TAU, clamp, gold, purple, polygon, flower, ring } from './royalFx.js';
 import { quietSky, skyFrame, skyPass, drawSkyRay } from './skyFlight.js';
 import { planEdict, edictFrame, drawEdict, EDICT_IMPACT, EDICT_DURATION } from './edictFx.js';
 import { PHASES } from './palaceRules.js';
+import { mountRegentHud } from './regentHud.js';
 
 const prog=(ms,from,length)=>clamp((ms-from)/length);
 
@@ -174,9 +175,11 @@ function lightning(c,f) {
 
 export function createFinaleFx(state,boss,signal) {
     const camera=state._campaignCamera;
+    const hud=mountRegentHud(state,boss);
     let active=null,focus=[];
     const layers=[
         registerFxLayer('ground',(c,now)=>{
+            hud?.sync();
             if(boss.hp>0 && !boss._campaignHidden) drawRegentBacklight(c,boss,now);
             c.save();
             for (const tile of focus) {
@@ -280,6 +283,6 @@ export function createFinaleFx(state,boss,signal) {
             });
         },
         reset(){focus=[]; camera.reset();},
-        dispose(){layers.forEach(fn=>fn());camera.reset();}
+        dispose(){hud?.dispose();layers.forEach(fn=>fn());camera.reset();}
     };
 }

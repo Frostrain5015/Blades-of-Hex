@@ -1253,14 +1253,18 @@ function _renderGame() {
         drawConfetti(ctx);
     }
 
-    // 烧牌动画 + 空袭/空运特效（通用对策卡，常驻最高图层）
+    // 烧牌属于 HUD；空袭、空运及其后的棋盘特效锚定地块。
     drawCardUseAnimation(now);
+    if (campaignCamera) {
+        ctx.save();
+        ctx.translate(screenShake.x, screenShake.y);
+        campaignCamera.transform(ctx);
+    }
     if (perfEnabled()) measure('drawAirstrikeEffects', () => drawAirstrikeEffects(now));
     else drawAirstrikeEffects(now);
     drawAirliftEffects(now);
 
     // ── 将领特效图层：top（最高图层；魂卒回魂黑烟）──
-    if (campaignCamera) { ctx.save(); campaignCamera.transform(ctx); }
     drawFxLayer('top', ctx, now);
     if (gameState.campaignMode) drawMapPlaceNames(ctx, gameState._campaignFactionConfig?.board, gameState.tileMap);
 
