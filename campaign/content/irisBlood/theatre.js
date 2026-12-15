@@ -20,7 +20,10 @@ function placePeople(container, scene, beats) {
         if (name && file && !cast.has(name)) cast.set(name, file);
     }
     const enemy = ['塞维鲁', '塞维鲁的近卫骑兵长'].find(name => cast.has(name));
-    const ensemble = scene === 'battle' && !enemy && cast.size > 2;
+    const ensemble = scene === 'battle' && cast.size > 2;
+    if (ensemble && enemy) {
+        const art = cast.get(enemy); cast.delete(enemy); cast.set(enemy, art);
+    }
     if (ensemble) container.classList.add('battle-ensemble');
     const battleSlots = cast.size === 3 ? ['left','inner-left','right'] : ['left','inner-left','inner-right','right'];
     const actors = [];
@@ -45,16 +48,22 @@ function placePeople(container, scene, beats) {
         actors.push(actor);
         container.append(actor);
     }
-    return name => {
+    return ({name, departed = []}) => {
         container.classList.toggle('speaking', cast.has(name));
-        for (const actor of actors) actor.classList.toggle('active', actor.dataset.name === name);
+        for (const actor of actors) {
+            if (departed.includes(actor.dataset.name)) {
+                actor.classList.add('departed');
+                actor.setAttribute('aria-hidden','true');
+            }
+            actor.classList.toggle('active', actor.dataset.name === name);
+        }
     };
 }
 
 // The regent's measured challenge and Marcus's quiet question at the ceremony
 // are rhetorical. Punctuation in narration or stage directions never shakes.
 function accentLine(frame, beat) {
-    if (!beat.name || !/[！？!?]/u.test(beat.text) || [106, 308].includes(beat.cut)) return;
+    if (!beat.name || !/[！？!?]/u.test(beat.text || '') || [106, 308].includes(beat.cut)) return;
     if (!settings.screenShake || settings.reducedMotion || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const amplitude = /[！!]/u.test(beat.text) ? 4 : 2;
     return frame.animate?.([
@@ -66,8 +75,37 @@ function accentLine(frame, beat) {
     ], { duration: 210, easing: 'ease-out' });
 }
 
+// A continuous sequence can keep the same curtain between full-screen scenes.
+export function createTheatreCurtain(signal) {
+    let mask;
+    function cover() {
+        if (mask) return;
+        mask = document.createElement('div');
+        mask.className = 'iris-theatre-curtain';
+        mask.setAttribute('aria-hidden', 'true');
+        // Inline so the first frame never waits on the scene stylesheet.
+        mask.style.cssText = 'position:fixed;inset:0;z-index:2147483646;background:#000;opacity:0;touch-action:none';
+        document.body.append(mask);
+    }
+    function uncover() {
+        mask?.remove();
+        mask = null;
+    }
+    async function fade(to) {
+        const layer = mask;
+        const from = Number(layer.style.opacity);
+        if (from === to) return;
+        if (!canFade()) { layer.style.opacity = String(to); return; }
+        await animate(FADE_MS, elapsed => {
+            const p = elapsed / FADE_MS;
+            layer.style.opacity = String(from+(to-from)*p*p*(3-2*p));
+        }, signal);
+    }
+    return { cover, uncover, fade };
+}
+
 /** A visual novel frame, or a low dialogue strip over the live battlefield. */
-export function playTheatre({ title = '', subtitle = '', scene = 'neutral', beats = [], signal, onBeat, allowSkip = true, autoAdvanceMs = 0, fadeToBlack = false } = {}) {
+export function playTheatre({ title = '', subtitle = '', scene = 'neutral', beats = [], signal, onBeat, allowSkip = true, autoAdvanceMs = 0, sharedCurtain } = {}) {
     if (signal?.aborted || !beats.length || typeof document === 'undefined') return Promise.resolve();
     return new Promise(resolve => {
         const host = document.createElement('div');
@@ -76,6 +114,7 @@ export function playTheatre({ title = '', subtitle = '', scene = 'neutral', beat
         const skippable = allowSkip && !battle;
         host.className = 'iris-theatre';
         host.dataset.scene = scene;
+        if (sharedCurtain) host.style.cssText = 'position:fixed;inset:0;z-index:2147483645;background:#000';
         host.setAttribute('role', 'dialog');
         host.setAttribute('aria-modal', 'true');
         host.setAttribute('aria-label', title || '战场对白');
@@ -95,6 +134,7 @@ export function playTheatre({ title = '', subtitle = '', scene = 'neutral', beat
         const $ = selector => root.querySelector(selector);
         const main = $('main'), article = $('article'), skip = $('.skip'), next = $('.next'), progress = $('progress');
         main.className = scene;
+        if (!canFade()) main.dataset.quiet = '';
         const plate = stageArt(scene);
         if (plate) main.prepend(plate);
         if ($('header')) {
@@ -103,27 +143,8 @@ export function playTheatre({ title = '', subtitle = '', scene = 'neutral', beat
         }
         const light = placePeople($('.people'), scene, beats);
         const previous = document.activeElement;
-        let index = 0, closed = false, busy = false, shake, stopVoice, curtain;
-        function cover() {
-            curtain = document.createElement('div');
-            curtain.className = 'iris-theatre-curtain';
-            curtain.setAttribute('aria-hidden','true');
-            // Inline so the first darkening frame never waits on the scene stylesheet.
-            curtain.style.cssText = 'position:fixed;inset:0;z-index:2147483646;background:#000;opacity:0;touch-action:none';
-            document.body.append(curtain);
-        }
-        function uncover() {
-            curtain?.remove();
-            curtain = null;
-        }
-        async function fade(to) {
-            const mask = curtain;
-            const from = Number(mask.style.opacity);
-            await animate(FADE_MS, elapsed => {
-                const p = elapsed / FADE_MS;
-                mask.style.opacity = String(from+(to-from)*p*p*(3-2*p));
-            }, signal);
-        }
+        let index = 0, closed = false, busy = false, holding = false, shake, stopVoice;
+        const {cover, uncover, fade} = sharedCurtain ?? createTheatreCurtain(signal);
         function stopLine() {
             shake?.cancel();
             stopVoice?.();
@@ -135,7 +156,7 @@ export function playTheatre({ title = '', subtitle = '', scene = 'neutral', beat
             signal?.removeEventListener('abort', finish);
             window.removeEventListener('keydown', keys, true);
             host.remove();
-            uncover();
+            if (!sharedCurtain) uncover();
             previous?.focus?.({ preventScroll: true });
             resolve();
         }
@@ -143,13 +164,29 @@ export function playTheatre({ title = '', subtitle = '', scene = 'neutral', beat
             stopLine();
             const beat = beats[index];
             host.dataset.cut = String(beat.cut ?? index);
-            onBeat?.(beat, index);
+            main.classList.toggle('silent-beat', !!beat.silent);
+            $('.dialogue').hidden = !!beat.silent;
+            const staging = onBeat?.(beat, index);
             if (closed) return;
-            light(beat.name);
+            // A directed board beat may briefly hold advance while its physical
+            // cue resolves. Reading and focus remain in the same dialogue.
+            if (staging?.then || beat.silent) {
+                holding = true;
+                next.setAttribute('aria-disabled','true');
+                void Promise.resolve(staging).then(() => {
+                    holding = false;
+                    next.removeAttribute('aria-disabled');
+                    if (beat.silent && !closed) {
+                        advance();
+                        if (!closed && !next.closest('[hidden]')) next.focus({preventScroll:true});
+                    }
+                });
+            }
+            light(beat);
             $('article b').textContent = beat.name || '';
             $('article i').textContent = beat.direction || '';
             $('.speaker').hidden = !beat.name && !beat.direction;
-            $('article p').textContent = beat.text;
+            $('article p').textContent = beat.text || '';
             article.scrollTop = 0;
             if (progress) {
                 progress.max = beats.length;
@@ -160,26 +197,26 @@ export function playTheatre({ title = '', subtitle = '', scene = 'neutral', beat
         }
         async function closeScene() {
             if (closed || busy) return;
-            if (battle || !canFade()) { finish(); return; }
+            if (battle || (!sharedCurtain && !canFade())) { finish(); return; }
             busy = true;
             stopLine();
             cover();
             await fade(1);
             if (closed) return;
-            // The next sequence appends its black frame before the next paint.
-            if (fadeToBlack) { finish(); return; }
+            // Leave the stage black until the next scene has mounted.
+            if (sharedCurtain) { finish(); return; }
             host.remove();
             await fade(0);
             if (!closed) finish();
         }
         function advance() {
-            if (closed || busy || autoAdvanceMs>0) return;
+            if (closed || busy || holding || autoAdvanceMs>0) return;
             if (++index >= beats.length) void closeScene();
             else show();
         }
         function keys(e) {
             e.stopImmediatePropagation();
-            if (busy) { e.preventDefault(); return; }
+            if (busy || main.classList.contains('silent-beat')) { e.preventDefault(); return; }
             if (e.key === 'Tab') {
                 e.preventDefault();
                 (skip && root.activeElement === next ? skip : next).focus({ preventScroll: true });
@@ -200,9 +237,9 @@ export function playTheatre({ title = '', subtitle = '', scene = 'neutral', beat
         window.addEventListener('keydown', keys, true);
         function reveal() {
             show();
-            if (!closed) next.focus({ preventScroll: true });
+            if (!closed && !main.classList.contains('silent-beat')) next.focus({ preventScroll: true });
         }
-        if (battle || !canFade()) {
+        if (battle || (!sharedCurtain && !canFade())) {
             document.body.append(host);
             reveal();
             if (autoAdvanceMs>0) void delay(autoAdvanceMs,signal).then(finish);
@@ -218,7 +255,8 @@ export function playTheatre({ title = '', subtitle = '', scene = 'neutral', beat
                     link.addEventListener('error',done,{once:true});
                 });
                 document.body.append(host);
-                await Promise.race([cssReady,delay(450,signal)]);
+                const artReady = sharedCurtain ? plate?.decode?.().catch(() => { plate.remove(); }) : undefined;
+                await Promise.race([Promise.all([cssReady,artReady]),delay(sharedCurtain ? 750 : 450,signal)]);
                 if (closed) return;
                 // Fill the text before the first visible frame; focus/inputs
                 // become active only after the black mask has cleared.

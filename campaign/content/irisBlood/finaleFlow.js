@@ -10,9 +10,9 @@ import { hexDistance, invalidateBoard } from '../../../js/config.js';
 import { spawnRecruitEffect } from '../../../js/effects.js';
 import { playSound, stopBattleBGM } from '../../../js/audio.js';
 import { getRound } from '../../../rules/turns.js';
-import { scenes, battleLines, afterCatoFalls } from './finaleScript.js';
+import { scenes, palaceSurrender, battleLines, afterCatoFalls } from './finaleScript.js';
 import { IRIS_FINALE_REQUIRED_LEADERS, CATO_FALLEN, CHAPEL_LOST, FINISHED_IN_TIME } from './finaleConditions.js';
-import { playTheatre } from './theatre.js';
+import { createTheatreCurtain, playTheatre } from './theatre.js';
 import { playEndingTitles } from './endingTitles.js';
 import { animate, createSequence, delay } from './sequence.js';
 import { settings } from '../../../js/settingsRuntime.js';
@@ -32,6 +32,25 @@ function deploy(state,spec,tile,id) {
     unit.hp=unit.displayHp=unit.maxHp;
     unit.remainingMP=unit.displaySpeed=unit.getEffectiveSpeed();
     return unit;
+}
+
+// Progress follows the current beat, never the wall clock of a paused reader.
+// Retarget from the current painted color, cancelling a partially played ramp.
+function stageDawn(camera,reduced,signal) {
+    let transition;
+    signal.addEventListener('abort',()=>transition?.abort(),{once:true});
+    return (to,duration) => {
+        if (signal.aborted) return Promise.resolve();
+        transition?.abort();
+        const change = t=>camera.setDawn(t);
+        if (reduced) {change(to);return Promise.resolve();}
+        const from=camera.dawn;
+        transition=new AbortController();
+        return animate(duration,elapsed=>{
+            const p=elapsed/duration;
+            change(from+(to-from)*(p*p*(3-2*p)));
+        },transition.signal);
+    };
 }
 
 export function createFinaleFlow(state,api) {
@@ -181,11 +200,13 @@ export function createFinaleFlow(state,api) {
 
     function surrenderPalace() {
         const neutral=state.factions.neutral;
+        let surrendering=0;
         for (const tile of state.tiles) {
             const unit=tile.unit;
             if (unit?.camp===guard() && unit.hp>0) {
                 // Change the actual unit faction without transferring its city
                 // to neutral as the ordinary changeUnitCamp path would.
+                surrendering++;
                 unit.camp=neutral;
                 unit.canAct=false;
                 unit.remainingMP=unit.displaySpeed=0;
@@ -202,6 +223,7 @@ export function createFinaleFlow(state,api) {
         refreshPhaseBoard();
         invalidateBoard();
         updateUI();
+        return surrendering;
     }
 
     function finishRegent(hitPosition) {
@@ -224,23 +246,61 @@ export function createFinaleFlow(state,api) {
             epilogue.run(async closingSignal => {
                 const camera=state._campaignCamera, from={...camera.view};
                 const reduced=settings.reducedMotion || globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-                await Promise.all([fx.shatter(hitPosition,closingSignal),theatre({scene:'battle',
-                    beats:battleLines.defeat,autoAdvanceMs:1850},closingSignal)]);
-                if (!active || failed || closingSignal.aborted || state.gameOver) return;
-                surrenderPalace();
-                if (!reduced) await animate(340,t=>camera.pan(from,camera.home,t/340),closingSignal);
-                if (closingSignal.aborted) return;
-                camera.reset();
-                // Leave the full board visible before a result or dialogue can cover it.
-                await delay(reduced?2500:2160,closingSignal);
-                if (!active || failed || closingSignal.aborted || state.gameOver) return;
+                const closing=()=>active && !failed && !closingSignal.aborted && !state.gameOver;
+                const dawn=stageDawn(camera,reduced,closingSignal);
+                // The combat death is authoritative even though its epilogue
+                // keeps a presentation-only emblem on the defeated tile.
+                const surrendering=surrenderPalace();
                 stopBattleBGM();
-                for (const scene of [scenes.empty,scenes.print,scenes.tomb]) {
-                    if (!active || closingSignal.aborted) return;
-                    await theatre({...scene,fadeToBlack:scene===scenes.tomb},closingSignal);
+                const breaking=fx.shatter(hitPosition,closingSignal);
+                void dawn(.18,2400);
+                if (!reduced) await animate(550,t=>camera.pan(from,camera.home,t/550),closingSignal);
+                if (!closing()) return;
+                camera.reset();
+                const beats=palaceSurrender.beats.map(beat => beat.cut==='palace-surrender' && !surrendering
+                    ? {...beat,text:'王室各处哨岗都已放下武器，向阿德里安投降。'} : beat);
+                await theatre({...palaceSurrender,beats,onBeat(beat) {
+                    if (beat.cut==='regent-mercy') void dawn(.46,2650);
+                    if (beat.cut==='regent-defeat') void dawn(.76,2700);
+                    if (beat.cut==='regent-death') {
+                        // Do not let a fast reader cut straight to a lit room.
+                        // The final soft light and the last purple emblem fade
+                        // together while the camera holds on the same place.
+                        const duration=920+Math.round(1450*(1-camera.dawn));
+                        const home=camera.home;
+                        const windowOnThrone={
+                            x:home.x+(hitPosition.x-home.x)*.32,
+                            y:home.y+(hitPosition.y-home.y)*.28,
+                            zoom:home.zoom*1.24
+                        };
+                        const shot=reduced ? delay(900,closingSignal) :
+                            animate(duration*.9,t=>camera.pan(home,windowOnThrone,t/(duration*.9)),closingSignal);
+                        return Promise.all([breaking, dawn(1,duration),shot,
+                            fx.extinguish(closingSignal,reduced,duration)]);
+                    }
+                    if (beat.cut===271 && !reduced) {
+                        const near={...camera.view};
+                        return animate(740,t=>camera.pan(near,camera.home,t/740),closingSignal);
+                    }
+                }},closingSignal);
+                if (!closing()) return;
+                // Let the last line land over the full board before fading out.
+                await delay(950,closingSignal);
+                if (!closing()) return;
+                const sharedCurtain = createTheatreCurtain(closingSignal);
+                try {
+                    for (const scene of [scenes.empty,scenes.print,scenes.tomb]) {
+                        if (!active || closingSignal.aborted) return;
+                        await theatre({...scene,sharedCurtain},closingSignal);
+                    }
+                    if (!active || failed || closingSignal.aborted || state.gameOver) return;
+                    // The title sequence has already mounted its own solid-black frame.
+                    const titles = playEndingTitles({signal:closingSignal,reduced});
+                    sharedCurtain.uncover();
+                    await titles;
+                } finally {
+                    sharedCurtain.uncover();
                 }
-                if (!active || failed || closingSignal.aborted || state.gameOver) return;
-                await playEndingTitles({signal:closingSignal,reduced});
                 if (active && !failed && !closingSignal.aborted && !state.gameOver)
                     api.win('',{saveProgress:!usedBattleSkip,returnToLobby:true,reducedMotion:reduced});
             });

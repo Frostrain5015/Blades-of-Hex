@@ -124,6 +124,16 @@ progress::-moz-progress-bar { background:var(--accent) }
 .battle .battle-ensemble img[data-slot="inner-left"] { --x:21% }
 .battle .battle-ensemble img[data-slot="inner-right"] { --x:79% }
 .battle .battle-ensemble img.active { z-index:1 }
+.battle .people img.departed {
+    opacity:0; filter:brightness(.14) saturate(0); transition:opacity .9s ease-in-out,filter .9s ease-in-out;
+}
+.battle.silent-beat .people img:not(.departed) { opacity:0; transition:opacity .48s ease-out }
+.battle[data-quiet] .people img:is(.departed,.active),
+.battle[data-quiet].silent-beat .people img { transition:none }
+.battle .next[aria-disabled="true"] { opacity:.46; cursor:wait }
+@media (prefers-reduced-motion: reduce) {
+    .battle .people img.departed { transition:none }
+}
 
 @media (max-aspect-ratio: 5/4) {
     :host { --panel-edge:4%; --panel-bottom:3vh }

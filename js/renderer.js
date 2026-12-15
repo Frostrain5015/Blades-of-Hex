@@ -752,8 +752,11 @@ function _renderGame() {
     // 国界线/区划线置于所有部队、旗杆、先锋旗与将领元素之下。
     const riverSegments = gameState?.riverTopology?.segmentsByKey;
     // 跳过与河段重合的国界：(qa,ra)↔(qb,rb) 边上有河流则跳过，让河段视觉清晰。
-    const campNoRiver = _filterEdgesSkippingRivers(campBorderEdges, riverSegments);
-    _drawBoardBorders(borderTiles, borderTileMap, _filterEdgesSkippingRivers(districtBorderEdges, riverSegments), campNoRiver);
+    const palaceBorders = boardCamera?.territoryBorders?.();
+    const campNoRiver = _filterEdgesSkippingRivers(palaceBorders?.camps || campBorderEdges, riverSegments);
+    _drawBoardBorders(borderTiles, borderTileMap,
+        _filterEdgesSkippingRivers(palaceBorders?.districts || districtBorderEdges, riverSegments), campNoRiver);
+    boardCamera?.drawMovingBorders?.(ctx);
     // City health belongs to the ground, under walls, portraits and troop HUD.
     _drawCityWallFrames(ctx, now);
     boardCamera?.walls?.(ctx);

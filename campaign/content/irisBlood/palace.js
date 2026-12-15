@@ -15,6 +15,7 @@ const minZoom=home.zoom*.8, maxZoom=home.zoom*3;
 export function createPalaceCamera(state) {
     const view = {...home,dx:0,dy:0};
     const art = createPalaceFloor(state);
+    let dawn = 0;
     const walls = state._palacePartitions && createPalaceWallArt(state._palacePartitions);
     // The palace is an axial rectangle, not a screen-aligned rectangle.
     // Keep the centre on the board, including its slanted left and right edges.
@@ -29,6 +30,8 @@ export function createPalaceCamera(state) {
     }
     return {
         view, home, unproject,
+        get dawn() {return dawn;},
+        setDawn(progress) {dawn=clamp(progress,0,1);},
         horizontalBleed:Math.ceil((boardWidth-WIDTH)/2),
         transform(c) {
             c.translate(midX+view.dx,midY+view.dy);c.scale(view.zoom,view.zoom);c.translate(-view.x,-view.y);
@@ -60,9 +63,11 @@ export function createPalaceCamera(state) {
             c.fillRect(view.x-midX-(midX+20)/view.zoom,view.y-midY-(midY+20)/view.zoom,
                 (WIDTH+40)/view.zoom,(HEIGHT+40)/view.zoom);
             c.restore();
-            art.galleries(c);
+            art.galleries(c,dawn);
         },
         walls,
-        floor: art.floor
+        floor(c,now) {art.floor(c,now,dawn);},
+        territoryBorders:art.territoryBorders,
+        drawMovingBorders:art.drawMovingBorders
     };
 }

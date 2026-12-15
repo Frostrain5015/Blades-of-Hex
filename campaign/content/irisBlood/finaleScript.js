@@ -46,9 +46,6 @@ export const scenes = {
         {cut: 242,name: '塞维鲁',direction: '（张开双臂，狂暴的暗紫色灵压在王座厅地面疯狂扩散，紫色鸢尾徽章发出刺目紫光！）',text: '成王败寇，从来如此！ 既然敬酒不吃吃罚酒，那我就让你看看你身后那些所谓忠心耿耿的王国军，在真正的权力面前，究竟听谁的号令！！'},
     ] },
     empty: { title: '空椅子', subtitle: '破晓王座厅', scene: 'dawn', beats: [
-        {cut: 271,text: '硝烟渐散。破晓的朝阳终于穿透阿克罗斯宫碎裂的高窗，斜斜照在弹痕累累的大理石御阶上。马库斯、阿格利乌斯、卡托以及陆续冲入内廷的奥雷利亚各营指挥官卸盔立于长阶下，所有人默默注视着塞维鲁的遗体，瞳孔散大，这位曾经不可一世的权臣带着罪恶离开了人世间。阿德里安呆呆地看着他。'},
-        {cut: 273,name: '阿格利乌斯',text: '他活该。'},
-        {cut: 276,name: '阿德里安',text: '他毕竟曾是陪伴了我多年的叔父。'},
         {cut: 279,text: '（一名肩头缠着绷带的近卫营校官越众单膝跪地，神色疲惫却带着劫后余生的敬畏，抬头望向年轻的君主。）'},
         {cut: 281,name: '近卫校官',text: '陛下。狮鹫门与外城防线已由我军接管，但一些地方军团尚在观望局势，等您发话。城内还有多处火起、民房被毁······'},
         {cut: 284,text: '（站在御阶下的阿德里安只是听着，身体几乎是不受控制地将头往右边偏了半寸——）'},
@@ -102,8 +99,20 @@ export const scenes = {
     ] },
 };
 
+// The first three beats of 《空椅子》 belong to the live, restored board.
+export const palaceSurrender = {
+    title:'宫门内的最后一刻', scene:'battle', beats:[
+        {cut:'palace-surrender',text:'王室近卫军纷纷放下武器，向阿德里安投降。'},
+        {cut:'regent-mercy',name:'马库斯',text:'看看周围吧，塞维鲁。没有人再听你的命令了。放下武器，一切到此为止。'},
+        {cut:'regent-defeat',name:'塞维鲁',text:'你，还有你们……你们无权审判我！！！'},
+        {cut:'regent-death',silent:true,departed:['塞维鲁']},
+        {cut:271,text:'硝烟渐散。破晓的朝阳穿透阿克罗斯宫的高窗，斜斜照在大理石御阶上。阶下众人默然卸盔，阿德里安迟迟没有移开目光。'},
+        {cut:273,name:'阿格利乌斯',text:'他活该。'},
+        {cut:276,name:'阿德里安',text:'……他毕竟是我的叔父。'},
+    ]
+};
+
 export const battleLines = {
-    defeat: [{cut:'regent-defeat',name:'塞维鲁',text:'你，还有你们……你们无权审判我！！！'}],
     tour: [
         { cut: 150, name: '卡托', text: '宫里太小了，飞机没法行动！我们只能靠自己了！' },
         { cut: 151, name: '阿格利乌斯', text: '正合我意！！今天谁也别想跑！' },
@@ -140,7 +149,6 @@ export const battleLines = {
 export function afterCatoFalls(spec) {
     const beats = spec.beats.filter(beat => beat.name !== '卡托').map(beat => {
         switch (beat.cut) {
-            case 271: return { ...beat, text: beat.text.replace('、卡托以及', '以及') };
             case 290: return { ...beat, text: beat.text.replace('，请卡托将军亲自监印', '') };
             case 313: return { ...beat, text: beat.text.replace('卡托与阿格利乌斯分立左右', '阿格利乌斯立在一旁') };
             default: return beat;

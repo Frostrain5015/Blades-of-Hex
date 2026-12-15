@@ -25,6 +25,16 @@ function httpGet(url) {
     });
 }
 
+// Board-local finale lines must all complete before the illustrated Dawn scene.
+export async function advanceIrisSurrender(page, onBeat = () => {}) {
+    for (const cut of ['palace-surrender','regent-mercy','regent-defeat','regent-death','271','273','276']) {
+        const line = page.locator('.iris-theatre[data-scene="battle"][data-cut="'+cut+'"]');
+        await line.waitFor();
+        await onBeat(cut, line);
+        if (cut!=='regent-death') await line.getByRole('button',{name:'继续'}).click();
+    }
+}
+
 // ── 通用等待 ────────────────────────────────────────────
 export async function waitFor(fn, timeoutMs, what) {
     const t0 = Date.now();

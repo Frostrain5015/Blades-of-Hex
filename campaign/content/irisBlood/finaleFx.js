@@ -121,7 +121,7 @@ function whispers(c,f) {
 export function createFinaleFx(state,boss,signal) {
     const camera=state._campaignCamera;
     const hud=mountRegentHud(state,boss);
-    let active=null,focus=[],shards=null;
+    let active=null,focus=[],shards=null,lastStand=null;
     preloadSound('regentImpact');
     function soundOnContact(cue) {
         if (!cue.contactPending || signal.aborted) return;
@@ -161,12 +161,18 @@ export function createFinaleFx(state,boss,signal) {
             c.restore();
         },192),
         registerFxLayer('top',c=>{
+            if (lastStand) {
+                // Only an extinguished portrait token, never a live or targetable unit.
+                c.save(); c.translate(lastStand.x,lastStand.y);
+                c.globalAlpha*=lastStand.opacity;
+                drawUnitBadge(c,{royalBadge:'regent',hpRatio:0,relationColor:'#584754',campColor:'#382737'});
+                c.restore();
+            }
             if (shards) {
                 const {x,y,t,quiet}=shards, p=prog(t,180,740);
                 c.save();c.translate(x,y+UNIT_BADGE_CENTER_Y);
                 c.globalAlpha=1-prog(t,620,460);
-                if(t<180) drawUnitBadge(c,{royalBadge:'regent',hpRatio:0,relationColor:'#ee606c'});
-                else if(!quiet) {
+                if(t>=180 && !quiet) {
                     ring(c,0,0,17+42*p,'#b780e9',2.2*(1-p));
                     for(let i=0;i<12;i++){
                         const a=i*TAU/12,r=8+p*(26+i%3*9);
@@ -174,7 +180,7 @@ export function createFinaleFx(state,boss,signal) {
                         c.rotate(a+p*2);c.beginPath();c.moveTo(-4,0);c.lineTo(4,-2);c.lineTo(2,4);c.closePath();
                         c.fillStyle=i%3?'#aa73de':'#efc76d';c.fill();c.restore();
                     }
-                } else ring(c,0,0,21,'#aa73de',2);
+                } else if(t>=180) ring(c,0,0,21,'#aa73de',2);
                 c.restore();
             }
             if(active?.kind!=='transfer') return;
@@ -293,9 +299,20 @@ export function createFinaleFx(state,boss,signal) {
             }
         },
         async shatter(position,closingSignal) {
+            lastStand={...position,opacity:.8};
+            closingSignal.addEventListener('abort',()=>{lastStand=null;},{once:true});
             const cue=shards={...position,t:0,quiet:quietSky()};
             try { await animate(1080,t=>{cue.t=t;},closingSignal); }
             finally { if(shards===cue)shards=null; }
+        },
+        async extinguish(closingSignal,reduced,duration) {
+            const token=lastStand;
+            if (!token) return;
+            try {
+                if (!reduced) await animate(duration,t=>{token.opacity=.8*(1-prog(t,duration*.4,duration*.6));},closingSignal);
+            } finally {
+                if (lastStand===token) lastStand=null;
+            }
         },
         reset({keepView=false}={}){focus=[];if(!keepView)camera.reset();},
         dispose(){hud?.dispose();layers.forEach(fn=>fn());camera.reset();}

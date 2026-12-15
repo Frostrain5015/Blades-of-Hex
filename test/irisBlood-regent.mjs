@@ -1,7 +1,7 @@
 // The palace HUD is a view of the existing regent, not a second health pool.
 import assert from 'node:assert/strict';
 import { createServer } from 'vite';
-import { launchBrowser } from './lib/helpers.mjs';
+import { launchBrowser, advanceIrisSurrender } from './lib/helpers.mjs';
 
 const vite = await createServer({ cacheDir: 'node_modules/.vite-iris-regent',
     server: { host: '127.0.0.1', port: 0, hmr: false }, logLevel: 'error' });
@@ -111,6 +111,7 @@ try {
         await page.waitForFunction(()=>!document.querySelector('.iris-sequence-lock'));
     }
     assert.equal(await page.evaluate(()=>damage(2000)),true);
+    await advanceIrisSurrender(page);
     for (const id of ['dawn','investiture','tomb']) {
         await scene(id);
         await check(0,600,'0%',[]);

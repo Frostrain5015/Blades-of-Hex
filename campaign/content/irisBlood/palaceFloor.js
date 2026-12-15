@@ -4,6 +4,7 @@ import { BOARD_RULES } from '../../../rules/constants.js';
 import { settings } from '../../../js/settingsRuntime.js';
 import { buildHexRegionContours } from '../../../js/rendering/hexRegionContours.js';
 import { drawAureliaEmblem } from '../../../js/unitBadgeRenderer.js';
+import { createPalaceTerritory } from './palaceTerritory.js';
 
 const H=BOARD_RULES.hexSize, W=H*Math.sqrt(3), TAU=Math.PI*2;
 const bay=2*W;
@@ -67,7 +68,8 @@ function marble(width,height) {
 
 // One continuous strip of nine vaulted bays. Their mullions line up with
 // every other hex in the adjacent row. Draw the opposite gallery by reflection.
-function gallery() {
+function gallery(isDawn=false) {
+    const tone = (night, morning) => isDawn ? morning : night;
     const width=bay*9+W, height=181;
     const canvas=surface(width*2,height*2), c=canvas.getContext('2d');
     c.scale(canvas.width/width,canvas.height/height);
@@ -76,56 +78,56 @@ function gallery() {
     const lead=new Path2D('M0 26 V143 M-16 143 V82 Q-16 65 0 56 Q16 65 16 82 V143 M-33 86 H33 M-33 120 H33 M-33 87 L0 120 L33 87 M-33 121 L-11 143 M33 121 L11 143');
     const pane=new Path2D('M0 57 L15 85 L0 113 L-15 85 Z');
     const glass=c.createLinearGradient(0,25,0,144);
-    glass.addColorStop(0,'#2d2943'); glass.addColorStop(.58,'#535675'); glass.addColorStop(1,'#20253a');
-    c.fillStyle='#171825'; c.fillRect(-width/2,0,width,height);
+    glass.addColorStop(0,tone('#2d2943','#c99f77')); glass.addColorStop(.58,tone('#535675','#efcc9b')); glass.addColorStop(1,tone('#20253a','#676084'));
+    c.fillStyle=tone('#171825','#444553'); c.fillRect(-width/2,0,width,height);
     for (let i=-4;i<=4;i++) {
         c.save(); c.translate(i*bay,0);
-        stroke(c,arch,'#080e1a',17);
-        stroke(c,arch,'#584838',12);
-        stroke(c,arch,'#937658',8);
-        stroke(c,arch,'#332d37',6);
+        stroke(c,arch,tone('#080e1a','#191c29'),17);
+        stroke(c,arch,tone('#584838','#846649'),12);
+        stroke(c,arch,tone('#937658','#bf9960'),8);
+        stroke(c,arch,tone('#332d37','#564d58'),6);
         c.fillStyle=glass; c.fill(arch);
-        c.fillStyle=i%2?'#694356':'#585281'; c.fill(pane);
-        stroke(c,lead,'#1d2131',3);
-        stroke(c,pane,'#95826e',1.8);
+        c.fillStyle=i%2?tone('#694356','#cc9278'):tone('#585281','#ab8894'); c.fill(pane);
+        stroke(c,lead,tone('#1d2131','#3a3446'),3);
+        stroke(c,pane,tone('#95826e','#e6bf81'),1.8);
         c.translate(0,85);
         for (let petal=0;petal<8;petal++) {
             c.rotate(TAU/8);
             c.beginPath(); c.ellipse(0,10,3.8,9,0,0,TAU);
-            c.fillStyle=petal%2?'#585a8d':'#975963';
-            c.fill(); c.strokeStyle='#282639'; c.lineWidth=1.5; c.stroke();
+            c.fillStyle=petal%2?tone('#585a8d','#c58883'):tone('#975963','#dca977');
+            c.fill(); c.strokeStyle=tone('#282639','#645566'); c.lineWidth=1.5; c.stroke();
         }
         c.beginPath(); c.arc(0,0,5,0,TAU);
-        c.fillStyle='#e5b46d'; c.fill();
+        c.fillStyle=tone('#e5b46d','#fff0b5'); c.fill();
         c.restore();
     }
     for (let i=0;i<10;i++) {
         const x=(i-4.5)*bay;
         const column=c.createLinearGradient(x-9,0,x+9,0);
-        column.addColorStop(0,'#242333'); column.addColorStop(.28,'#73625b');
-        column.addColorStop(.52,'#53484b'); column.addColorStop(1,'#211e2c');
+        column.addColorStop(0,tone('#242333','#3e4151')); column.addColorStop(.28,tone('#73625b','#ad9075'));
+        column.addColorStop(.52,tone('#53484b','#7a7073')); column.addColorStop(1,tone('#211e2c','#353643'));
         c.fillStyle=column; c.fillRect(x-9,15,18,129);
         for (const y of [15,134]) {
-            c.fillStyle='#75604d'; c.fillRect(x-12,y,24,9);
-            c.fillStyle='#b19064'; c.fillRect(x-12,y+1,24,1.75);
+            c.fillStyle=tone('#75604d','#a28266'); c.fillRect(x-12,y,24,9);
+            c.fillStyle=tone('#b19064','#e0b981'); c.fillRect(x-12,y+1,24,1.75);
         }
     }
     // The two stone endpiers are flush with the outermost playable hexes.
     // The dark plinth below the sill overlaps the full zigzag of the floor.
     for (const x of [-width/2,width/2-W/2+9]) {
-        c.fillStyle='#322d36'; c.fillRect(x,10,W/2-9,137);
+        c.fillStyle=tone('#322d36','#4b4b58'); c.fillRect(x,10,W/2-9,137);
         for (let y=21;y<144;y+=22) {
-            c.fillStyle='#493f40'; c.fillRect(x+1,y,W/2-11,19);
-            c.fillStyle='#715d4b'; c.fillRect(x+1,y,W/2-11,1.3);
+            c.fillStyle=tone('#493f40','#75696b'); c.fillRect(x+1,y,W/2-11,19);
+            c.fillStyle=tone('#715d4b','#a88a6e'); c.fillRect(x+1,y,W/2-11,1.3);
         }
     }
     for (const y of [4,146]) {
-        c.fillStyle='#46383a'; c.fillRect(-width/2,y,width,12);
-        c.fillStyle='#ab8d62'; c.fillRect(-width/2,y+2,width,1.7);
-        c.fillStyle='#211c28'; c.fillRect(-width/2,y+6,width,4);
+        c.fillStyle=tone('#46383a','#655554'); c.fillRect(-width/2,y,width,12);
+        c.fillStyle=tone('#ab8d62','#d3ae77'); c.fillRect(-width/2,y+2,width,1.7);
+        c.fillStyle=tone('#211c28','#393745'); c.fillRect(-width/2,y+6,width,4);
     }
     const shade=c.createLinearGradient(0,0,0,height);
-    shade.addColorStop(0,'#1013228a'); shade.addColorStop(.6,'#0e122127'); shade.addColorStop(1,'#090e1ac2');
+    shade.addColorStop(0,tone('#1013228a','#171d2a68')); shade.addColorStop(.6,tone('#0e122127','#fff0b318')); shade.addColorStop(1,tone('#090e1ac2','#25293596'));
     c.fillStyle=shade; c.fillRect(-width/2,0,width,height);
     return {canvas,width,height};
 }
@@ -208,6 +210,33 @@ export function createPalaceFloor(state) {
     const {cloth,trim,weave}=wovenBand(tileMap.get('-8,0'),tileMap.get('6,0'));
     const rosette=throneInlay(tileMap.get('6,0'));
     const slab=marble(width,height), arcade=gallery();
+    let dawnArcade;
+    // Three softly outlined shafts begin at the eastern high windows. Their
+    // angles are fixed in board space and do not follow screen zoom or units.
+    const sunWindows=[1,2,3].map(i=>{
+        const x=north.x+i*bay, y=north.y-H/2-95;
+        const dx=-(2.1+i*.17)*W, dy=(5.5+i*.24)*H;
+        const path=(pad)=>new Path2D('M'+(x-9-pad)+' '+y+'L'+(x+9+pad)+' '+y+
+            'L'+(x+dx+24+pad)+' '+(y+dy)+'L'+(x+dx-31-pad)+' '+(y+dy)+'Z');
+        return {x,y,dx,dy,core:path(0),soft:path(9)};
+    });
+    function windowLight(c,amount) {
+        if (!amount) return;
+        amount*=amount; // Late, amber glints rather than a board-wide wash.
+        c.save();
+        for (const {x,y,dx,dy,core,soft} of sunWindows) {
+            const glow=c.createRadialGradient(x,y,5,x,y,85);
+            glow.addColorStop(0,'#fff0c270'); glow.addColorStop(.36,'#ffcf8536'); glow.addColorStop(1,'#efa45d00');
+            c.globalAlpha=amount*.82; c.fillStyle=glow; c.fillRect(x-85,y-85,170,170);
+            const streak=c.createLinearGradient(x,y,x+dx,y+dy);
+            streak.addColorStop(0,'#fff1be79'); streak.addColorStop(.3,'#fbd49843');
+            streak.addColorStop(.7,'#f9b87620'); streak.addColorStop(1,'#ffab6600');
+            c.fillStyle=streak;
+            c.globalAlpha=amount*.28; c.fill(soft);
+            c.globalAlpha=amount*.71; c.fill(core);
+        }
+        c.restore();
+    }
     const bright=new Path2D(), dark=new Path2D(), bevel=new Path2D();
     const emblems=[];
     for (const {x,y,q,r} of tiles) {
@@ -226,31 +255,35 @@ export function createPalaceFloor(state) {
         bevel.lineTo(x+W/2-.7,y-H/2+.4);
         if (Math.abs(r)===6 && q%2===0) emblems.push({x,y});
     }
-    let owners=[],forts=[],crown,petra,stairs;
-    function refresh() {
-        if (!crown || tiles.some((tile,i)=>owners[i]!==tile.camp)) {
-            owners=tiles.map(tile=>tile.camp);
-            crown=region(tiles.filter(tile=>tile.camp===state.factions.crown));
-            petra=region(tiles.filter(tile=>tile.camp===state.factions.petra));
-        }
+    const territory=createPalaceTerritory(state,region);
+    let forts=[],stairs;
+    function refresh(now) {
+        territory.refresh(now);
         if (!stairs || tiles.some((tile,i)=>forts[i]!==tile.fortification)) {
             forts=tiles.map(tile=>tile.fortification);
             stairs=tiles.filter(tile=>tile.fortification==='trench').sort((a,b)=>a.q-b.q||a.r-b.r);
         }
     }
     return {
-        galleries(c) {
+        galleries(c,dawn=0) {
             for (const anchor of [north,south]) {
                 const side=Math.sign(anchor.r);
                 c.save();
                 c.translate(anchor.x,anchor.y+side*(H/2-1));
                 c.scale(1,-side);
                 c.drawImage(arcade.canvas,-arcade.width/2,-arcade.height,arcade.width,arcade.height);
+                if (dawn > 0) {
+                    dawnArcade ||= gallery(true);
+                    c.globalAlpha*=dawn;
+                    c.drawImage(dawnArcade.canvas,-arcade.width/2,-arcade.height,arcade.width,arcade.height);
+                }
                 c.restore();
             }
         },
-        floor(c) {
-            refresh();
+        territoryBorders:territory.borders,
+        drawMovingBorders:territory.drawMovingBorders,
+        floor(c,now=performance.now(),dawn=0) {
+            refresh(now);
             c.save();
             c.lineJoin='round';
             // Opaque foundation under the *whole* palace. No tile can reveal
@@ -260,8 +293,7 @@ export function createPalaceFloor(state) {
             stroke(c,footprint,'#211b28',6);
             c.fillStyle='#50455f'; c.fill(footprint);
             c.save(); c.clip(footprint);
-            c.fillStyle='#87474d'; c.fill(crown,'evenodd');
-            c.fillStyle='#a88648'; c.fill(petra,'evenodd');
+            territory.draw(c,'stone');
             c.fillStyle='#ffe6c40e'; c.fill(bright);
             c.fillStyle='#17132915'; c.fill(dark);
             c.drawImage(slab,left,top,width,height);
@@ -273,8 +305,7 @@ export function createPalaceFloor(state) {
             c.fillStyle='#d9b46913'; c.fill(rosette);
             stroke(c,rosette,'#edc58961',1.25);
             c.fillStyle='#50204a'; c.fill(cloth);
-            c.save(); c.clip(crown,'evenodd'); c.fillStyle='#7b2433'; c.fill(cloth); c.restore();
-            c.save(); c.clip(petra,'evenodd'); c.fillStyle='#876023'; c.fill(cloth); c.restore();
+            c.save(); c.clip(cloth); territory.draw(c,'runner'); c.restore();
             stroke(c,weave,'#f3c49045',1.3);
             stroke(c,trim,'#ddb16cce',1.2);
             drawStairs(c,stairs);
@@ -284,6 +315,7 @@ export function createPalaceFloor(state) {
             stroke(c,footprint,'#ccac76',2.2);
             stroke(c,footprint,'#f8daad',.65);
             c.restore();
+            windowLight(c,dawn);
         }
     };
 }

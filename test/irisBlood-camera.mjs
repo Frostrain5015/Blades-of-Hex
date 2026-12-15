@@ -422,6 +422,97 @@ try {
             'the glow cannot leave an edge stranded in the middle of the viewport at zoom '+zoom);
     }
     console.log('✓ Palace: full-screen border, turn flash and tint cover all viewport edges regardless of the tactical camera');
+    // Reuse the real district transfer in a live Stage 16 board. Advance the
+    // actual Palace clock at subframes instead of guessing real timeout jitter.
+    const palette=await page.evaluate(async()=>{
+        const { updateDistrictColor }=await import('/js/gameLogic.js');
+        const { settings }=await import('/js/settingsRuntime.js');
+        const { renderGame }=await import('/js/renderer.js');
+        const { battlefieldDelegation,setBattlefieldDelegation }=await import('/js/rendering/delegation.js');
+        const { crown,guard,petra }=matchState.factions;
+        const treasury=tile('-1,-4'), runner=tile('4,0'), chapel=tile('-5,4');
+        const edge=matchState.districtBorderEdges.find(e =>
+            tile(e.qa+','+e.ra).districtId===treasury.districtId || tile(e.qb+','+e.rb).districtId===treasury.districtId);
+        const joint={x:(edge.x0+edge.x1)/2,y:(edge.y0+edge.y1)/2};
+        const edgeHas=edges=>edges.some(e=>Math.hypot((e.x0+e.x1)/2-joint.x,(e.y0+e.y1)/2-joint.y)<.01);
+        const makeSurface=()=>{
+            const canvas=document.createElement('canvas'); canvas.width=1000; canvas.height=750;
+            return canvas.getContext('2d',{willReadFrequently:true});
+        };
+        const c=makeSurface(), b=makeSurface();
+        const original={...camera.view}, reduced=settings.reducedMotion;
+        const get=(c,t,dy=0)=>[...c.getImageData(Math.round(t.x),Math.round(t.y+dy),1,1).data];
+        const snap=(now)=>{
+            c.clearRect(0,0,1000,750);
+            camera.floor(c,now);
+            b.clearRect(0,0,1000,750);
+            camera.drawMovingBorders(b);
+            const { camps,districts }=camera.territoryBorders();
+            return { treasury:get(c,treasury,5),runner:get(c,runner,7),chapel:get(c,chapel,6),
+                owner:treasury.camp.id,edge:[edgeHas(camps),edgeHas(districts)],
+                fading:b.getImageData(joint.x-11,joint.y-11,22,22).data.some((v,i)=>i%4===3&&v>4) };
+        };
+        const timing=city=>[city.fadeStartTime,city.fadeDuration];
+        const delegation={...battlefieldDelegation};
+        try {
+            camera.reset();
+            const initial=snap(performance.now());
+            updateDistrictColor(treasury,crown);
+            const [start,duration]=timing(treasury);
+            const first=snap(start),midAt=start+duration/2, mid=snap(midAt);
+            // Change sides in the middle of an in-progress blend. The new
+            // owner is ready for rules now, but retargets the painted colour.
+            updateDistrictColor(treasury,petra);
+            for(const t of matchState.tiles) if(t.districtId===treasury.districtId)t.fadeStartTime=midAt;
+            const retarget=snap(midAt),yellow=snap(midAt+duration+10);
+            settings.reducedMotion=true;
+            updateDistrictColor(treasury,guard);
+            const quiet=snap(treasury.fadeStartTime);
+            settings.reducedMotion=false;
+
+            // This is the exact mass setCampWithFade used when the regent
+            // surrenders, including guards' purple and Petra's yellow marble.
+            const wholeBefore=snap(performance.now());
+            for(const t of matchState.tiles)t.setCampWithFade(crown);
+            const [allAt,allDuration]=timing(chapel);
+            const wholeMid=snap(allAt+allDuration/2),wholeAfter=snap(allAt+allDuration+10);
+            const wholeRed=matchState.tiles.every(t=>t.camp===crown);
+            // The palace palette also passes through the same actual Canvas
+            // surface regardless of whether the base backend delegates terrain.
+            for(const t of matchState.tiles)t.fadeStartTime=null;
+            const world=tile('9,-3'), matrix=board.getContext('2d');
+            const sampleBoard=()=>{
+                renderGame();
+                const p=camera.project(world.x,world.y+5);
+                return [...matrix.getImageData(Math.floor(p.x*board.width/1000),Math.floor(p.y*board.height/750),1,1).data];
+            };
+            setBattlefieldDelegation({ terrain:true });
+            const pixi=sampleBoard();
+            setBattlefieldDelegation({ terrain:false });
+            return {initial,first,mid,retarget,yellow,quiet,wholeBefore,wholeMid,wholeAfter,wholeRed,pixi,canvas:sampleBoard()};
+        } finally {
+            setBattlefieldDelegation(delegation);
+            settings.reducedMotion=reduced;
+            Object.assign(camera.view,original);
+        }
+    });
+    const rgbDifference=(a,b)=>a.slice(0,3).reduce((sum,value,i)=>sum+Math.abs(value-b[i]),0);
+    assert.equal(palette.first.owner,'crown','city ownership is immediate');
+    assert.ok(rgbDifference(palette.initial.treasury,palette.first.treasury)<3);
+    assert.ok(rgbDifference(palette.first.treasury,palette.mid.treasury)>10);
+    assert.deepEqual(palette.initial.edge,[false,true]);
+    assert.deepEqual(palette.mid.edge,[false,false],'the boundary is on its fading pass until takeover finishes');
+    assert.ok(palette.first.fading && palette.mid.fading);
+    assert.ok(rgbDifference(palette.retarget.treasury,palette.mid.treasury)<3,'rapid retarget starts at the current shade');
+    assert.deepEqual(palette.yellow.edge,[true,false]);
+    assert.ok(rgbDifference(palette.quiet.treasury,palette.initial.treasury)<3 && !palette.quiet.fading);
+    for(const key of ['runner','chapel']) {
+        assert.ok(rgbDifference(palette.wholeBefore[key],palette.wholeMid[key])>10);
+        assert.ok(rgbDifference(palette.wholeAfter[key],palette.wholeMid[key])>10);
+        assert.ok(palette.wholeMid[key][3]===255 && palette.wholeAfter[key][3]===255);
+    }
+    assert.ok(palette.wholeRed && rgbDifference(palette.pixi,palette.canvas)<3);
+    console.log('✓ Palace: capture and surrender blend marble, carpet and boundaries with immediate ownership, no retarget snap, and a reduced-motion cut');
     assert.deepEqual(errors, [], 'no uncaught errors or failed source requests');
     console.log('✓ Palace: bounded zoom, off-canvas release, slanted map limits and both outermost hexes + flags');
 } finally {

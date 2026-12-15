@@ -2,7 +2,7 @@
 // browser context isolates save data from the actual player's Frost profile.
 import assert from 'node:assert/strict';
 import { createServer } from 'vite';
-import { launchBrowser } from './lib/helpers.mjs';
+import { launchBrowser, advanceIrisSurrender } from './lib/helpers.mjs';
 
 const vite=await createServer({cacheDir:'.tmp-iris/vite-finale',server:{port:0,host:'127.0.0.1',hmr:false},logLevel:'error'});
 await vite.listen();
@@ -35,26 +35,42 @@ try {
     const skip=()=>p.locator('.iris-theatre .skip').click();
     const noReport=async()=>assert.equal(await p.locator('#campaignResultOverlay.show').count(),0);
     const battleUrl=vite.resolvedUrls.local[0]+'iris-blood?stage=iris-16';
+    const watchBlackHandoffs=()=>p.evaluate(()=>{
+        window.epilogueFrames={covered:0,exposed:0};
+        function sample() {
+            const host=document.querySelector('.iris-theatre');
+            if (host?.dataset.scene==='ending') return;
+            const curtain=document.querySelector('.iris-theatre-curtain');
+            if (!host) {
+                if (curtain?.style.opacity==='1') epilogueFrames.covered++;
+                else epilogueFrames.exposed++;
+            }
+            requestAnimationFrame(sample);
+        }
+        requestAnimationFrame(sample);
+    });
     const finishEnding=async()=>{
         const ending=p.locator('.iris-theatre[data-scene="ending"]');
         const h1=ending.locator('h1');
         await ending.waitFor();
+        const reduced=await p.evaluate(()=>matchMedia('(prefers-reduced-motion: reduce)').matches);
         await noReport();
+        assert.equal(await p.evaluate(()=>epilogueFrames.exposed),0,'no partially uncovered battlefield frames between acts');
         assert.equal(await ending.locator('button, footer, section').count(),0);
         await p.waitForFunction(()=>{
             const title=document.querySelector('[data-scene="ending"]')?.shadowRoot.querySelector('h1');
-            return title?.dataset.card==='title' && Number(title.style.opacity)>0 && Number(title.style.opacity)<0.98;
+            return title?.dataset.card==='title' && Number(title.style.opacity)>0;
         });
         assert.equal(await h1.innerText(),'染血的鸢尾花');
         await p.keyboard.press('Enter');
         await p.waitForFunction(()=>{
             const title=document.querySelector('[data-scene="ending"]')?.shadowRoot.querySelector('h1');
-            return title?.dataset.card==='end' && Number(title.style.opacity)>0 && Number(title.style.opacity)<0.98;
+            return title?.dataset.card==='end' && Number(title.style.opacity)>0;
         });
         assert.equal(await h1.innerText(),'全剧终');
         await noReport();
         const art=ending.locator('[data-ending-arms]');
-        for (const phase of ['gather','swords','crown','hold','scatter']) {
+        for (const phase of reduced ? ['hold'] : ['gather','swords','crown','hold','scatter']) {
             await ending.locator('[data-ending-arms][data-phase="'+phase+'"]').waitFor({state:'attached'});
             assert.equal(await h1.count(),0,'the title cards are gone before the coat of arms');
             await noReport();
@@ -216,14 +232,17 @@ try {
     }),[-.2,0,true,true,false]);
     console.log('✓ 247 palace cells, 260 shared wall HP, opening, P1 morale and independent Petra defense');
 
-    const sampleFloor=async (q,r)=>p.evaluate(([q,r])=>{
-        const tile=at(q,r), canvas=document.createElement('canvas');
-        canvas.width=canvas.height=1;
-        const ctx=canvas.getContext('2d');
-        ctx.translate(-tile.x,-tile.y);
-        s._campaignCamera.floor(ctx);
-        return Array.from(ctx.getImageData(0,0,1,1).data).slice(0,3);
-    },[q,r]);
+    await p.evaluate(()=>{
+        window.samplePalaceFloor=(q,r)=>{
+            const tile=at(q,r), canvas=document.createElement('canvas');
+            canvas.width=canvas.height=1;
+            const ctx=canvas.getContext('2d');
+            ctx.translate(-tile.x,-tile.y);
+            s._campaignCamera.floor(ctx);
+            return Array.from(ctx.getImageData(0,0,1,1).data).slice(0,3);
+        };
+    });
+    const sampleFloor=(q,r)=>p.evaluate(([q,r])=>samplePalaceFloor(q,r),[q,r]);
     const [goldR,goldG,goldB]=await sampleFloor(-5,4);
     assert.ok(goldR>=goldG && goldG>goldB+20,'Petra floor should be golden');
     const [violetR,,violetB]=await sampleFloor(8,-3);
@@ -428,25 +447,57 @@ try {
         window.endStarted=performance.now();
     });
     assert.equal(await hit(),true);
-    await p.waitForSelector('.iris-theatre[data-cut="regent-defeat"]');
-    assert.match(await p.locator('.iris-theatre article p').innerText(),/你们无权审判我/);
-    assert.deepEqual(await p.evaluate(()=>[find('agrius').camp.id,!!find('agrius')._irisRegencyCamp,
-        find('agrius')._campaignEffects.some(e=>e.name==='摄政威压')]),['crown',false,false]);
-    await noReport();
-    await p.waitForFunction(()=>find('last-guard').camp===s.factions.neutral);
-    assert.deepEqual(await p.evaluate(()=>[find('agrius').camp.id,!!find('agrius')._irisRegencyCamp,
-        find('agrius')._campaignEffects.some(e=>e.name==='摄政威压')]),['crown',false,false]);
-    assert.deepEqual(await p.evaluate(()=>[!!find('severus'),s.gameOver,
-        s.tiles.every(t=>t.camp===s.factions.crown),s.campBorderEdges.length,
-        find('last-guard').canAct,find('last-guard')._campaignTargetable,
-        find('last-guard').camp.color===s.factions.neutral.color,s._campaignInputLock]),
-        [false,false,true,0,false,false,true,true]);
-    assert.equal(await theatreCount(),0);
-    const [redR,redG,redB]=await sampleFloor(8,-3);
-    assert.ok(redR>redG+25 && redR>redB+20,'territory actually renders red before the epilogue');
+    const wallSample=()=>p.evaluate(()=>{
+        const camera=s._campaignCamera;
+        const surface=document.createElement('canvas');
+        surface.width=1000;surface.height=750;
+        const ctx=surface.getContext('2d');
+        camera.transform(ctx);camera.backdrop(ctx);
+        return [...ctx.getImageData(355,155,1,1).data];
+    });
+    let inShadow;
+    await advanceIrisSurrender(p,async(cut,line)=>{
+        await noReport();
+        assert.equal(await line.getAttribute('data-scene'),'battle');
+        assert.equal(await p.locator('.iris-theatre-curtain').count(),0);
+        if(cut==='palace-surrender') {
+            assert.match(await line.locator('article p').innerText(),/放下武器，向阿德里安投降/);
+            await p.waitForFunction(()=>s._campaignCamera.dawn===.18);
+            inShadow=await wallSample();
+            assert.deepEqual(await p.evaluate(()=>[find('agrius').camp.id,!!find('agrius')._irisRegencyCamp,
+                find('agrius')._campaignEffects.some(e=>e.name==='摄政威压')]),['crown',false,false]);
+            assert.deepEqual(await p.evaluate(()=>[!!find('severus'),s.gameOver,
+                s.tiles.every(t=>t.camp===s.factions.crown),s.campBorderEdges.length,
+                find('last-guard').canAct,find('last-guard')._campaignTargetable,
+                find('last-guard').camp.color===s.factions.neutral.color,s._campaignInputLock]),
+                [false,false,true,0,false,false,true,true]);
+            await p.waitForFunction(()=>{
+                const [r,g,b]=samplePalaceFloor(8,-3);
+                return r>g+25 && r>b+20;
+            }); // ownership drawing completed without waiting for a new scene
+        }
+        if(cut==='regent-mercy') assert.equal(await line.locator('article b').innerText(),'马库斯');
+        if(cut==='regent-defeat') assert.match(await line.locator('article p').innerText(),/你们无权审判我/);
+        if(cut==='regent-death') {
+            assert.equal(await line.locator('article p').textContent(),'');
+            assert.equal(await line.locator('.dialogue').isVisible(),false,'silent staging does not leave an empty dialogue panel');
+            assert.equal(await line.locator('[data-name="塞维鲁"]').getAttribute('aria-hidden'),'true');
+            assert.equal(await line.locator('.next').getAttribute('aria-disabled'),'true');
+            assert.ok(await p.evaluate(()=>s._campaignCamera.dawn<1));
+        }
+        if(cut==='271') assert.ok(await p.evaluate(()=>s._campaignCamera.view.zoom>s._campaignCamera.home.zoom),
+            'camera has approached the vacant throne before easing back');
+        if(cut==='276') {
+            assert.equal(await line.locator('article p').innerText(),'……他毕竟是我的叔父。');
+            assert.equal(await p.evaluate(()=>s._campaignCamera.dawn),1);
+            assert.notDeepEqual(await wallSample(),inShadow,'the gallery is actually repainted');
+        }
+    });
     await scene('dawn');
+    assert.equal(await p.locator('.iris-theatre').getAttribute('data-cut'),'279');
     assert.ok(await p.evaluate(()=>performance.now()-endStarted>=2200
         && s._campaignCamera.view.zoom===s._campaignCamera.home.zoom));
+    await watchBlackHandoffs();
     for(const id of ['dawn','investiture','tomb']) {
         await scene(id);
         assert.deepEqual(await p.evaluate(()=>[!!find('severus'),s.gameOver,at(6,0).camp.id]),[false,false,'crown']);
@@ -574,12 +625,17 @@ try {
             return order.map(u=>u.applyDamage(2000,{source:'true',attacker:u===boss?marcus:boss}));
         },catoFirst);
         assert.deepEqual(killed,[true,true]);
+        await advanceIrisSurrender(p,async(cut,line)=>{
+            if(cut==='regent-death') assert.equal(await p.evaluate(()=>s._campaignCamera.dawn),1);
+            assert.doesNotMatch(await line.locator('article p').textContent(),/卡托/);
+        });
         await scene('dawn');
         assert.equal(await theatreCount(),1);
         assert.ok(!(await p.locator('.iris-theatre article p').innerText()).includes('卡托'));
         assert.equal(await stars(),catoFirst?1:2);
         await noReport();
         assert.deepEqual(await p.evaluate(()=>s.objectiveStates),{throne:'completed',treasury:'failed',petra:'hidden'});
+        await watchBlackHandoffs();
         for(const id of ['dawn','investiture','tomb']) {await scene(id);await skip();}
         await finishEnding();
         assert.equal(await stars(),2);

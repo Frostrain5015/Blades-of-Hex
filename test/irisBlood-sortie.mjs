@@ -2,7 +2,7 @@
 // Only disposable browser contexts and a local Vite server touch the test profile.
 import assert from 'node:assert/strict';
 import { createServer } from 'vite';
-import { launchBrowser } from './lib/helpers.mjs';
+import { launchBrowser, advanceIrisSurrender } from './lib/helpers.mjs';
 import { IRIS_BLOOD_STORAGE_KEY } from '../campaign/content/irisBlood/chronicle.js';
 
 const vite = await createServer({cacheDir:'.tmp-iris/vite-sortie', server:{port:0,host:'127.0.0.1',hmr:false},logLevel:'error'});
@@ -39,6 +39,7 @@ try {
             setPhase(boss,3);
             boss.applyDamage(2000,{source:'true',attacker:find('marcus')});
         });
+        await advanceIrisSurrender(p);
         for (const id of ['dawn','investiture','tomb']) {
             await scene(id);
             await p.locator('.iris-theatre .skip').click();

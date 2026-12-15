@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'vite';
-import { launchBrowser } from './lib/helpers.mjs';
+import { launchBrowser, advanceIrisSurrender } from './lib/helpers.mjs';
 
 const vite=await createServer({cacheDir:'.tmp-iris/vite-phase-skip',server:{port:0,host:'127.0.0.1',hmr:false},logLevel:'error'});
 await vite.listen();
@@ -85,6 +85,7 @@ try {
         }
     }
     await win();
+    await advanceIrisSurrender(page);
     for(const id of ['dawn','investiture','tomb']) {
         await part(id).waitFor();
         assert.equal(await page.locator('#campaignResultOverlay.show').count(),0);
