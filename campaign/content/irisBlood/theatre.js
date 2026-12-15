@@ -67,13 +67,13 @@ function accentLine(frame, beat) {
 }
 
 /** A visual novel frame, or a low dialogue strip over the live battlefield. */
-export function playTheatre({ title = '', subtitle = '', scene = 'neutral', beats = [], signal, onBeat, allowSkip = true, autoAdvanceMs = 0 } = {}) {
+export function playTheatre({ title = '', subtitle = '', scene = 'neutral', beats = [], signal, onBeat, allowSkip = true, autoAdvanceMs = 0, fadeToBlack = false } = {}) {
     if (signal?.aborted || !beats.length || typeof document === 'undefined') return Promise.resolve();
     return new Promise(resolve => {
         const host = document.createElement('div');
         const root = host.attachShadow({ mode: 'open' });
-        const battle = scene === 'battle', credits = scene === 'credits';
-        const skippable = allowSkip && !battle && !credits;
+        const battle = scene === 'battle';
+        const skippable = allowSkip && !battle;
         host.className = 'iris-theatre';
         host.dataset.scene = scene;
         host.setAttribute('role', 'dialog');
@@ -81,16 +81,14 @@ export function playTheatre({ title = '', subtitle = '', scene = 'neutral', beat
         host.setAttribute('aria-label', title || '战场对白');
         root.innerHTML = `<link rel="stylesheet" href="${new URL('./theatre.css',import.meta.url).href}">
           <main>
-            ${battle || credits ? '' : '<header><h1><small></small><span></span></h1>' +
+            ${battle ? '' : '<header><h1><small></small><span></span></h1>' +
                 (skippable ? '<button class="skip">跳过</button>' : '') + '</header>'}
-            ${credits
-                ? '<section><h1>染血的鸢尾花</h1><p>王冠之重</p><p>Blades of Hex<br>游戏制作　Frostrain5015</p><p>—— 全剧终 ——</p></section>'
-                : '<div class="people"></div>'}
+            <div class="people"></div>
             <div class="dialogue">
-              ${credits ? '' : '<article aria-live="polite" aria-atomic="true"><div class="speaker"><b></b><i></i></div><p></p></article>'}
+              <article aria-live="polite" aria-atomic="true"><div class="speaker"><b></b><i></i></div><p></p></article>
               <footer>
-                ${credits || beats.length < 2 ? '' : '<progress aria-label="本幕进度"></progress>'}
-                <button class="next"${autoAdvanceMs>0 ? ' hidden' : ''}>${credits ? '查看战报' : '继续'}</button>
+                ${beats.length < 2 ? '' : '<progress aria-label="本幕进度"></progress>'}
+                <button class="next"${autoAdvanceMs>0 ? ' hidden' : ''}>继续</button>
               </footer>
             </div>
           </main>`;
@@ -103,7 +101,7 @@ export function playTheatre({ title = '', subtitle = '', scene = 'neutral', beat
             $('h1 span').textContent = title;
             $('small').textContent = subtitle;
         }
-        const light = credits ? null : placePeople($('.people'), scene, beats);
+        const light = placePeople($('.people'), scene, beats);
         const previous = document.activeElement;
         let index = 0, closed = false, busy = false, shake, stopVoice, curtain;
         function cover() {
@@ -146,7 +144,7 @@ export function playTheatre({ title = '', subtitle = '', scene = 'neutral', beat
             const beat = beats[index];
             host.dataset.cut = String(beat.cut ?? index);
             onBeat?.(beat, index);
-            if (closed || credits) return;
+            if (closed) return;
             light(beat.name);
             $('article b').textContent = beat.name || '';
             $('article i').textContent = beat.direction || '';
@@ -168,6 +166,8 @@ export function playTheatre({ title = '', subtitle = '', scene = 'neutral', beat
             cover();
             await fade(1);
             if (closed) return;
+            // The next sequence appends its black frame before the next paint.
+            if (fadeToBlack) { finish(); return; }
             host.remove();
             await fade(0);
             if (!closed) finish();

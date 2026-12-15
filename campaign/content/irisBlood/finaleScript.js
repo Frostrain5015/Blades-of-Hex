@@ -100,7 +100,6 @@ export const scenes = {
         {cut: 393,text: '（他放下手，转身沿着暮色四合的山道独自走远。）'},
         {cut: 395,text: '（远处阿克罗斯城的晚钟低沉响起。晚风拂过草叶，白鸢尾在余晖里轻轻颤动。）'},
     ] },
-    credits: {title:'终幕职员表',scene:'credits',beats:[{cut:'credits'}]},
 };
 
 export const battleLines = {

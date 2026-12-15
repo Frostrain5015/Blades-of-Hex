@@ -309,7 +309,7 @@ export function createCampaignController({ onRetry, onReturn }) {
         hint?.classList.remove('visible');
     }
 
-    function showResult(victory, reason = '', {saveProgress=true} = {}) {
+    function showResult(victory, reason = '', {saveProgress=true, returnToLobby=false, reducedMotion=false} = {}) {
         if (resultShown) return;
         resultShown = true;
         gameState.gameOver = true;
@@ -328,6 +328,10 @@ export function createCampaignController({ onRetry, onReturn }) {
             variables: res.variables,
             completedOptionalObjectives: res.completedOptionalObjectives
         });
+        if (victory && returnToLobby) {
+            void onReturn({ fromEpilogue:true, reducedMotion });
+            return;
+        }
         const playerCamp = gameState.localPlayerCampKey || 'player1';
         const playerFaction = getFaction(gameState, playerCamp);
         const playerColor = playerFaction?.color || '#e05050';

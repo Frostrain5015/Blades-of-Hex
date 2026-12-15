@@ -30,7 +30,7 @@ try {
         });
     };
     const win = async () => {
-        // Use the real final blow and credits, not /win, which also suppresses saving.
+        // Use the real final blow and ending, not /win, which also suppresses saving.
         await p.evaluate(async () => {
             const s = (await import('/js/state.js')).gameState;
             const find = id => s.tiles.find(t=>t.unit?.id===id).unit;
@@ -43,9 +43,9 @@ try {
             await scene(id);
             await p.locator('.iris-theatre .skip').click();
         }
-        await scene('credits');
-        await p.locator('.iris-theatre .next').click();
-        await p.locator('#campaignResultOverlay.show').waitFor();
+        await scene('ending');
+        await p.waitForURL(url=>url.pathname==='/iris-blood' && !url.search);
+        await p.locator('#enter').waitFor();
     };
     await p.goto(lobby);
     await p.click('#enter');
@@ -56,12 +56,22 @@ try {
     await p.click('[data-launch]');
     const equipped = await inspect();
     assert.deepEqual(equipped,{medals:[1,5],gold:34,hand:[],commanders:[225,244,269,149,400]});
-    await win();
-    assert.equal(await stars(),0,'borrowed medals do not save a victory');
+    await p.locator('.iris-theatre .skip').click();
+    for(let i=0;i<3;i++) await p.locator('.iris-theatre .next').click();
+    await p.waitForFunction(()=>!document.querySelector('.iris-sequence-lock'));
+    await p.evaluate(async()=>{
+        const {gameState:s}=await import('/js/state.js');
+        s._aureliaOathUsed={crown:99,petra:99};
+        s.tiles.find(t=>t.unit?.id==='adrian').unit.applyDamage(2000,{source:'true'});
+    });
+    await p.locator('#campaignResultOverlay.show').waitFor();
     await p.click('#campaignRetryBtn');
     assert.deepEqual(await inspect(),equipped,'retry re-applies the loadout exactly once');
+    await win();
+    assert.equal(await stars(),0,'borrowed medals do not save a victory');
 
     await p.goto(lobby);
+    await p.reload({waitUntil:'domcontentloaded'}); // reinitialize the atlas with stage 16 selected
     await p.click('#enter');
     await p.click('[data-slot="0"]');
     await p.locator('[data-wear="10"]').dragTo(p.locator('[data-slot="1"]'));

@@ -235,3 +235,18 @@ if (playerProfileReadFailed()) {
     if (Number.isInteger(entry) && entry >= 1 && entry <= missions.length) choose(entry, true);
     else render();
 }
+const arrival = document.documentElement;
+if (arrival.classList.contains('iris-return-still')) arrival.classList.remove('iris-return', 'iris-return-still');
+else if (arrival.classList.contains('iris-return')) {
+    // Give the actual atlas art a chance to paint under the black frame.
+    const sheet = new Image();
+    sheet.src = media.chart;
+    const ready = sheet.decode?.().catch(() => {});
+    const timeout = new Promise(resolve => setTimeout(resolve, 850));
+    void Promise.race([ready, timeout]).then(() => {
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+            arrival.classList.add('iris-reveal');
+            setTimeout(() => arrival.classList.remove('iris-return', 'iris-reveal'), 950);
+        }));
+    });
+}

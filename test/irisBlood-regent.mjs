@@ -116,22 +116,24 @@ try {
         await check(0,600,'0%',[]);
         await skip();
     }
-    await scene('credits');
-    await page.locator('.iris-theatre .next').click();
-    await page.locator('#campaignResultOverlay.show').waitFor();
-    assert.equal(await page.evaluate(()=>s.gameOver && !unit('severus')),true);
-    await page.locator('#campaignRetryBtn').click();
+    await page.locator('.iris-theatre[data-scene=ending]').waitFor();
+    assert.equal(await page.evaluate(()=>!unit('severus')),true);
+    await page.waitForURL(url=>url.pathname==='/iris-blood' && !url.search);
+    await page.locator('#enter').waitFor();
+    await page.goto(base+'iris-blood?stage=iris-16',{waitUntil:'domcontentloaded'});
     await scene('palace');
     assert.equal(await hud.count(),1);
     await check(400,400,'100%',[]);
-    await page.evaluate(()=>{
+    await page.evaluate(async()=>{
+        window.s=(await import('/js/state.js')).gameState;
+        window.unit=id=>s.tiles.find(t=>t.unit?.id===id)?.unit;
         s._aureliaOathUsed={crown:99};
         unit('adrian').applyDamage(2000,{source:'true',attacker:unit('severus')});
     });
     await page.locator('#campaignResultOverlay.show').waitFor();
     // Defeating a commander boosts the surviving enemy's morale.
     await check(400,400,'100%',['士气上升']);
-    console.log('✓ transfers show zero then refill; P3 death stays at zero, retry remounts one meter, allied casualty does not drain it');
+    console.log('✓ transfers show zero then refill; P3 death stays at zero, replay remounts one meter, allied casualty does not drain it');
 
     // Import the exact versioned entry that owns this page's live controller.
     // A bare /js/main.js would boot a second game loop instead of switching.

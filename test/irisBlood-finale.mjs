@@ -34,13 +34,48 @@ try {
         typeof howl._src==='string' && howl._src.endsWith('sounds/iris-finale-bgm.mp3') && howl.playing()) ?? false);
     const skip=()=>p.locator('.iris-theatre .skip').click();
     const noReport=async()=>assert.equal(await p.locator('#campaignResultOverlay.show').count(),0);
-    const finishCredits=async()=>{await scene('credits');await noReport();assert.equal(await p.locator('.iris-theatre .next').innerText(),'查看战报');await next();await p.locator('#campaignResultOverlay.show').waitFor();};
+    const battleUrl=vite.resolvedUrls.local[0]+'iris-blood?stage=iris-16';
+    const finishEnding=async()=>{
+        const ending=p.locator('.iris-theatre[data-scene="ending"]');
+        const h1=ending.locator('h1');
+        await ending.waitFor();
+        await noReport();
+        assert.equal(await ending.locator('button, footer, section').count(),0);
+        await p.waitForFunction(()=>{
+            const title=document.querySelector('[data-scene="ending"]')?.shadowRoot.querySelector('h1');
+            return title?.dataset.card==='title' && Number(title.style.opacity)>0 && Number(title.style.opacity)<0.98;
+        });
+        assert.equal(await h1.innerText(),'染血的鸢尾花');
+        await p.keyboard.press('Enter');
+        await p.waitForFunction(()=>{
+            const title=document.querySelector('[data-scene="ending"]')?.shadowRoot.querySelector('h1');
+            return title?.dataset.card==='end' && Number(title.style.opacity)>0 && Number(title.style.opacity)<0.98;
+        });
+        assert.equal(await h1.innerText(),'全剧终');
+        await noReport();
+        const art=ending.locator('[data-ending-arms]');
+        for (const phase of ['gather','swords','crown','hold','scatter']) {
+            await ending.locator('[data-ending-arms][data-phase="'+phase+'"]').waitFor({state:'attached'});
+            assert.equal(await h1.count(),0,'the title cards are gone before the coat of arms');
+            await noReport();
+        }
+        await art.waitFor({state:'detached'});
+        await p.waitForURL(url=>url.pathname==='/iris-blood' && !url.search,{waitUntil:'domcontentloaded'});
+        await p.locator('html.iris-return.iris-reveal').waitFor({state:'attached'});
+        await p.locator('html.iris-return').waitFor({state:'detached'});
+        await p.locator('#enter').waitFor();
+        assert.equal(new URL(p.url()).hash,'');
+    };
     const next=()=>p.locator('.iris-theatre .next').click();
     const ready=()=>p.waitForFunction(()=>!s._campaignSequence && !s._campaignInputLock);
     const talk=async()=>{await scene('battle');await next();await next();};
     const round=async n=>p.waitForFunction(n=>s.currentCamp===s.factions.crown&&s.turnCounter===s.turnOrder.length*(n-1)&&!s._campaignSequence,n,{timeout:55000});
     const hit=()=>p.evaluate(()=>find('severus').applyDamage(2000,{source:'true',attacker:find('marcus')}));
-    const stars=()=>p.evaluate(()=>readProgress(sc.storageKey).scenarioStars['iris-16']||0);
+    const stars=()=>p.evaluate(async()=>{
+        const {readProgress}=await import('/campaign/progress.js');
+        const {IRIS_BLOOD_STORAGE_KEY}=await import('/campaign/content/irisBlood/chronicle.js');
+        return readProgress(IRIS_BLOOD_STORAGE_KEY).scenarioStars['iris-16']||0;
+    });
     const clickUnit=async id=>{
         const position=await p.evaluate(id=>{
             const {x,y}=find(id).tile,{zoom,dx,dy,x:cx,y:cy}=s._campaignCamera.view;
@@ -93,7 +128,7 @@ try {
         window.explosions=0;
         const play=Howl.prototype.play;
         Howl.prototype.play=function(...args){
-            if([this._src].flat().some(src=>String(src).endsWith('/explosion.mp3'))) window.explosions++;
+            if([this._src].flat().some(src=>String(src).endsWith('regent-impact.mp3'))) window.explosions++;
             return play.apply(this,args);
         };
         return [king._campaignNameplate,king._campaignUnitPassive.name,king._campaignEffects.some(e=>e.id==='royal-order')];
@@ -420,22 +455,17 @@ try {
         assert.equal(await bossMusicPlaying(),false);
         await skip();
     }
-    await finishCredits();
-    await ready();
-    assert.equal(await theatreCount(),0);
     assert.deepEqual(await p.evaluate(()=>s.objectiveStates),{throne:'completed',treasury:'completed',petra:'failed'});
+    await finishEnding();
+    assert.equal(await theatreCount(),0);
     assert.equal(await stars(),1);
-    assert.equal(await p.locator('#campaignResultStars').innerText(),'★☆☆');
-    assert.match(await p.locator('#campaignResultObjectives').innerText(),/✓ 攻占王室御库/);
-    assert.match(await p.locator('#campaignResultObjectives').innerText(),/◇ 保护佩特拉盟军/);
-    assert.doesNotMatch(await p.locator('#campaignResultObjectives').innerText(),/18 回合/);
     assert.deepEqual(errors,[]);
     console.log('✓ the last hit neutralizes surviving guards and recolors the full palace before the three epilogues');
 
     for (const [id,name] of [
         ['adrian','阿德里安'],['marcus','马库斯'],['agrius','阿格利乌斯']
     ]) {
-        await p.reload({waitUntil:'domcontentloaded'});
+        await p.goto(battleUrl,{waitUntil:'domcontentloaded'});
         try {
             await scene('palace');
         } catch (error) {
@@ -480,7 +510,7 @@ try {
     // Isolate an actual Guard attack. A second mobile guard must wait behind
     // the in-board reaction, then resume after it with no leaked cinematic lock.
     await p.emulateMedia({reducedMotion:'reduce'});
-    await p.reload({waitUntil:'domcontentloaded'});
+    await p.goto(battleUrl,{waitUntil:'domcontentloaded'});
     await scene('palace');
     await skip();
     for(let i=0;i<3;i++)await next();
@@ -528,7 +558,7 @@ try {
     console.log('✓ real cavalry kill: one three-line reaction before the next order, then control returns');
 
     for(const catoFirst of [true,false]) {
-        await p.reload({waitUntil:'domcontentloaded'});
+        await p.goto(battleUrl,{waitUntil:'domcontentloaded'});
         await scene('palace');
         const killed=await p.evaluate(async catoFirst=>{
             window.s=(await import('/js/state.js')).gameState;
@@ -551,12 +581,8 @@ try {
         await noReport();
         assert.deepEqual(await p.evaluate(()=>s.objectiveStates),{throne:'completed',treasury:'failed',petra:'hidden'});
         for(const id of ['dawn','investiture','tomb']) {await scene(id);await skip();}
-        await finishCredits();
-        await ready();
+        await finishEnding();
         assert.equal(await stars(),2);
-        assert.equal(await p.locator('#campaignResultStars').innerText(),'★★☆');
-        assert.doesNotMatch(await p.locator('#campaignResultObjectives').innerText(),/18 回合|保护佩特拉/);
-        assert.match(await p.locator('#campaignResultText').innerText(),/卡托阵亡，扣除一星/);
         assert.equal(await theatreCount(),0);
     }
     assert.deepEqual(errors,[]);
@@ -564,7 +590,7 @@ try {
 
     // A fresh attempt can hear both lines again, in one low battle strip.
     // Narrow the actual third-phase selection to the two named candidates.
-    await p.reload({waitUntil:'domcontentloaded'});
+    await p.goto(battleUrl,{waitUntil:'domcontentloaded'});
     await scene('palace');
     await skip();
     for(let i=0;i<3;i++)await next();

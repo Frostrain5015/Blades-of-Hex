@@ -13,6 +13,7 @@ import { getRound } from '../../../rules/turns.js';
 import { scenes, battleLines, afterCatoFalls } from './finaleScript.js';
 import { IRIS_FINALE_REQUIRED_LEADERS, CATO_FALLEN, CHAPEL_LOST, FINISHED_IN_TIME } from './finaleConditions.js';
 import { playTheatre } from './theatre.js';
+import { playEndingTitles } from './endingTitles.js';
 import { animate, createSequence, delay } from './sequence.js';
 import { settings } from '../../../js/settingsRuntime.js';
 import { enableRoyal, bindGeneral, clearPalaceLock, tickPalaceLocks, refreshRoyalAura } from './royal.js';
@@ -234,12 +235,14 @@ export function createFinaleFlow(state,api) {
                 await delay(reduced?2500:2160,closingSignal);
                 if (!active || failed || closingSignal.aborted || state.gameOver) return;
                 stopBattleBGM();
-                for (const scene of [scenes.empty,scenes.print,scenes.tomb,scenes.credits]) {
+                for (const scene of [scenes.empty,scenes.print,scenes.tomb]) {
                     if (!active || closingSignal.aborted) return;
-                    await theatre(scene,closingSignal);
+                    await theatre({...scene,fadeToBlack:scene===scenes.tomb},closingSignal);
                 }
+                if (!active || failed || closingSignal.aborted || state.gameOver) return;
+                await playEndingTitles({signal:closingSignal,reduced});
                 if (active && !failed && !closingSignal.aborted && !state.gameOver)
-                    api.win('',{saveProgress:!usedBattleSkip});
+                    api.win('',{saveProgress:!usedBattleSkip,returnToLobby:true,reducedMotion:reduced});
             });
         });
     }

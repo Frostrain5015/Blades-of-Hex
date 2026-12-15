@@ -90,13 +90,13 @@ try {
         assert.equal(await page.locator('#campaignResultOverlay.show').count(),0);
         await skip();
     }
-    await part('credits').waitFor();
-    await next();
-    await page.locator('#campaignResultOverlay.show').waitFor();
+    await part('ending').waitFor();
+    await page.waitForURL(url=>url.pathname==='/iris-blood' && !url.search);
+    await page.locator('#enter').waitFor();
     assert.equal(await page.evaluate(async()=>{
         const {readProgress}=await import('/campaign/progress.js');
-        const {default:stage}=await import('/campaign/content/irisBlood/iris-16.js');
-        return readProgress(stage.storageKey).scenarioStars[stage.id]||0;
+        const {IRIS_BLOOD_STORAGE_KEY}=await import('/campaign/content/irisBlood/chronicle.js');
+        return readProgress(IRIS_BLOOD_STORAGE_KEY).scenarioStars['iris-16']||0;
     }),0);
     assert.deepEqual(errors,[]);
     console.log('✓ /win advances three real phases and preserves cinematics without recording test clears; shared oath budget, rank lock, alias');

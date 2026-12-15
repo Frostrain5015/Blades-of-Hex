@@ -434,7 +434,7 @@ window.addEventListener('battlefield-renderer-settings-changed', event => {
 	let _playtestConfig = null;
 	const _campaignController = createCampaignController({
 		onRetry: () => _playtestConfig ? startScenarioFromConfig(_playtestConfig) : startScenario(_currentChronicleId, _currentScenarioId),
-		onReturn: () => _playtestConfig ? returnToEditorFromPlaytest() : returnToCampaignLobby()
+		onReturn: options => _playtestConfig ? returnToEditorFromPlaytest() : returnToCampaignLobby(options)
 	});
 	setCampaignControllerRef(_campaignController);
 
@@ -738,14 +738,22 @@ function showHome(msg) {
 
 on('campaign:returnToAtlas', returnToCampaignLobby);
 
-async function returnToCampaignLobby() {
+async function returnToCampaignLobby({ fromEpilogue = false, reducedMotion = false } = {}) {
+    if (fromEpilogue) {
+        // Replace the outgoing card's black frame before stopping its timeline.
+        const cover = document.createElement('div');
+        cover.setAttribute('aria-hidden', 'true');
+        cover.style.cssText = 'position:fixed;inset:0;z-index:2147483646;background:#000';
+        document.body.append(cover);
+    }
     _campaignController.stop();
     resetGameState();
     _deploymentStarted = false;
     document.body.style.pointerEvents = '';
     stopBattleBGM();
     await waitForPlayerProfileWrites();
-    location.replace(irisLobbyUrl);
+    const transition = fromEpilogue ? (reducedMotion ? '#epilogue-still' : '#epilogue-return') : '';
+    location.replace(irisLobbyUrl + transition);
 }
 
 function showMultiplayerLobby() {

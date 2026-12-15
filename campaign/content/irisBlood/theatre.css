@@ -124,15 +124,6 @@ progress::-moz-progress-bar { background:var(--accent) }
 .battle .battle-ensemble img[data-slot="inner-left"] { --x:21% }
 .battle .battle-ensemble img[data-slot="inner-right"] { --x:79% }
 .battle .battle-ensemble img.active { z-index:1 }
-.credits { background:#070914 }
-.credits section {
-    position:absolute; inset:0; z-index:4; display:flex; flex-direction:column; justify-content:center;
-    align-items:center; text-align:center; gap:4vh; font-size:clamp(16px,1.25vw,24px); letter-spacing:.12em;
-    line-height:1.8; color:#e4d7bf;
-}
-.credits h1 { color:var(--accent) }
-.credits .dialogue { height:auto; padding:0; background:none; border:0; box-shadow:none; z-index:5 }
-.credits .dialogue::before,.credits .dialogue::after { content:none }
 
 @media (max-aspect-ratio: 5/4) {
     :host { --panel-edge:4%; --panel-bottom:3vh }
