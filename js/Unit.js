@@ -49,7 +49,7 @@ import {
     AURELIA_OATH_EFFECT,
     canTriggerAureliaRescue,
     chooseAureliaRescuer,
-    getAureliaCampKey,
+    spendAureliaOath,
     getAureliaOathRemainingRounds,
     hasAureliaOathEffect
 } from '../rules/aurelia.js';
@@ -1196,10 +1196,7 @@ export class Unit {
                 const rescuedHpAfter = Math.max(1, Math.round(this.maxHp * AURELIA_FACTION_PASSIVE.rescuedMaxHpPct));
                 const rescuerHpAfter = Math.max(1, Math.round(rescuer.hp * (1 - AURELIA_FACTION_PASSIVE.rescueCurrentHpCostPct)));
                 const expiresAtRound = getRoundIndex(_gameState) + AURELIA_OATH_EFFECT.durationRounds;
-                const campKey = getAureliaCampKey(this);
-
-                if (!_gameState._aureliaOathUsed) _gameState._aureliaOathUsed = {};
-                _gameState._aureliaOathUsed[campKey] = true;
+                spendAureliaOath(this,_gameState);
                 this.hp = rescuedHpAfter;
                 rescuer.hp = rescuerHpAfter;
                 this._aureliaOathUntilRound = expiresAtRound;
@@ -1542,6 +1539,7 @@ export class Unit {
     }
 
     _checkRankUp(silent = false) {
+        if (this._rankLocked) return;
         const rankRules = COMBAT_BALANCE.rank;
         const thresholds = rankRules.xpThresholds;
         const previousRank = this._rank;

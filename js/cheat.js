@@ -53,7 +53,7 @@ const COMMANDS = [
         { cmd: 'fog',   desc: '雾天' },
         { cmd: 'wind',  desc: '风天' },
     ]},
-    { cmd: '/win',      desc: '直接取得当前战局/关卡胜利', subs: null },
+    { cmd: '/win',      desc: '推进当前关卡阶段或结束战局', subs: null },
 ];
 
 function toggle() {
@@ -177,6 +177,7 @@ function exec(cmd) {
 
         case '/rank':
             if (!unit) { notify('请先选中一个单位', 'error'); break; }
+            if (unit._rankLocked) { notify('该单位军衔固定', 'error'); break; }
             {
                 const targetRank = parseInt(args[1]);
                 if (isNaN(targetRank) || targetRank < 0 || targetRank > 4) {
@@ -237,8 +238,12 @@ function exec(cmd) {
         case '/win':
             if (gameState.gameOver) { notify('本局已结束', 'error'); break; }
             if (gameState.campaignMode) {
-                campaignForceWin('作弊指令 /win');
-                notify('已直接判定本关胜利');
+                const result=campaignForceWin('作弊指令 /win');
+                if (result==='advanced') {
+                    if (active) toggle();
+                    notify('已推进至下一环节');
+                } else if (result==='blocked') notify('请在己方可操作时使用 /win', 'error');
+                else if (result==='won') notify('已直接判定本关胜利');
             } else {
                 gameState.gameOver = true;
                 gameState.victoryCamp = gameState.currentCamp;

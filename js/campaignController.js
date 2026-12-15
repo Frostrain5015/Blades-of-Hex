@@ -309,7 +309,7 @@ export function createCampaignController({ onRetry, onReturn }) {
         hint?.classList.remove('visible');
     }
 
-    function showResult(victory, reason = '') {
+    function showResult(victory, reason = '', {saveProgress=true} = {}) {
         if (resultShown) return;
         resultShown = true;
         gameState.gameOver = true;
@@ -324,7 +324,7 @@ export function createCampaignController({ onRetry, onReturn }) {
             stars: res.stars
         });
         // 编辑器测试（storageKey 为空）不写通关进度。
-        if (victory && activeScenario.storageKey) saveVictory(activeScenario.storageKey, activeScenario.id, res.stars, {
+        if (victory && saveProgress && activeScenario.storageKey) saveVictory(activeScenario.storageKey, activeScenario.id, res.stars, {
             variables: res.variables,
             completedOptionalObjectives: res.completedOptionalObjectives
         });
@@ -348,7 +348,7 @@ export function createCampaignController({ onRetry, onReturn }) {
         resultOverlay.setAttribute('aria-hidden', 'false');
     }
 
-    function win(reason = '') { showResult(true, reason); }
+    function win(reason = '', options) { showResult(true, reason, options); }
     function fail(reason) { showResult(false, reason); }
 
     // 传给 scenario.createFlow 的能力面：只暴露控制器内部机制，不含关卡知识。
@@ -522,13 +522,18 @@ export function createCampaignController({ onRetry, onReturn }) {
     function validateCardClick(cardId) { return activeFlow?.validateCardClick?.(cardId) ?? true; }
     function validateAction(actionKey) { return activeFlow?.validateAction?.(actionKey) ?? true; }
 
-    return { start, stop, loadScenarioRuntime, validateCanvasClick, validateCardClick, validateAction, forceWin: (reason) => { if (active) win(reason); } };
+    return { start, stop, loadScenarioRuntime, validateCanvasClick, validateCardClick, validateAction, forceWin: (reason) => {
+        if (!active) return;
+        if (activeFlow?.onSkipBattle) return activeFlow.onSkipBattle();
+        win(reason);
+        return 'won';
+    } };
 }
 
 export function setCampaignControllerRef(controller) { sharedController = controller; }
 export function stopCampaignRuntime() { sharedController?.stop(); }
-// 作弊 /win：直接判定当前关卡胜利（走正常结算与存档路径）。
-export function campaignForceWin(reason = '') { sharedController?.forceWin?.(reason); }
+// /win 可由关卡推进阶段，否则走原有结算。
+export function campaignForceWin(reason = '') { return sharedController?.forceWin?.(reason); }
 export function campaignValidateCanvasClick(tile) { return sharedController?.validateCanvasClick(tile) ?? true; }
 export function campaignValidateCardClick(cardId) { return sharedController?.validateCardClick(cardId) ?? true; }
 export function campaignValidateAction(actionKey) { return sharedController?.validateAction(actionKey) ?? true; }

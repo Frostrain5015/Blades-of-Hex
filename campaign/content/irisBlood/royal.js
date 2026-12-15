@@ -18,11 +18,12 @@ const range = (a,b) => hexDistance(a.tile,b.tile);
 
 export function prepareKing(adrian) {
     adrian._royalBadge = 'king';
+    adrian._rankLocked = true;
     adrian._campaignCanAttack = false;
     adrian._campaignNoCounter = true;
     adrian._campaignUnitPassive={
         id:'royal-order', name:'真王敕令', emoji:'⚜️',
-        desc:'不能普攻。选中阿德里安，点击 3 格内友军：恢复 33% 最大生命、回满行动力、解除禁锢并赋予再动。'
+        desc:'为 3 格内一支友军恢复 33% 最大生命与全部行动力，并解除禁锢。阿德里安不能普攻。'
     };
 }
 

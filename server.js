@@ -243,7 +243,7 @@ function staticHandler(req, res) {
     }
     // The atlas is a separate document. Only an explicit stage loads the
     // battle engine; never treat a supplied stage name as a filesystem path.
-    if (urlPath === '/iris-blood/') {
+    if (['/iris-blood/','/irisblood','/irisblood/'].includes(urlPath)) {
         res.writeHead(308, { Location: '/iris-blood' + (rawQuery ? '?' + query.toString() : '') });
         res.end();
         return;

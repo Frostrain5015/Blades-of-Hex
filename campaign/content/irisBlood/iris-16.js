@@ -57,8 +57,8 @@ const scenario = scenarioFromConfig({
     },
     units:[
         unit('adrian','infantry','crown',-8,0,0,null,'adrian'),
-        unit('marcus','cavalry','crown',-7,0,3,'heavyCavalry','marcus'),
-        unit('agrius','infantry','crown',-7,-1,3,'assaultInfantry','agrius'),
+        unit('marcus','cavalry','crown',-7,0,4,'heavyCavalry','marcus'),
+        unit('agrius','infantry','crown',-7,-1,4,'assaultInfantry','agrius'),
         unit('cato','archer','petra',-5,4,3,'fieldGun','cato'),
         // North column: infantry screen, artillery and cavalry towards the treasury.
         regular('crown-north-assault','infantry',-7,-3,'assaultInfantry'),

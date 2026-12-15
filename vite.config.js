@@ -10,7 +10,7 @@ function irisRoutes() {
     function configure(server) {
         server.middlewares.use((req, res, next) => {
             const url = new URL(req.url, 'http://localhost');
-            if (url.pathname === '/iris-blood/') {
+            if (['/iris-blood/', '/irisblood', '/irisblood/'].includes(url.pathname)) {
                 res.writeHead(308, { Location: '/iris-blood' + url.search });
                 res.end();
                 return;

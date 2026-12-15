@@ -11,6 +11,6 @@ export function irisBattleUrl(id) {
 }
 
 export function requestedIrisStage(url) {
-    if (!runtimeConfig.isItch && url.pathname !== '/iris-blood') return null;
+    if (!runtimeConfig.isItch && !/^\/(iris-blood|irisblood)\/?$/.test(url.pathname)) return null;
     return url.searchParams.get('stage');
 }

@@ -15,11 +15,13 @@ try {
     p.on('pageerror',e=>{errors.push(e.message);console.error(e.stack);});
     p.on('response',r=>{if(r.status()>=400 && r.url().startsWith(vite.resolvedUrls.local[0]))
         errors.push(r.status()+' '+r.url());});
-    const scene=id=>p.waitForSelector('.iris-theatre[data-scene="'+id+'"]');
+    const scene=async id=>{await p.waitForSelector('.iris-theatre[data-scene="'+id+'"][data-cut]');await p.waitForFunction(()=>!document.querySelector('.iris-theatre-curtain'));};
     const theatreCount=()=>p.locator('.iris-theatre').count();
     const bossMusicPlaying=()=>p.evaluate(()=>window.Howler?._howls.some(howl=>
         typeof howl._src==='string' && howl._src.endsWith('sounds/iris-finale-bgm.mp3') && howl.playing()) ?? false);
     const skip=()=>p.locator('.iris-theatre .skip').click();
+    const noReport=async()=>assert.equal(await p.locator('#campaignResultOverlay.show').count(),0);
+    const finishCredits=async()=>{await scene('credits');await noReport();assert.equal(await p.locator('.iris-theatre .next').innerText(),'查看战报');await next();await p.locator('#campaignResultOverlay.show').waitFor();};
     const next=()=>p.locator('.iris-theatre .next').click();
     const ready=()=>p.waitForFunction(()=>!s._campaignSequence && !s._campaignInputLock);
     const talk=async()=>{await scene('battle');await next();await next();};
@@ -105,8 +107,8 @@ try {
         return [u.id,u.type,u.specializationKey,u._rank,u.commanderName,u.tile.q,u.tile.r];
     }));
     assert.deepEqual(heroRoster,[
-        ['marcus','cavalry','heavyCavalry',3,'马库斯',-7,0],
-        ['agrius','infantry','assaultInfantry',3,'阿格利乌斯',-7,-1],
+        ['marcus','cavalry','heavyCavalry',4,'马库斯',-7,0],
+        ['agrius','infantry','assaultInfantry',4,'阿格利乌斯',-7,-1],
         ['cato','archer','fieldGun',3,'卡托',-5,4]
     ]);
     assert.equal(await p.evaluate(()=>s.tiles.filter(t=>t.unit?.camp===s.factions.guard).length),10);
@@ -147,11 +149,11 @@ try {
     await talk();
     await round(2);
     assert.deepEqual(await p.evaluate(()=>[petraAttacks.includes('cato'),find('cato').tile===at(-5,4),s.playerGold.crown>=29,s.playerGold.petra>=6,
-        s.tiles.filter(t=>t.unit?.camp===s.factions.crown&&t.unit.morale===1).length]),[true,true,true,true,3]);
+        s.tiles.filter(t=>[s.factions.crown,s.factions.petra].includes(t.unit?.camp)&&t.unit._irisWhisperUntil).length]),[true,true,true,true,3]);
     assert.ok(await p.evaluate(()=>petraMarch.some(([id,q])=>id!=='cato'&&q>-6)
         && petraMarch.every(([id])=>id!=='cato')),'Petra supports the advance while Cato stays in place');
     assert.deepEqual(await p.evaluate(()=>{
-        const u=s.tiles.find(t=>t.unit?.camp===s.factions.crown&&t.unit.morale===1).unit;
+        const u=s.tiles.find(t=>[s.factions.crown,s.factions.petra].includes(t.unit?.camp)&&t.unit._irisWhisperUntil).unit;
         const normal=u.getEffectiveAttack(),defense=u.getCampaignDefenseBonus();
         u.morale=2;
         return [defense,u.getCampaignDefenseBonus(),normal===Math.round(u.getEffectiveAttack()*.8),
@@ -190,27 +192,37 @@ try {
     assert.ok(p2[2].every(([_,rank,d])=>rank===2&&d<=3));
     await skip();await talk();await ready();
     assert.equal(await p.evaluate(()=>find('severus').hp),Math.round(288*1.6));
-    assert.deepEqual(await p.evaluate(()=>[find('agrius')._irisLock,logic.getMovableTiles(find('agrius')).length,explosions]),[3,0,1]);
+    const locked=await p.evaluate(async()=>{
+        const {selectTargets}=await import('/campaign/content/irisBlood/palaceRules.js');
+        const boss=find('severus'), u=find(boss._irisPreviousLock), alt=find(u.id==='agrius'?'marcus':'agrius');
+        const info=[u.id,u._irisLock,logic.getMovableTiles(u).length,explosions,selectTargets(s,boss)[0]?.id];
+        alt._irisLock=3;info.push(selectTargets(s,boss).length);delete alt._irisLock;
+        window.lockedHero=u.id;
+        return info;
+    });
+    assert.ok(['agrius','marcus'].includes(locked[0]));
+    assert.deepEqual(locked.slice(1),[3,0,1,locked[0]==='agrius'?'marcus':'agrius',0]);
     await p.evaluate(()=>{
-        const u=find('agrius');u.hp=60;u.canAct=false;u.remainingMP=0;
+        const u=find(lockedHero);u.hp=60;u.canAct=false;u.remainingMP=0;
         s._irisMedals=[14]; // isolate the reward hook; no progression data is edited
     });
     await clickUnit('adrian');
     assert.equal(await p.evaluate(()=>s.selectedUnit?.id),'adrian');
     await p.locator('#canvasPassiveButtons [data-ability-key="campaign-unit:royal-order"]').waitFor();
     assert.equal(await p.locator('#selectionEffectButtons [data-ability-key*="royal-order"]').count(),0);
-    await clickUnit('agrius');
+    await clickUnit(locked[0]);
     await ready();
     assert.deepEqual(await p.evaluate(()=>{
-        const u=find('agrius');
-        return [u.hp,u.remainingMP,u.getEffectiveSpeed(),u.canAct,!!u._irisLock,
+        const u=find(lockedHero);
+        return [u.hp-60===Math.round(u.maxHp*.33),u.remainingMP===u.getEffectiveSpeed(),u.canAct,!!u._irisLock,
             logic.getMovableTiles(u).length>0,u._aureliaOathUntilRound,find('adrian').canAct];
-    }),[60+Math.round(250*.33),8,8,true,false,true,2,false]);
+    }),[true,true,true,false,true,2,false]);
     console.log('✓ treasury +15 once, P2 transfer, 2 guards, click-to-cast royal order, lock break and medal');
 
     await p.evaluate(async()=>{
         const {Unit}=await import('/js/Unit.js');
-        new Unit('infantry',s.factions.crown,at(4,1),false,'volunteer');
+        for(const tile of s.tiles)if([s.factions.crown,s.factions.petra].includes(tile.unit?.camp)&&!tile.unit.isCommanderUnit)tile.unit=null;
+        new Unit('infantry',s.factions.petra,at(4,1),false,'volunteer');
     });
     await hit();await scene('throne');
     const p3=await p.evaluate(()=>[find('severus').hp,guardReport(3)]);
@@ -292,6 +304,9 @@ try {
         window.endStarted=performance.now();
     });
     assert.equal(await hit(),true);
+    await p.waitForSelector('.iris-theatre[data-cut="regent-defeat"]');
+    assert.match(await p.locator('.iris-theatre article p').innerText(),/你们无权审判我/);
+    await noReport();
     await p.waitForFunction(()=>find('last-guard').camp===s.factions.neutral);
     assert.deepEqual(await p.evaluate(()=>[!!find('severus'),s.gameOver,
         s.tiles.every(t=>t.camp===s.factions.crown),s.campBorderEdges.length,
@@ -306,11 +321,13 @@ try {
         && s._campaignCamera.view.zoom===s._campaignCamera.home.zoom));
     for(const id of ['dawn','investiture','tomb']) {
         await scene(id);
-        assert.deepEqual(await p.evaluate(()=>[!!find('severus'),s.gameOver,at(6,0).camp.id]),[false,true,'crown']);
-        assert.equal(await stars(),1);
+        assert.deepEqual(await p.evaluate(()=>[!!find('severus'),s.gameOver,at(6,0).camp.id]),[false,false,'crown']);
+        assert.equal(await stars(),0);
+        await noReport();
         assert.equal(await bossMusicPlaying(),false);
         await skip();
     }
+    await finishCredits();
     await ready();
     assert.equal(await theatreCount(),0);
     assert.deepEqual(await p.evaluate(()=>s.objectiveStates),{throne:'completed',chapel:'failed',time:'failed'});
@@ -320,7 +337,7 @@ try {
     console.log('✓ the last hit neutralizes surviving guards and recolors the full palace before the three epilogues');
 
     for (const [id,name] of [
-        ['adrian','阿德里安·塞雷利亚'],['marcus','马库斯'],['agrius','阿格利乌斯']
+        ['adrian','阿德里安'],['marcus','马库斯'],['agrius','阿格利乌斯']
     ]) {
         await p.reload({waitUntil:'domcontentloaded'});
         try {
@@ -336,11 +353,12 @@ try {
             const hit=()=>find(id).applyDamage(2000,{source:'true',attacker:find('severus')});
             let rescued=null;
             if(id==='marcus') {
+                s._aureliaOathUsed={crown:2};
                 const firstKilled=hit();
                 rescued=[firstKilled,find(id)?.hp>0,s.gameOver,!!s._aureliaOathUsed.crown];
             } else {
                 // In these cases isolate the already-spent rescue from lethal damage.
-                s._aureliaOathUsed={crown:true};
+                s._aureliaOathUsed={crown:99};
             }
             if(id==='agrius') {
                 const {setPhase}=await import('/campaign/content/irisBlood/palaceRules.js');
@@ -386,7 +404,7 @@ try {
             horse._chapelRaid=true;
             const cato=find('cato');
             cato.hp=1; cato._shield=0; cato.rollDodge=()=>false;
-            s._aureliaOathUsed={crown:true,petra:true};
+            s._aureliaOathUsed={crown:99,petra:true};
         });
         on('match:combatResolved',e=>{if(e.attackerCamp===s.factions.guard)guardOrders.push(e.attackerId);});
         on('match:unitMoved',({unit})=>{if(unit.camp===s.factions.guard)guardOrders.push(unit.id);});
@@ -422,7 +440,7 @@ try {
             const {setPhase}=await import('/campaign/content/irisBlood/palaceRules.js');
             const find=id=>s.tiles.find(t=>t.unit?.id===id)?.unit;
             const cato=find('cato'), boss=find('severus'), marcus=find('marcus');
-            s._aureliaOathUsed={crown:true,petra:true};
+            s._aureliaOathUsed={crown:99,petra:true};
             setPhase(boss,3);
             cato.hp=Math.floor(cato.maxHp/4);
             const order=catoFirst?[cato,boss]:[boss,cato];
@@ -432,12 +450,15 @@ try {
         await scene('dawn');
         assert.equal(await theatreCount(),1);
         assert.ok(!(await p.locator('.iris-theatre article p').innerText()).includes('卡托'));
+        assert.equal(await stars(),catoFirst?1:2);
+        await noReport();
+        assert.deepEqual(await p.evaluate(()=>s.objectiveStates),{throne:'completed',chapel:'completed',time:'completed'});
+        for(const id of ['dawn','investiture','tomb']) {await scene(id);await skip();}
+        await finishCredits();
+        await ready();
         assert.equal(await stars(),2);
         assert.equal(await p.locator('#campaignResultStars').innerText(),'★★☆');
         assert.match(await p.locator('#campaignResultText').innerText(),/卡托阵亡，扣除一星/);
-        assert.deepEqual(await p.evaluate(()=>s.objectiveStates),{throne:'completed',chapel:'completed',time:'completed'});
-        for(const id of ['dawn','investiture','tomb']) {await scene(id);await skip();}
-        await ready();
         assert.equal(await theatreCount(),0);
     }
     assert.deepEqual(errors,[]);

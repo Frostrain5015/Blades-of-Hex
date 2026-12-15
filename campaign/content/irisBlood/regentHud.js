@@ -12,7 +12,7 @@ export function mountRegentHud(state, boss) {
     hud.setAttribute('aria-label', '塞维鲁');
     hud.innerHTML = `<link rel="stylesheet" href="${new URL('./regentHud.css', import.meta.url).href}">
         <strong class="regent-name"><img class="regent-faction-flag" alt=""><span class="regent-name-label">塞维鲁</span></strong>
-        <span class="regent-title">塞雷利亚王国摄政</span>
+        <span class="regent-title">奥雷利亚王国摄政</span>
         <div class="regent-track" role="meter" aria-label="塞维鲁生命" aria-valuemin="0">
             <div class="regent-fill"></div>
             <span class="regent-value"></span>

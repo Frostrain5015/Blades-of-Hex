@@ -16,8 +16,14 @@ export const PHASES = Object.freeze([
 ]);
 export const at = (state,q,r) => state.tileMap.get(q+','+r);
 export const alive = (state,camp) => state.tiles.map(t=>t.unit).filter(u=>u?.hp>0 && (!camp || u.camp===camp));
-const byProximity = (a,b,tile) => hexDistance(a.tile,tile)-hexDistance(b.tile,tile);
-const byRank = (a,b) => (b._rank||0)-(a._rank||0);
+function drawTargets(pool,count,rng) {
+    const size=Math.min(count,pool.length);
+    for(let i=0;i<size;i++) {
+        const j=i+rng.int(pool.length-i);
+        [pool[i],pool[j]]=[pool[j],pool[i]];
+    }
+    return pool.slice(0,size);
+}
 
 export function setPhase(boss,number,{refill=true}={}) {
     const phase = PHASES[number];
@@ -29,26 +35,23 @@ export function setPhase(boss,number,{refill=true}={}) {
         desc:'第 '+number+' 阶段 · '+phase.ability+'。生命上限 +'+phase.bonus+'%。'});
 }
 
-export function selectTargets(state,boss,{opening=false,previous=null}={}) {
-    const crown = alive(state,state.factions.crown);
-    const throne = at(state,6,0);
+export function selectTargets(state,boss) {
+    const {crown,petra}=state.factions;
+    const opponents=alive(state).filter(u=>u.camp===crown || u.camp===petra);
     if (boss._regentPhase === 1) {
-        return crown.filter(u=>u.morale>=2).sort((a,b)=>byProximity(a,b,boss.tile)||byRank(a,b)).slice(0,3);
+        return drawTargets(opponents.filter(u=>u.morale>=2),3,state.rng);
     }
-    const ids = ['agrius','marcus','cato'];
-    const generals = [...crown,...(state.factions.petra ? alive(state,state.factions.petra) : [])].filter(u=>ids.includes(u.id));
+    if (boss._regentPhase === 2) {
+        const mobile=opponents.filter(u=>['agrius','marcus'].includes(u.id) && !u._irisLock);
+        const fresh=mobile.filter(u=>u.id!==boss._irisPreviousLock);
+        return drawTargets(fresh.length ? fresh : mobile,1,state.rng);
+    }
     if (boss._regentPhase === 3) {
-        const regular = crown.filter(u=>!u.isCommanderUnit && !u.config?.building && !u._constructionScaffold);
-        if (regular.length) return regular.sort((a,b)=>byProximity(a,b,throne)||byRank(a,b)).slice(0,1);
+        const regular=opponents.filter(u=>!u.isCommanderUnit && !u.config?.building && !u._constructionScaffold);
+        if (regular.length) return drawTargets(regular,1,state.rng);
     }
-    if (opening && boss._regentPhase === 2) {
-        return generals.sort((a,b)=>ids.indexOf(a.id)-ids.indexOf(b.id)).slice(0,1);
-    }
-    // Never chain the same person twice in succession if a free alternative
-    // exists. When everybody is chained, refresh the shortest remaining lock.
-    return generals.sort((a,b)=>Number(!!a._irisLock)-Number(!!b._irisLock)
-        ||Number(a.id===previous)-Number(b.id===previous)
-        ||(a._irisLock||0)-(b._irisLock||0)||byProximity(a,b,throne)).slice(0,1);
+    const generals=opponents.filter(u=>['agrius','marcus','cato'].includes(u.id));
+    return drawTargets(generals,1,state.rng);
 }
 
 export function lowerMorale(state,target,value) {

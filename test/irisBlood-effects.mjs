@@ -125,7 +125,13 @@ try {
                     return rays;
                 };
                 const rise=sample(up),fall=sample(down);
-                frame(start+805); await task;
+                if(kind==='defect'){
+                    for(const time of [830,1455]){
+                        const strike=sample(time);
+                        if(hits || strike.length!==1 || strike[0][0]!==targets[0].tile.x)throw Error('defection advanced before all lightning pulses');
+                    }
+                }
+                frame(start+(kind==='defect'?2400:805)); await task;
                 return hits===1 && rise.length===1 && rise[0][0]===boss.tile.x &&
                     rise[0][1]===boss.tile.x && rise[0][2]===-1 && fall.length===targets.length &&
                     fall.every(([x,tx,d],i)=>x===tx && x===targets[i].tile.x && d===1);

@@ -127,12 +127,16 @@ function whispers(c,f) {
     }
 }
 
+const STRIKES=[200,760,1380], DEFECTION_DURATION=2380;
+const recentStrike=t=>STRIKES.findLast(start=>start<=t);
+
 function lightning(c,f) {
     const {source,target,elapsed:t,quiet}=f,{x,y}=target.tile;
+    const strike=recentStrike(t), local=t-(strike??t);
     if (quiet) {
-        c.globalAlpha*=1-prog(t,650,150);
+        c.globalAlpha*=1-prog(t,2070,310);
         ring(c,source.x,source.y,H,'#c38efc',2);
-        if (t>=200) ring(c,x,y,H*.84,t<400?'#c38efc':'#f8d7ff',3.3);
+        if (strike!==undefined) ring(c,x,y,H*.84,local<200?'#c38efc':'#f8d7ff',2+1.3*(1-prog(local,200,260)));
         return;
     }
     if (t<200) drawSkyRay(c,skyPass(c,source,prog(t,0,200),true));
@@ -140,9 +144,9 @@ function lightning(c,f) {
         c.save();c.globalAlpha=.68*Math.sin(Math.PI*t/600);
         c.shadowColor=purple;c.shadowBlur=24;flower(c,source.x,source.y-61,115,'#b673fa');c.restore();
     }
-    if(t>=200 && t<610) {
-        const ray=skyPass(c,target.tile,prog(t,200,200),false);
-        if (t<400) drawSkyRay(c,ray);
+    if(strike!==undefined && local<410) {
+        const ray=skyPass(c,target.tile,prog(local,0,200),false);
+        if (local<200) drawSkyRay(c,ray);
         const top=skyPass(c,target.tile,0,false).y;
         c.beginPath();c.moveTo(x,top);
         for (let i=1;top+i*26<ray.y;i++) c.lineTo(x+Math.sin(i*51+Math.floor(t/48))*19,top+i*26);
@@ -151,7 +155,7 @@ function lightning(c,f) {
         c.strokeStyle='#eee0ff';c.lineWidth=1.3;c.stroke();
     }
     if (t>=400) {
-        const p=prog(t,400,400);
+        const p=prog(t,900,DEFECTION_DURATION-900);
         for(let i=0;i<13;i++) {
             const dx=Math.cos(i*13)*24;
             c.beginPath();c.moveTo(x+dx-9,y+13);
@@ -176,7 +180,7 @@ function lightning(c,f) {
 export function createFinaleFx(state,boss,signal) {
     const camera=state._campaignCamera;
     const hud=mountRegentHud(state,boss);
-    let active=null,focus=[];
+    let active=null,focus=[],shards=null;
     const layers=[
         registerFxLayer('ground',(c,now)=>{
             hud?.sync();
@@ -198,13 +202,31 @@ export function createFinaleFx(state,boss,signal) {
             if (!active)return;
             c.save();
             if(active.kind==='whisper')whispers(c,active);
-            if(active.kind==='defect' && !active.quiet && active.elapsed>400) {
-                const p=prog(active.elapsed,400,400),{x,y}=active.target.tile;
-                c.globalAlpha=1-p;ring(c,x,y,18+p*48,purple,3);
+            if(active.kind==='defect' && !active.quiet) {
+                const strike=recentStrike(active.elapsed);
+                const since=active.elapsed-(strike??active.elapsed)-200;
+                if(since>=0&&since<400){const p=since/400,{x,y}=active.target.tile;
+                    c.globalAlpha=1-p;ring(c,x,y,18+p*48,purple,3);}
             }
             c.restore();
         },192),
         registerFxLayer('top',c=>{
+            if (shards) {
+                const {x,y,t,quiet}=shards, p=prog(t,180,740);
+                c.save();c.translate(x,y+UNIT_BADGE_CENTER_Y);
+                c.globalAlpha=1-prog(t,620,460);
+                if(t<180) drawUnitBadge(c,{royalBadge:'regent',hpRatio:0,relationColor:'#ee606c'});
+                else if(!quiet) {
+                    ring(c,0,0,17+42*p,'#b780e9',2.2*(1-p));
+                    for(let i=0;i<12;i++){
+                        const a=i*TAU/12,r=8+p*(26+i%3*9);
+                        c.save();c.translate(Math.cos(a)*r,Math.sin(a)*r+12*p*p);
+                        c.rotate(a+p*2);c.beginPath();c.moveTo(-4,0);c.lineTo(4,-2);c.lineTo(2,4);c.closePath();
+                        c.fillStyle=i%3?'#aa73de':'#efc76d';c.fill();c.restore();
+                    }
+                } else ring(c,0,0,21,'#aa73de',2);
+                c.restore();
+            }
             if(active?.kind!=='transfer') return;
             c.save();
             returningRegent(c,active);
@@ -275,14 +297,20 @@ export function createFinaleFx(state,boss,signal) {
             }
         },
         async defect(target,effect) {
-            let lightningPlayed=false,impactPlayed=false;
-            await perform('defect',800,{source:boss.tile,target,quiet:quietSky()},t=>{
-                if(!lightningPlayed&&t>=200){lightningPlayed=true;playSound('lightning');}
-                if(!impactPlayed&&t>=400){impactPlayed=true;playSound('explosion');}
-                if(t===800)effect();
+            let strikes=0,impactPlayed=false;
+            await perform('defect',DEFECTION_DURATION,{source:boss.tile,target,quiet:quietSky()},t=>{
+                const n=STRIKES.filter(start=>start<=t).length;
+                if(n>strikes){strikes=n;playSound('lightning');}
+                if(!impactPlayed&&t>=STRIKES.at(-1)+200){impactPlayed=true;playSound('explosion');}
+                if(t===DEFECTION_DURATION)effect();
             });
         },
-        reset(){focus=[]; camera.reset();},
+        async shatter(position,closingSignal) {
+            const cue=shards={...position,t:0,quiet:quietSky()};
+            try { await animate(1080,t=>{cue.t=t;},closingSignal); }
+            finally { if(shards===cue)shards=null; }
+        },
+        reset({keepView=false}={}){focus=[];if(!keepView)camera.reset();},
         dispose(){hud?.dispose();layers.forEach(fn=>fn());camera.reset();}
     };
 }

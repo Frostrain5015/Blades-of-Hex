@@ -37,6 +37,7 @@ try {
     });
     async function verifyPlate(scene) {
         await skip.waitFor();
+        await page.waitForFunction(()=>!document.querySelector('.iris-theatre-curtain'));
         const result = await page.evaluate(async () => {
             await Promise.all([...stage().querySelectorAll('img')].map(img => img.decode()));
             const plate = stage().querySelector('.stage-art');
@@ -90,9 +91,9 @@ try {
             await page.emulateMedia({ reducedMotion:'no-preference' });
             await page.evaluate(() => { options16.screenShake = false; });
         }
-        const effects = await page.evaluate(key => { present(story[key]); return snapshot().shaking; }, key);
-        assert.equal(effects, 0);
+        await page.evaluate(key => { void present(story[key]); }, key);
         await verifyPlate(scene);
+        assert.equal(await page.evaluate(()=>snapshot().shaking),0);
         const invalid = await page.evaluate(key => {
             const actors = JSON.stringify(blocking());
             const issues = [];
@@ -108,6 +109,7 @@ try {
         }, key);
         assert.deepEqual(invalid, [], key + ': speaker, blocking and mobile fit');
         await skip.click();
+        await page.waitForFunction(()=>!host() && !document.querySelector('.iris-theatre-curtain'));
     }
     for (const key of ['whisper','flank','chains','betrayal']) {
         await page.evaluate(key => { present({scene:'battle', beats:lines[key]}); }, key);

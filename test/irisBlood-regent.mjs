@@ -17,7 +17,10 @@ try {
         if (r.status()>=400 && r.url().startsWith(base) && !/\/(api|auth)\//.test(r.url())) errors.push(r.url());
     });
     const hud = page.locator('#campaignInfoBar > #regentHud');
-    const scene = name => page.locator('.iris-theatre[data-scene="'+name+'"]').waitFor();
+    const scene = async name => {
+        await page.locator('.iris-theatre[data-scene="'+name+'"][data-cut]').waitFor();
+        await page.waitForFunction(()=>!document.querySelector('.iris-theatre-curtain'));
+    };
     const skip = () => page.locator('.iris-theatre .skip').click();
     const dialogue = async lines => {
         for (let i=0; i<lines; i++) await page.locator('.iris-theatre .next').click();
@@ -55,7 +58,7 @@ try {
         return [new URL(image.src).pathname,image.getBoundingClientRect().right<=image.nextElementSibling.getBoundingClientRect().left];
     },{}, {timeout:8000});
     assert.deepEqual(await flag.jsonValue(),['/img/flags/aurelia-regency.svg',true]);
-    assert.equal(await hud.locator('.regent-title').innerText(),'塞雷利亚王国摄政');
+    assert.equal(await hud.locator('.regent-title').innerText(),'奥雷利亚王国摄政');
     assert.equal(await hud.locator('button, [title], [tabindex]').count(),0);
     assert.equal(await hud.evaluate(el=>getComputedStyle(el).pointerEvents),'none');
     await check(374,374,'100%',['摄政余威']);
@@ -107,13 +110,16 @@ try {
         await check(0,547,'0%',[]);
         await skip();
     }
+    await scene('credits');
+    await page.locator('.iris-theatre .next').click();
+    await page.locator('#campaignResultOverlay.show').waitFor();
     assert.equal(await page.evaluate(()=>s.gameOver && !unit('severus')),true);
     await page.locator('#campaignRetryBtn').click();
     await scene('palace');
     assert.equal(await hud.count(),1);
     await check(374,374,'100%',['摄政余威']);
     await page.evaluate(()=>{
-        s._aureliaOathUsed={crown:true};
+        s._aureliaOathUsed={crown:99};
         unit('adrian').applyDamage(2000,{source:'true',attacker:unit('severus')});
     });
     await page.locator('#campaignResultOverlay.show').waitFor();

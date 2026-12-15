@@ -222,7 +222,7 @@ export function isBuildingUnit(unitOrType) {
 
 export function isRankLockedUnit(unitOrType) {
     const type = typeof unitOrType === 'string' ? unitOrType : unitOrType?.type;
-    return UNIT_CONFIG[type]?.rankLocked === true;
+    return unitOrType?._rankLocked === true || UNIT_CONFIG[type]?.rankLocked === true;
 }
 
 /**

@@ -16,6 +16,9 @@ try {
     page.on('response', r => r.status() >= 400 && responses.push(r.status() + ' ' + r.url()));
     page.on('request', r => resources.push(new URL(r.url()).pathname));
 
+    const alias=await fetch(new URL('/irisblood/?stage=iris-16',base),{redirect:'manual'});
+    assert.equal(alias.status,308);
+    assert.equal(alias.headers.get('location'),'/iris-blood?stage=iris-16');
     const bossTrack = '/sounds/iris-finale-bgm.mp3';
     await page.goto(base);
     assert.equal(resources.some(path => /(?:^|\/)(?:iris-blood(?:-\w+)?\.(?:js|css)|irisAtlas|aurelia-atlas)(?:\/|$)/.test(path)), false,

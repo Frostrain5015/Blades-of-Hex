@@ -40,8 +40,8 @@ export function createFinaleFlow(state,api) {
     const epilogue=createSequence(state);
     let boss,chapel,throne,fx,disposeRoyal;
     let active=false,transitioning=false,defeated=false,failed=false;
-    let previous=null,whispered=false,raided=false,frontier=-Infinity;
-    let catoReactionPending=false;
+    let whispered=false,raided=false,frontier=-Infinity;
+    let catoReactionPending=false, usedBattleSkip=false;
     const routes=new Map();
     const walkingTo=goal=>{
         if(!routes.has(goal))routes.set(goal,palaceWalkDistances(state.tileMap,state._campaignBlockedEdges,goal));
@@ -95,8 +95,8 @@ export function createFinaleFlow(state,api) {
         }
     }
 
-    async function passive(opening=false) {
-        const targets=selectTargets(state,boss,{opening,previous});
+    async function passive() {
+        const targets=selectTargets(state,boss);
         if (!targets.length || !valid()) return;
         const phase=boss._regentPhase;
         logMessage('塞维鲁【'+PHASES[phase].ability+'】 · '+targets.map(u=>u.commanderName||u.config.name).join('、'));
@@ -114,8 +114,10 @@ export function createFinaleFlow(state,api) {
         } else {
             const target=targets[0];
             if (phase===2) {
-                previous=target.id;
-                await sequence.cinematic(()=>fx.chain(target,()=>bindGeneral(target,3)));
+                await sequence.cinematic(()=>fx.chain(target,()=>{
+                    bindGeneral(target,3);
+                    boss._irisPreviousLock=target.id;
+                }));
             } else {
                 await fx.defect(target,()=>{
                     if (target.isCommanderUnit) {
@@ -134,6 +136,7 @@ export function createFinaleFlow(state,api) {
             }
         }
         if (valid()) updateUI();
+        return targets[0];
     }
 
     async function catoReaction() {
@@ -166,7 +169,7 @@ export function createFinaleFlow(state,api) {
         updateUI();
     }
 
-    function finishRegent() {
+    function finishRegent(hitPosition) {
         defeated=true;
         const inTime=getRound(state)<=18;
         // The death event is authoritative. Finish this hit's synchronous
@@ -177,13 +180,16 @@ export function createFinaleFlow(state,api) {
             sequence.cancel();
             state.aiActing=false;
             clearselection();
-            fx.reset();
+            fx.reset({keepView:true});
             status('throne','completed');
             if(state.objectiveStates.chapel!=='failed')status('chapel','completed');
             status('time',inTime?'completed':'failed');
             epilogue.run(async closingSignal => {
                 const camera=state._campaignCamera, from={...camera.view};
                 const reduced=settings.reducedMotion || globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+                await Promise.all([fx.shatter(hitPosition,closingSignal),theatre({scene:'battle',
+                    beats:battleLines.defeat,autoAdvanceMs:1850},closingSignal)]);
+                if (!active || failed || closingSignal.aborted || state.gameOver) return;
                 surrenderPalace();
                 if (!reduced) await animate(340,t=>camera.pan(from,camera.home,t/340),closingSignal);
                 if (closingSignal.aborted) return;
@@ -192,11 +198,12 @@ export function createFinaleFlow(state,api) {
                 await delay(reduced?2500:2160,closingSignal);
                 if (!active || failed || closingSignal.aborted || state.gameOver) return;
                 stopBattleBGM();
-                api.win();
-                for (const scene of [scenes.empty,scenes.print,scenes.tomb]) {
+                for (const scene of [scenes.empty,scenes.print,scenes.tomb,scenes.credits]) {
                     if (!active || closingSignal.aborted) return;
                     await theatre(scene,closingSignal);
                 }
+                if (active && !failed && !closingSignal.aborted && !state.gameOver)
+                    api.win('',{saveProgress:!usedBattleSkip});
             });
         });
     }
@@ -228,9 +235,12 @@ export function createFinaleFlow(state,api) {
         fx.showFocus([]);
         boss.godMode=false; boss._campaignTargetable=true; boss._campaignNoCounter=false;
         recalcAllFlankingMorale();refreshRoyalAura(state);
-        await passive(true);
+        const target=await passive();
         if(!valid())return;
-        await talk(phase===2 ? battleLines.chains : battleLines.betrayal);
+        if (phase===2) {
+            const [reaction,reply]=battleLines.chains;
+            await talk(target ? [{...reaction,name:IRIS_FINALE_REQUIRED_LEADERS[target.id] || target.commanderName},reply] : [reply]);
+        } else await talk(battleLines.betrayal);
         if(valid())updateUI();
     }
 
@@ -381,10 +391,12 @@ export function createFinaleFlow(state,api) {
                 const distance=walkingTo(goal);
                 const target=()=>getAttackableTiles(unit,{forAiAction:true}).sort((a,b)=>
                     distance(a)-distance(b)||Number(!a.unit)-Number(!b.unit))[0];
-                const hold=unit===boss || unit.id==='outer-watch' || unit.id==='treasury-watch'
+                const hold=unit===boss && boss._regentPhase===1 || unit.id==='outer-watch' || unit.id==='treasury-watch'
                     || String(unit.id).startsWith('reserve-line-') || unit.id==='north-gun' || unit.id==='south-gun' || unit.config.building;
                 if(!hold && (raid || !target())) {
-                    const destination=getMovableTiles(unit).sort((a,b)=>distance(a)-distance(b)
+                    const destination=getMovableTiles(unit)
+                        .filter(tile=>unit!==boss || hexDistance(tile,throne)<=2)
+                        .sort((a,b)=>distance(a)-distance(b)
                         ||Math.abs(a.r-goal.r)-Math.abs(b.r-goal.r))[0];
                     if(destination && distance(destination)<distance(unit.tile)) {
                         if (!(await scriptedActionReady(nextOrderAt,guard()))) break;
@@ -401,7 +413,7 @@ export function createFinaleFlow(state,api) {
                 if(!unit.canAct || unit.hp<=0)continue;
                 const tile=target();
                 if(!tile)continue;
-                const opts={forAiAction:true,holdPosition:hold};
+                const opts={forAiAction:true,holdPosition:hold || unit===boss};
                 issuedOrder=true; if(tile.unit)attackUnit(unit,tile.unit,opts);else attackCityTile(unit,tile,opts);
                 await waitForGuardMovement(unit);
                 nextOrderAt=performance.now()+AI_ACTION_DELAY_MS;
@@ -437,10 +449,16 @@ export function createFinaleFlow(state,api) {
             if(valid() && unit?.camp===crown())frontier=Math.max(frontier,unit.tile.q);
         },
         onUnitHpChanged,
+        onSkipBattle() {
+            if (!valid() || !boss || transitioning || defeated || state._campaignSequence || state._campaignInputLock || state.currentCamp!==crown())return 'blocked';
+            usedBattleSkip=true;
+            boss.applyDamage(boss.hp+boss.maxHp,{source:'true'});
+            return 'advanced';
+        },
         onUnitKilled({unitId}) {
             if(!valid())return;
             if(unitId===boss.id && boss._regentPhase===3 && !defeated) {
-                finishRegent();
+                finishRegent({x:boss.tile.x,y:boss.tile.y});
                 return;
             }
             if(unitId==='cato') {
@@ -466,7 +484,7 @@ export function createFinaleFlow(state,api) {
             fx.reset();
             stopBattleBGM();
             queueMicrotask(() => {
-                if (active && !state.gameOver) api.fail(IRIS_FINALE_REQUIRED_LEADERS[unitId]+'阵亡。');
+                if (active && !state.gameOver) api.fail((unitId==='adrian' ? '阿德里安' : IRIS_FINALE_REQUIRED_LEADERS[unitId])+'阵亡。');
             });
         },
         onCityCaptured({cityTile,camp}) {
