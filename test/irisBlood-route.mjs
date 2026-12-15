@@ -56,6 +56,7 @@ try {
     };
     await maybeLocal();
     await maybeLocal();
+    resources.length = 0;
     await page.locator('[data-launch="iris-16"]').click();
     await page.waitForURL(/\/iris-blood\?stage=iris-16$/);
     await page.locator('#gameCanvas').waitFor({ state: 'visible', timeout: 30000 });

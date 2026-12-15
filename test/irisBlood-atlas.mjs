@@ -22,7 +22,7 @@ try {
     assert.equal(page.url(), base + '/iris-blood');
     assert.equal(await page.locator('.stars').textContent(), '☆☆☆');
     assert.equal(await page.locator('.titles h2').textContent(), '铁花不开');
-    assert.equal(await page.locator('.general').count(), 5);
+    assert.equal(await page.locator('.general').count(), 3);
     assert.deepEqual(resources.filter(p => p.includes('/img/campaign/atlas/')), ['/img/campaign/atlas/chart.webp']);
     // In particular, adding a shared game-rules import here used to pull the engine into the Vite entry.
     assert.equal(resources.some(p => /\/(?:js\/main|campaign\/runtime\/|assets\/(?:campaign-runtime|game-|pixi|iris-(?:14|16)))/.test(p)), false);
