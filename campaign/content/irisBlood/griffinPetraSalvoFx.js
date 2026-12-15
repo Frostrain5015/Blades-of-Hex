@@ -1,19 +1,85 @@
 import { Unit } from '../../../js/Unit.js';
-import { playSound } from '../../../js/audio.js';
+import { playSound, preloadSound } from '../../../js/audio.js';
 import { getBoardCamera } from '../../../js/boardCamera.js';
 import { ctx as boardCtx } from '../../../js/canvasRuntime.js';
 import {
-    heavyCannonShells, HEAVY_CANNON_IMPACT_MS, spawnHeavyCannonShell,
+    heavyCannonShells, spawnHeavyCannonShell,
     spawnGoldParticles, spawnRecruitEffect
 } from '../../../js/effects.js';
 import { drawBattlefieldFlags } from '../../../js/flagRenderer.js';
 import { registerFxLayer } from '../../../js/fxRegistry.js';
 import { settings } from '../../../js/settingsRuntime.js';
-import { drawUnit, drawUnitFlagFinial } from '../../../js/unitRenderer.js';
+import { drawUnit, drawUnitFlagFinial, getUnitVisualPos, UNIT_BADGE_CENTER_Y, UNIT_HUD_OUTER_RADIUS } from '../../../js/unitRenderer.js';
+import { HEAVY_CANNON_CHARGE_MS, isUnitWaitingForAirdrop } from '../../../rules/attackPresentation.js';
 import { HEX_NEIGHBORS } from '../../../rules/hex.js';
 import { canUnitOccupyTile } from '../../../rules/movement.js';
 import { GRIFFIN_SALVO_BATTERIES } from './griffinGateMap.js';
 import { animate, delay } from './sequence.js';
+
+const motion=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
+const quietMotion=()=>settings.reducedMotion || !!motion?.matches;
+const READY_RADIUS=6.6;
+const GUN_GAP_MS=110, FLIGHT_MS=395;
+const projectileAudio=Object.freeze({fire:'petraWhizz',impact:'petraImpact'});
+
+function drawReadySeal(ctx,unit,glow) {
+    const {x,y}=getUnitVisualPos(unit);
+    ctx.save();
+    // The open shoulder beside the HP ring keeps the seal clear of the flag,
+    // portrait, nameplate, rank and effects row above the piece.
+    ctx.translate(x+UNIT_HUD_OUTER_RADIUS+READY_RADIUS, y+UNIT_BADGE_CENTER_Y);
+    ctx.beginPath();
+    ctx.arc(0,0,READY_RADIUS,0,2*Math.PI);
+    ctx.fillStyle='#2c2017';
+    ctx.fill();
+    ctx.strokeStyle='#f3d48b';
+    ctx.lineWidth=1;
+    if(glow) {
+        ctx.shadowColor='#ffba45';
+        ctx.shadowBlur=glow;
+    }
+    ctx.stroke();
+    ctx.shadowBlur=0;
+    // A brass signal horn to match Adrian's active-skill symbol. Draw it
+    // as vectors so the board camera never magnifies a raster emoji.
+    ctx.fillStyle='#ffe6ad';
+    ctx.beginPath();
+    ctx.moveTo(-4.15,-1);
+    ctx.lineTo(-1.85,-1);
+    ctx.quadraticCurveTo(0.7,-1.15,2.75,-3.25);
+    ctx.lineTo(3.7,-3.25);
+    ctx.lineTo(3.7,2.45);
+    ctx.lineTo(2.75,2.45);
+    ctx.quadraticCurveTo(0.75,0.7,-1.85,0.7);
+    ctx.lineTo(-4.15,0.7);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(-2.75,0.35);
+    ctx.lineTo(-1.95,2.45);
+    ctx.quadraticCurveTo(-1.65,3.25,-0.65,2.95);
+    ctx.lineTo(0.5,2.4);
+    ctx.lineWidth=1;
+    ctx.lineCap='round';
+    ctx.strokeStyle='#ffe6ad';
+    ctx.stroke();
+    ctx.restore();
+}
+
+export function registerPetraSalvoReady({adrian,cato,visible}) {
+    preloadSound(projectileAudio.fire);
+    preloadSound(projectileAudio.impact);
+    const units=[adrian,cato];
+    return registerFxLayer('aboveUnits',(ctx,now)=>{
+        if(ctx!==boardCtx || !visible())return;
+        const glow=quietMotion() ? 0 : 1.7+Math.sin(now/420)*1.25;
+        for(const unit of units) {
+            if(unit._campaignHidden || unit._airliftLandAt>now || unit._soulRecallLandAt>now
+                || isUnitWaitingForAirdrop(unit,now))continue;
+            drawReadySeal(ctx,unit,glow);
+        }
+    },190);
+}
 
 // Keep all three sites if possible. Two blocked batteries can share a single
 // fallback cell, so assigning the first empty neighbour greedily isn't safe.
@@ -51,9 +117,11 @@ function fieldGun(tile,index) {
 }
 
 function fire(sources,targets,signal,quiet) {
-    // One shared clock lets the historical cannon pipeline mix the four
-    // charge / muzzle / impact sounds once, including shells on empty ground.
-    const startedAt=performance.now()-(quiet ? 900 : 0);
+    // Four offset muzzle/flight events, each with its own launch and impact
+    // sound. Flight is longer than the spread so the two phrases don't overlap.
+    // Damage is still committed in the original slot order after all land.
+    const startedAt=performance.now()-(quiet ? HEAVY_CANNON_CHARGE_MS-100 : 0);
+    if(!quiet)playSound('heavyCannonCharge',{requireReady:true});
     return new Promise(resolve=>{
         let pending=sources.length;
         function landed() {
@@ -68,10 +136,12 @@ function fire(sources,targets,signal,quiet) {
             resolve();
         }
         // A suspended render loop must not strand the campaign input lock.
-        const timer=setTimeout(finish,startedAt+HEAVY_CANNON_IMPACT_MS-performance.now()+300);
+        const lastImpact=startedAt+HEAVY_CANNON_CHARGE_MS+FLIGHT_MS+(sources.length-1)*GUN_GAP_MS;
+        const timer=setTimeout(finish,lastImpact-performance.now()+300);
         signal?.addEventListener('abort',finish,{once:true});
         sources.forEach(({x,y},i)=>spawnHeavyCannonShell(x,y,targets[i].x,targets[i].y,
-            false,landed,{startedAt,areaImpact:false,still:quiet}));
+            false,landed,{startedAt:startedAt+i*GUN_GAP_MS,flightMs:FLIGHT_MS,
+                audio:projectileAudio,areaImpact:false,still:quiet}));
     });
 }
 
@@ -81,7 +151,7 @@ export async function playPetraSalvo({state,cato,signal,pickTargets,impact}) {
     const guns=sites.map(fieldGun);
     const sources=[cato.tile,...sites];
     const formation={...state,tiles:guns.map(g=>g.tile)};
-    const quiet=settings.reducedMotion || !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    const quiet=quietMotion();
     const camera=getBoardCamera(state);
     const origin=camera && camera.view.zoom>camera.home.zoom+0.01 ? {...camera.view} : null;
     const pan=(from,to,ms)=>quiet ? camera.pan(from,to,1) : animate(ms,t=>camera.pan(from,to,t/ms),signal);

@@ -16,6 +16,9 @@ export const SOUND_MANIFEST = {
     // "SciFi Gun - Mega Charge Cannon" by dpren (CC0), trimmed and retimed: https://freesound.org/people/dpren/sounds/440147/
     heavyCannonCharge: { file: 'sounds/heavy-cannon-charge.wav', volume: 1.0,  pool: 2, preload: true, category: 'combat' },
     heavyCannonFire:   { file: 'sounds/heavy-cannon-fire.wav',   volume: 1.0,  pool: 2, preload: true, category: 'combat' },
+    // Short procedural samples for Petra's four staggered reports.
+    petraWhizz:    { file: 'sounds/petra-whizz.wav',  volume: 0.72, pool: 4, category: 'combat', onDemand: true },
+    petraImpact:   { file: 'sounds/petra-impact.wav', volume: 0.78, pool: 4, category: 'combat', onDemand: true },
     crit:          { file: 'sounds/crit.mp3',          volume: 1.3,  pool: 2,  preload: false, category: 'combat' },
     unitDeath:     { file: 'sounds/unitDeath.mp3',     volume: 0.7,  pool: 3,  preload: false, category: 'combat', available: false },
     mineExplode:   { file: 'sounds/mineExplode.mp3',   volume: 0.75, pool: 2,  preload: false, category: 'combat', available: false },

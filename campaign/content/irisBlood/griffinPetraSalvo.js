@@ -9,19 +9,24 @@ import { damageCityPool, getCityPoolTile } from '../../../rules/citySiege.js';
 import { hexDistance } from '../../../rules/hex.js';
 import { isGriffinSalvoCenter } from './griffinGateMap.js';
 import { playGriffinBattleLine } from './griffinTheatre.js';
-import { canDeployPetraGuns, playPetraSalvo } from './griffinPetraSalvoFx.js';
+import { canDeployPetraGuns, playPetraSalvo, registerPetraSalvoReady } from './griffinPetraSalvoFx.js';
 
 const THRESHOLD=450, HIT=80;
 const alive=u=>u?.hp>0 && u.tile?.unit===u;
 
 // Roll again at the start of each volley, after the previous four impacts.
-// Two guns cover real targets if possible. A lone tower gets a double tap.
+// Reserve one of the two aimed shots for a live tower when in range.
 export function pickPetraTargets(tiles,effective,rng) {
     const draw=pool=>pool.splice(rng.int(pool.length),1)[0];
     const targets=tiles.filter(effective), result=[];
     if(targets.length) {
-        result.push(draw(targets));
-        result.push(targets.length?draw(targets):result[0]);
+        const towers=targets.filter(tile=>tile._campaignStructure?.hp>0);
+        let first;
+        if(towers.length) {
+            first=draw(towers);
+            targets.splice(targets.indexOf(first),1);
+        } else first=draw(targets);
+        result.push(first,targets.length?draw(targets):first);
     }
     const rest=tiles.filter(tile=>!result.includes(tile));
     while(result.length<4)result.push(draw(rest.length?rest:tiles.slice()));
@@ -37,6 +42,10 @@ export function createPetraSalvo(state,{api,sequence,fighting,finishAction}) {
     let charge=0,announced=false,introduced=false,firing=false;
     const available=()=>fighting() && alive(adrian) && adrian.camp===crown && alive(cato) && cato.camp===petra;
     const ready=()=>available() && charge===THRESHOLD;
+    const canCommand=()=>!adrian._imprisoned && adrian.morale>0;
+    const removeReadySeal=registerPetraSalvoReady({adrian,cato,
+        visible:()=>ready() && !firing && canCommand() && canDeployPetraGuns(state)
+    });
     function announce() {
         if(announced || state.currentCamp!==crown || !ready())return;
         announced=true;
@@ -61,7 +70,7 @@ export function createPetraSalvo(state,{api,sequence,fighting,finishAction}) {
         if(state.currentCamp!==crown)return '非己方回合';
         if(firing || state._campaignInputLock || state._campaignSequence)return '行动中';
         if(charge<THRESHOLD)return '王军战损 '+charge+'/'+THRESHOLD;
-        if(adrian._imprisoned || adrian.morale<=0)return '阿德里安无法指挥';
+        if(!canCommand())return '阿德里安无法指挥';
         if(!canDeployPetraGuns(state))return '南岸炮位被占';
         return '';
     }
@@ -148,5 +157,6 @@ export function createPetraSalvo(state,{api,sequence,fighting,finishAction}) {
         });
     }
 
-    return {action,begin,cast,canTarget,area,announce,get charge(){return charge;},dispose:off};
+    function dispose() { off(); removeReadySeal(); }
+    return {action,begin,cast,canTarget,area,announce,get charge(){return charge;},dispose};
 }

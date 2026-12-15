@@ -39,6 +39,21 @@ try {
             check(roll.length===4&&new Set(roll).size===(n===1?3:4),'unexpected repeat');
             check(!n||roll.filter(x=>x<n).length>=2,'hidden guarantee');
         }
+        const guards=Array.from({length:4},()=>({guard:true}));
+        const wreck={_campaignStructure:{hp:0}}, tower={_campaignStructure:{hp:120}};
+        const firstIndex={int:()=>0}, effective=t=>t.guard||t._campaignStructure?.hp>0;
+        const mixed=[...guards,wreck,tower];
+        const withTower=pickPetraTargets(mixed,effective,firstIndex);
+        check(withTower.includes(tower)&&withTower.some(t=>t.guard),'live tower lost to other effective targets');
+        check(new Set(withTower).size===4,'tower should reserve only one shot when guards are present');
+        const towerOnly=pickPetraTargets([...guards.map(()=>({})),tower],effective,firstIndex);
+        check(towerOnly.filter(t=>t===tower).length===2,'lone tower must keep the double tap');
+        const anotherTower={_campaignStructure:{hp:150}};
+        tower._campaignStructure.hp=0;
+        const nextVolley=pickPetraTargets([...mixed,anotherTower],effective,firstIndex);
+        check(!nextVolley.includes(tower)&&nextVolley.includes(anotherTower),'next volley must reserve the remaining live tower');
+        anotherTower._campaignStructure.hp=0;
+        check(pickPetraTargets([...mixed,anotherTower],effective,firstIndex).every(t=>t.guard),'destroyed tower affected later reserves');
         const charge=()=>{
             victim.hp=victim.maxHp;
             while(skill.charge<450) {
@@ -80,6 +95,13 @@ try {
             const dest=s.tiles.find(t=>t.r===-6&&!t.unit&&!t._campaignStructure&&!zone.includes(t));
             dest.unit=tile.unit;dest.unit.tile=dest;tile.unit=null;
         }
+        // Leave an exposed competitor for the tower during the real cast.
+        const gunTarget=zone.find(t=>!t.unit&&!t._campaignStructure&&!campaignProtected(s,t)
+            && t.terrain!=='mountain' && !t.isCity && !t.isUrban);
+        check(!!gunTarget,'no legal competing target in live fixture');
+        enemy.tile.unit=null;
+        gunTarget.unit=enemy;enemy.tile=gunTarget;
+        const enemyHp=enemy.hp;
         const covered=zone.filter(t=>campaignProtected(s,t,t.unit));
         check(covered.length,'no protected tiles in fixture');
         const hp=()=>covered.map(t=>[t.hp,t.unit?.hp]);
@@ -90,7 +112,7 @@ try {
             check(isResolvedTargetingCandidate(p,gate.towerSites.find(t=>t.sector==='river').tile),'river missing');
             check(!isResolvedTargetingCandidate(p,cato.tile),'south bank selectable');
         };
-        window.a={skill,point,validate,charge,king,cato,west,gate,enemy,victim,hp,start:hp(),
+        window.a={skill,point,validate,charge,king,cato,west,gate,enemy,enemyHp,victim,hp,start:hp(),
             marker:[king.canAct,king.remainingMP,cato.canAct,cato.remainingMP],empty:s.tileMap.get('-7,0')};
     });
     const read=async cuts=>{
@@ -113,6 +135,7 @@ try {
     await page.waitForFunction(()=>a.skill.charge===0);
     await read(['wounded','passage','soldier','cover']);
     await idle();
+    assert.equal(await page.evaluate(()=>a.enemy.hp<a.enemyHp),true,'second reserve should still hit the exposed guard');
     assert.deepEqual(await page.evaluate(()=>[a.gate.closed,a.west.hp,a.skill.charge,a.hp(),a.king.canAct,
         a.king.remainingMP,a.cato.canAct,a.cato.remainingMP]),
         [false,0,0,...await page.evaluate(()=>[a.start,...a.marker])]);

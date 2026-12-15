@@ -2004,6 +2004,8 @@ export function spawnHeavyCannonShell(fromX, fromY, toX, toY, isCrit = false, on
         muzzleX: fromX + dx / (dist || 1) * muzzleOffset,
         muzzleY: fromY + dy / (dist || 1) * muzzleOffset,
         startTime, isCrit,
+        impactDelay: opts.flightMs > 0 ? HEAVY_CANNON_CHARGE_MS + opts.flightMs : HEAVY_CANNON_IMPACT_MS,
+        audio: opts.audio,
         dodged: opts.dodged === true,
         areaImpact: opts.areaImpact !== false,
         still: opts.still === true,
@@ -2113,17 +2115,19 @@ export function updateHeavyCannonShells(now) {
         if (elapsed < 0) continue;
         if (!s.chargeStarted) {
             s.chargeStarted = true;
-            chargeSound ||= elapsed <= HEAVY_CANNON_CHARGE_MS - HEAVY_CANNON_CHARGE_AUDIO_MS;
+            chargeSound ||= !s.audio && elapsed <= HEAVY_CANNON_CHARGE_MS - HEAVY_CANNON_CHARGE_AUDIO_MS;
         }
         if (!s.fired && elapsed >= HEAVY_CANNON_CHARGE_MS) {
             s.fired = true;
-            fireSound = true;
+            if(s.audio?.fire) playSound(s.audio.fire,{requireReady:true});
+            else if(!s.audio) fireSound = true;
             spawnHeavyCannonMuzzleBlast(s, now);
         }
-        if (elapsed >= HEAVY_CANNON_IMPACT_MS) {
+        if (elapsed >= s.impactDelay) {
             heavyCannonShells.splice(i, 1);
             if (!s.dodged) {
-                impactSound = true;
+                if(s.audio?.impact) playSound(s.audio.impact,{requireReady:true});
+                else if(!s.audio) impactSound = true;
                 spawnHeavyCannonImpactDebris(s, now);
             }
             if (s.onImpact) s.onImpact();
@@ -2268,14 +2272,14 @@ function drawHeavyCannonImpact(ctx, burst, t) {
 export function drawHeavyCannonShells(ctx2d, now) {
     for (const s of heavyCannonShells) {
         const elapsed = now - s.startTime;
-        if (elapsed < 0 || elapsed >= HEAVY_CANNON_IMPACT_MS) continue;
+        if (elapsed < 0 || elapsed >= s.impactDelay) continue;
         if (elapsed < HEAVY_CANNON_CHARGE_MS) {
             ctx2d.save();
             drawHeavyCannonCharge(ctx2d, s, elapsed / HEAVY_CANNON_CHARGE_MS);
             ctx2d.restore();
             continue;
         }
-        const t = (elapsed - HEAVY_CANNON_CHARGE_MS) / (HEAVY_CANNON_IMPACT_MS - HEAVY_CANNON_CHARGE_MS);
+        const t = (elapsed - HEAVY_CANNON_CHARGE_MS) / (s.impactDelay - HEAVY_CANNON_CHARGE_MS);
         const dx = s.toX - s.muzzleX;
         const dy = s.toY - s.muzzleY;
         const dist = Math.hypot(dx, dy) || 1;
