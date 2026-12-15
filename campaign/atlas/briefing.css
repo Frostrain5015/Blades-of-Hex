@@ -1,0 +1,284 @@
+/* 战前简报：一张宫廷军令，沿用舆图的章纹、纸金和朱红。 */
+#drawer:has(.briefing) {
+    width: min(1140px, 95vw);
+    max-width: none;
+    max-height: 94dvh;
+    padding: 0;
+    background: radial-gradient(ellipse at 30% 55%, #39251c, #20130f 70%);
+    overscroll-behavior: contain;
+}
+#drawer:has(.briefing) .close {
+    z-index: 2;
+    top: 6px;
+    right: 8px;
+    width: 38px;
+    height: 38px;
+    color: #ffdf97;
+    text-shadow: 0 1px 6px #100;
+}
+.briefing { --pad: clamp(18px, 2.4vw, 34px); }
+.briefing header {
+    isolation: isolate;
+    position: relative;
+    padding: 20px var(--pad);
+    background: #241411;
+}
+.brief-art {
+    z-index: -1;
+    position: absolute;
+    right: 0;
+    top: 0;
+    width: 65%;
+    height: 100%;
+    object-fit: cover;
+    object-position: 50% 50%;
+    mask-image: linear-gradient(90deg, transparent, #000 80%);
+    opacity: .85;
+}
+.brief-place { font-size: 14px; letter-spacing: .16em; color: #e7c78c; }
+.briefing h2 { font-size: clamp(28px, 2.7vw, 40px); letter-spacing: .1em; margin: 4px 0; }
+.briefing h2 span {
+    margin-right: .55em;
+    border-right: 1px solid #b39053;
+    padding-right: .55em;
+    color: #eac077;
+    font: normal .94em Georgia, serif;
+    letter-spacing: .015em;
+}
+.briefing p { margin: 0; font-size: 15px; line-height: 1.65; }
+.briefing header p { width: 56%; max-width: 560px; text-wrap: balance; color: #f5e3c8; text-shadow: 0 1px 4px #180900; }
+.briefing h3 { margin: 0; font-size: 18px; font-weight: 800; line-height: 1.6; letter-spacing: .1em; }
+.brief-goal {
+    display: flex;
+    gap: 20px;
+    align-items: center;
+    background: linear-gradient(95deg, #68331f88, #6b392022);
+    border-block: 1px solid #b4824b80;
+    padding: 12px var(--pad);
+}
+.brief-goal h3 { flex: none; padding-right: 18px; border-right: 1px solid #ae834c80; }
+.brief-goal strong { flex: none; font-size: 17px; letter-spacing: .06em; color: #fff3cd; }
+.brief-columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+    gap: var(--pad);
+    padding: 18px var(--pad) 22px;
+}
+.brief-kit { display: flex; flex-direction: column; }
+.brief-kit-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.brief-kit-heading .medal-count { color: #f5d28e; margin: 0; font-size: 14px; text-align: right; }
+.medal-sockets {
+    display: grid;
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    gap: 12px;
+    margin: 10px 0 14px;
+}
+.medal-sockets button {
+    display: flex;
+    align-items: center;
+    position: relative;
+    gap: 12px;
+    min-height: 92px;
+    padding: 8px 12px;
+    text-align: left;
+    border: 1px dashed #aa804e;
+    color: #d3af77;
+    font-size: 15px;
+    background: #1a0c0880;
+}
+.medal-sockets button[draggable=true] {
+    border: 1px solid #cb9957;
+    background: linear-gradient(105deg, #623b20, #341a10);
+    box-shadow: inset 0 0 0 2px #3a170d, inset 0 0 0 3px #d9a8566b;
+}
+.medal-sockets .socket-empty {
+    display: grid;
+    place-items: center;
+    margin-inline: 6px;
+    width: 47px;
+    height: 47px;
+    border: 1px solid #a5804a99;
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 3px #1a0d09, inset 0 0 0 4px #a5804a66;
+    background: radial-gradient(#2c1a11,#160c08);
+    font: 22px Georgia,serif;
+}
+.medal-sockets button[draggable=false] { justify-content: center; }
+.medal-sockets b { display: block; color: #ffdf9c; font-size: 15px; margin-bottom: 3px; padding-right: 8px; }
+.medal-sockets small { display: block; color: #f0d6af; font-size: 12.5px; font-weight: 500; line-height: 1.4; }
+.medal-sockets i { position: absolute; top: 2px; right: 7px; color: #f2cc8f; font: 18px Georgia; }
+.brief-kit .insignia {
+    margin: 0;
+    stroke: none;
+    flex: none;
+    width: clamp(46px, 4.6vw, 66px);
+    height: auto;
+    aspect-ratio: 120 / 138;
+    filter: drop-shadow(0 4px 5px #090200cc);
+    touch-action: none;
+}
+.brief-kit .insignia use { pointer-events: none; }
+.brief-kit [draggable=true] { cursor: grab; user-select: none; -webkit-touch-callout: none; }
+.brief-kit [draggable=true]:active { cursor: grabbing; }
+.brief-kit .medal-ghost { position: fixed; z-index: 5; top: 0; left: 0; width: 56px; pointer-events: none; }
+.prebattle-medals {
+    display: grid;
+    flex: 1;
+    grid-template-columns: repeat(4, minmax(0,1fr));
+    gap: 4px;
+    padding: 8px;
+    background: linear-gradient(115deg, #40181a, #1e0c0f 70%);
+    border: 3px double #a16f3f;
+    box-shadow: inset 0 0 16px #0b0404, 0 1px 1px #d6b27544;
+}
+.prebattle-medal {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    position: relative;
+    padding: 5px 1px;
+    text-align: center;
+    color: #efd4a5;
+    font-size: 14px;
+    background: radial-gradient(ellipse 50% 60% at 50% 44%, #8a4e3544, transparent);
+    transition: background .16s;
+}
+.prebattle-medal:hover { background-color: #bf8e4d1e; }
+.prebattle-medal[aria-pressed=true] { color: #d4ba92; background-color: #09040361; }
+.prebattle-medal[aria-pressed=true] .insignia { opacity: .42; }
+.prebattle-medal[aria-pressed=true]::before {
+    content: "✓";
+    position: absolute;
+    top: 6px;
+    right: 12%;
+    color: #ffdf84;
+    font: 800 16px sans-serif;
+}
+.brief-kit .drop-ready {
+    border: 1px solid #ffe797;
+    outline: 2px solid #ffe59c;
+    outline-offset: -4px;
+    background-color: #875126;
+    box-shadow: inset 0 0 26px #ffd16c55;
+}
+.brief-kit .medal-readout { min-height: 3em; margin-top: 9px; font-size: 13.5px; line-height: 1.5; }
+.brief-enemy {
+    display: flex;
+    flex-direction: column;
+    padding-left: var(--pad);
+    border-left: 1px solid #9d764580;
+}
+.brief-commander { display: flex; align-items: center; gap: 18px; margin: 14px 0 20px; }
+.brief-commander .bust {
+    flex: none;
+    width: clamp(66px, 6.6vw, 88px);
+    border: 2px solid #e9c574;
+    background: radial-gradient(#6b478d, #1d0d20);
+    box-shadow: 0 0 0 3px #1c0c0c, 0 0 0 4px #ad8154, 0 8px 16px #120900;
+}
+.brief-commander strong { display: block; font-size: clamp(22px, 1.9vw, 28px); letter-spacing: .12em; }
+.brief-commander small { display: block; margin-top: 4px; font-size: 14px; color: #dcbf90; }
+.brief-banner { width: 25%; margin-left: auto; filter: drop-shadow(0 6px 5px #0a0411aa); }
+.brief-chart {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    justify-content: center;
+    margin: 0;
+    padding: 12px;
+    background: radial-gradient(#3b2e30, #170f10);
+    border: 1px solid #825e3f;
+    box-shadow: inset 0 0 18px #0b0306a6;
+}
+.brief-chart figcaption { font-size: 14px; letter-spacing: .15em; text-align: center; color: #dcbd86; }
+.palace-preview { display: block; width: 100%; margin: auto; padding: 9px 0; filter: drop-shadow(0 5px 3px #100905); }
+.brief-key { display: flex; gap: 2em; justify-content: center; color: #decaac; font-size: 13px; }
+.brief-key span::before { content: '◆'; margin-right: .45em; font-size: .85em; color: var(--camp); }
+.briefing footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 15px var(--pad);
+    border-top: 1px solid #a2774b80;
+    background: #1d100c;
+}
+.briefing .brief-notice { color: #d2b997; font-size: 14px; }
+.briefing .cta { flex: none; width: 36%; min-height: 42px; margin: 0; }
+@media (min-width: 821px) and (max-height: 820px) {
+    .briefing header { padding-block: 12px; }
+    .briefing h2 { font-size: 28px; }
+    .briefing p { font-size: 14px; }
+    .brief-goal { padding-block: 8px; }
+    .brief-columns { padding-block: 12px 14px; }
+    .brief-kit .insignia { width: 48px; }
+    .medal-sockets { margin: 7px 0 10px; }
+    .medal-sockets button { min-height: 82px; gap: 8px; padding: 6px 9px; }
+    .prebattle-medals { padding: 5px; }
+    .prebattle-medal { gap: 3px; padding: 4px 0; }
+    .brief-kit .medal-readout { margin-top: 6px; font-size: 13px; }
+    .brief-commander { margin: 10px 0 14px; }
+    .brief-commander .bust { width: 64px; }
+    .brief-banner { max-height: 60px; }
+    .brief-chart { padding: 8px; }
+    .palace-preview { max-height: 175px; }
+    .briefing footer { padding-block: 12px; }
+}
+@media (max-width: 1000px) {
+    .brief-columns { gap: 16px; }
+    .brief-enemy { padding-left: 16px; }
+    .brief-commander { gap: 12px; }
+    .brief-commander small, .brief-chart figcaption { font-size: 13px; }
+    .prebattle-medal { font-size: 12px; }
+    .medal-sockets b { font-size: 13px; }
+    .medal-sockets small { font-size: 12px; }
+    .medal-sockets button { gap: 6px; padding: 7px; }
+    .medal-sockets .insignia { width: 38px; }
+}
+@media (max-width: 820px) {
+    .briefing { --pad: 16px; }
+    .briefing header { padding-block: 15px; }
+    .brief-place, .brief-kit-heading .medal-count { font-size: 13px; }
+    .briefing header p { width: 85%; }
+    .briefing p { font-size: 14px; }
+    .briefing h3 { font-size: 16px; }
+    .brief-goal { flex-wrap: wrap; gap: 4px 14px; }
+    .brief-goal h3 { padding-right: 14px; }
+    .brief-goal strong { font-size: 16px; }
+    .brief-goal p { width: 100%; }
+    .brief-columns { grid-template-columns: minmax(0, 1fr); padding-block: 12px; }
+    .brief-enemy { padding: 12px 0 0; border: none; border-top: 1px solid #9d764580; }
+    .brief-commander { margin: 8px 4px 14px; gap: 16px; }
+    .brief-commander .bust { width: 58px; }
+    .brief-banner { max-height: 64px; }
+    .briefing footer { position: sticky; bottom: 0; padding-block: 12px; }
+    .briefing .brief-notice { font-size: 12px; line-height: 1.45; }
+    .briefing .cta { font-size: 16px; min-width: 115px; }
+    .palace-preview { max-height: 216px; }
+}
+@media (max-width: 555px) {
+    .briefing { --pad: 12px; }
+    .briefing header p { width: 100%; }
+    .brief-art { opacity: .5; mask-image: linear-gradient(45deg, transparent 30%, #000); }
+    .briefing header p { text-wrap: initial; }
+    .medal-sockets { gap: 8px; margin: 8px 0; }
+    .medal-sockets button { justify-content: center; min-height: 84px; text-align: center; flex-direction: column; font-size: 12px; }
+    .medal-sockets b { padding: 0; margin: 0; }
+    .medal-sockets small { display: none; }
+    .medal-sockets .socket-empty { width: 40px; height: 40px; font-size: 18px; }
+    .prebattle-medals { padding: 5px; }
+    .prebattle-medal { font-size: 11.5px; text-wrap: balance; }
+    .prebattle-medal[aria-pressed=true]::before { right: 4%; }
+    .prebattle-medal .insignia { width: 44px; }
+    .brief-kit .medal-readout { margin-top: 6px; font-size: 12px; }
+    .brief-chart { padding: 9px; }
+    .brief-key { font-size: 12px; gap: 1.1em; }
+    .brief-commander { gap: 10px; }
+}
+@media (max-width: 360px) {
+    .brief-commander small, .brief-kit-heading .medal-count { font-size: 11.5px; }
+    .medal-sockets b { font-size: 11.5px; }
+    .brief-commander .bust { width: 48px; }
+}

@@ -56,7 +56,7 @@ function deployment(){
 function banner({id,side}){
  return '<img class="banner" data-command="'+id+'" data-side="'+side+'" src="'+media.flags[side]+'" draggable="false" alt="'+houses[side][0]+'">'
 }
-function portrait(id){
+export function portrait(id){
  const [,art,cx,cy,span]=people[id];
  return '<i class="bust"><img draggable="false" alt="" src="'+media[art]+'" style="width:'+10000/span+'%;left:'+(50-100*cx/span)+'%;top:'+(50-100*cy/span)+'%"></i>'
 }

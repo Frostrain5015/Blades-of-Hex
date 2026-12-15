@@ -30,7 +30,7 @@ const exercises = [
 ];
 
 const ready = {
-    'iris-16': { available: true, previewUnlocked: true, load: () => import('./iris-16.js') }
+    'iris-16': { available: true, previewUnlocked: true, trialMedals: true, load: () => import('./iris-16.js') }
 };
 
 export const IRIS_BLOOD_SCENARIOS = Object.freeze([

@@ -1,5 +1,6 @@
 import chronicle, { IRIS_BLOOD_ACTS as acts } from '../content/irisBlood/chronicle.js';
-import { IRIS_FINALE_DEFEAT_CONDITION } from '../content/irisBlood/finaleConditions.js';
+import { objectives, palaceBoard, palaceUnits } from '../content/irisBlood/palacePlan.js';
+import { palacePreview } from './palacePreview.js';
 
 // 统一坐标。王国图从西北角起，城内地标和各关部署采用所在分图坐标。
 const houses={
@@ -87,18 +88,42 @@ const locations = {
     'iris-13': {"key":"stella","site":"port","units":[["M","crown",92,-108,null,null,null,"attack"],["C","petra",132,38,null,null,null,"attack"],["N","crown",-212,72,null,null,null,"attack","fleet"],["D","regent",-30,-71,null,null,null,"defend"]],"stars":["攻克圣埃拉港并击溃德西穆斯","全歼敌方海上主力舰队","15 回合内取得胜利"],"goal":"攻克圣埃拉港并击溃德西穆斯。"},
     'iris-14': {"key":"ak","site":"gate","units":[["M","crown",-61,121,75,199,"gate","attack"],["V","regent",84,-43,381,421,"gate","defend"],["C","petra",98,75,345,708,"palace","attack"],["W","crown",-122,-263,302,70,"palace","attack"],["E","crown",298,-72,1150,302,"palace","attack"]],"stars":["攻占狮鹫门外郭与近卫兵营","15 回合内完成破门","我方西营大本营与粮食市场未失守"],"goal":"攻占狮鹫门外郭与近卫兵营。"},
     'iris-15': {"key":"ak","site":"silk","units":[["A","crown",-169,-64,301,281,"square","present"],["N","crown",254,-96,1100,477,"wharf","attack"],["P","regent",20,-57,638,179,"palace","defend"],["M","crown",-90,-60,392,409,"square","attack"],["C","petra",100,75,450,700,"palace","attack"],["W","crown",-106,-239,205,175,"palace","attack"]],"stars":["攻占广场钟楼且阿德里安登楼","夺取并守住海关码头","12 回合内鸣钟"],"goal":"攻占广场钟楼且阿德里安登楼。"},
-    'iris-16': {"key":"ak","site":"palace","units":[["A","crown",-169,-65,642,340,"palace","present"],["S","regent",72,-70,552,172,"palace","defend"],["M","crown",-89,-63,555,333,"palace","attack"],["G","crown",-83,21,727,340,"palace","present"],["C","petra",92,76,450,421,"palace","attack"],["W","crown",-117,-182,228,203,"palace","attack"],["E","crown",262,-122,1030,170,"palace","attack"]],"stars":["击败第三阶段的塞维鲁","【王室圣堂】立足点全程未失守"],"starHeading":"已公开的星级条件","goal":"击败第三阶段的塞维鲁。宫内禁用空军，夺取王室御库可削弱增援。"+IRIS_FINALE_DEFEAT_CONDITION,"story":"拂晓前，狮鹫门已破，染坊街的余烬未熄。阿德里安、马库斯、阿格利乌斯与卡托率王党先头部队踏入阿克罗斯宫。王座旁，塞维鲁仍穿着暗紫摄政长袍。"},
+    'iris-16': {"key":"ak","site":"palace","units":[["A","crown",-169,-65,642,340,"palace","present"],["S","regent",72,-70,552,172,"palace","defend"],["M","crown",-89,-63,555,333,"palace","attack"],["G","crown",-83,21,727,340,"palace","present"],["C","petra",92,76,450,421,"palace","attack"],["W","crown",-117,-182,228,203,"palace","attack"],["E","crown",262,-122,1030,170,"palace","attack"]],
+        briefing: {
+            story:'狮鹫门已破，染坊街的余烬未熄。空荡的王座厅里，塞维鲁仍立在紫绒椅旁，仿佛在等一场寻常的早朝……',
+            art:'./img/campaign/iris-blood/palace.webp',
+            objectives,
+            enemy:{ commander:'S', faction:'regent', title:'奥雷利亚王国摄政' },
+            preview:{
+                board:palaceBoard, units:palaceUnits, draw:palacePreview,
+                legend:[['王国军','#fa5857'],['佩特拉','#ffcf47'],['摄政府','#bf86ff']]
+            }
+        }
+    },
     'iris-e1': {"key":"beacon","site":"port","units":[]},
     'iris-e2': {"key":"abbey","site":"abbey","units":[]},
     'iris-e3': {"key":"pine","site":"fort","units":[]},
     'iris-e4': {"key":"sail","site":"port","units":[]}
 };
 
-const missions = chronicle.scenarios.map(meta => ({
-    ...locations[meta.id], meta, id: meta.order, code: meta.label, title: meta.title,
-    act: meta.chapter - 1, time: meta.minutes, drill: meta.drill,
-    unlock: meta.prerequisiteId ? Number(meta.prerequisiteId.slice(-2)) : null
-}));
+/**
+ * 开放新关时，在 locations[id].briefing 提供轻量元数据，禁止引入战斗引擎：
+ * story / art 是开场短引和插画；objectives 与实战共用，取首个可用主目标；
+ * enemy.commander / faction 对应 people 头像及 media.flags 旗帜，title 为职衔；
+ * preview.draw({board, units}) 用同一份棋盘、部队坐标（轴向 q,r 等）绘制 SVG，
+ * legend 为 [阵营名, 色值] 列表。勋章配置由公共面板依 meta.id 自动接入，
+ * 只有在线预览关同时标记 previewUnlocked、trialMedals 时可试戴未获授的勋章。
+ */
+const missions = chronicle.scenarios.map(meta => {
+    const location = locations[meta.id];
+    const objective = Object.values(location.briefing?.objectives || {}).find(o => o.main && o.active !== false);
+    return {
+        ...location, meta, id: meta.order, code: meta.label, title: meta.title,
+        objective, goal: objective?.detail || objective?.title || location.goal,
+        act: meta.chapter - 1, time: meta.minutes, drill: meta.drill,
+        unlock: meta.prerequisiteId ? Number(meta.prerequisiteId.slice(-2)) : null
+    };
+});
 const stages=[
  [0,"授章日","王都正在举行春季授章礼。国王、摄政和受阅队伍都已抵达校场。"],
  [3,"围城","王军进驻维克关，围困佩特拉。自治领仍控制城内与上游。"],

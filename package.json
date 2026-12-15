@@ -19,7 +19,7 @@
     "test": "node test/run-all.mjs",
     "test:quick": "node test/run-all.mjs --quick",
     "test:board-camera": "node --test test/boardCamera.test.mjs test/pixiBattlefieldRenderer.test.mjs && node test/boardCamera-live.mjs && node test/editor-camera.mjs",
-    "test:iris": "node --test test/irisBloodContract.test.mjs test/irisBlood-cato.test.mjs && node test/irisBlood-atlas.mjs && node test/irisBlood-route.mjs && node test/irisBlood-whisper.mjs && node test/irisBlood-finale.mjs && node test/irisBlood-camera.mjs && node test/irisBlood-effects.mjs && node test/irisBlood-theatre.mjs && node test/irisBlood-overlay.mjs && node test/irisBlood-regent.mjs && node test/irisBlood-walls.mjs && node test/irisBlood-observer.mjs && node test/irisBlood-cato-cap.mjs && node test/irisBlood-phase-skip.mjs",
+    "test:iris": "node --test test/irisBloodContract.test.mjs test/irisBlood-cato.test.mjs && node test/irisBlood-atlas.mjs && node test/irisBlood-route.mjs && node test/irisBlood-sortie.mjs && node test/irisBlood-whisper.mjs && node test/irisBlood-finale.mjs && node test/irisBlood-camera.mjs && node test/irisBlood-effects.mjs && node test/irisBlood-theatre.mjs && node test/irisBlood-overlay.mjs && node test/irisBlood-regent.mjs && node test/irisBlood-walls.mjs && node test/irisBlood-observer.mjs && node test/irisBlood-cato-cap.mjs && node test/irisBlood-phase-skip.mjs",
     "test:qixue": "node --test test/qixue.test.mjs && node test/qixue-effects.mjs",
     "selfplay": "node tools/runSelfPlay.mjs"
   },

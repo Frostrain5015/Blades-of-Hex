@@ -101,15 +101,40 @@ try {
     await page.click('#enter');
     await page.click('#enter');
     const brief = await page.locator('#drawer').innerText();
-    for (const line of ['击败第三阶段的塞维鲁', '【王室圣堂】立足点全程未失守', '已公开的星级条件']) {
+    for (const line of ['任务目标', '击败塞维鲁', '塞维鲁仍然在负隅顽抗，率领王国军彻底击败他。', '紫绒椅旁', '勋章配置', '敌人详情']) {
         assert.ok(brief.includes(line), line);
     }
-    assert.doesNotMatch(brief,/18\s*回合/);
+    assert.doesNotMatch(brief,/18\s*回合|主要军事目标|次要|星级|[★☆]|王室圣堂|攻占王室御库|保护佩特拉盟军/);
     assert.equal(await page.locator('[data-launch="iris-16"]').count(), 1);
-    await wear(1);
+    assert.equal(await page.locator('.brief-chart [data-troop]').count(), 25);
+    assert.equal(await page.locator('.brief-chart use[href="#palace-cell"]').count(), 247 + 7);
+    assert.equal(await page.locator('.brief-commander .bust img').getAttribute('src'), './img/commander/谋士.webp');
+    assert.equal(await page.locator('.brief-banner').getAttribute('src'), './img/flags/aurelia-regency.svg');
+    assert.equal(resources.some(p => /\/(?:js\/main|campaign\/runtime\/|assets\/(?:campaign-runtime|game-|pixi|iris-16))/.test(p)), false);
+    assert.equal(await page.locator('[data-wear]').count(), 8);
+    const socket = i => page.locator('[data-slot="' + i + '"]');
+    const award = i => page.locator('[data-wear="' + i + '"]');
+    const sockets = () => page.locator('[data-slot]').evaluateAll(list =>
+        list.map(btn => btn.querySelector('use')?.getAttribute('href') || null));
+    assert.deepEqual(await sockets(), ['#award-1', '#award-5']);
     await wear(17);
+    assert.match(await page.locator('.medal-count').innerText(), /先卸下/);
+    await award(14).dragTo(socket(0));
+    assert.deepEqual(await sockets(), ['#award-14', '#award-5']);
+    assert.match(await page.locator('.brief-notice').innerText(), /不计入/);
+    await socket(0).dragTo(socket(1));
+    assert.deepEqual(await sockets(), ['#award-5', '#award-14']);
+    await socket(1).dragTo(page.locator('.prebattle-medals'));
+    assert.deepEqual(await sockets(), ['#award-5', null]);
+    await award(17).focus();
+    await page.keyboard.press('Enter');
+    assert.deepEqual(await sockets(), ['#award-5', '#award-17']);
+    assert.doesNotMatch(await page.locator('.brief-notice').innerText(), /不计入/);
+    await socket(0).click();
+    await award(18).dragTo(socket(0));
+    assert.deepEqual(await sockets(), ['#award-18', '#award-17']);
     const saved = await page.evaluate(key => JSON.parse(localStorage.getItem(key)), profileKey);
-    assert.deepEqual(saved.campaigns[storageKey].variables.equippedRoyalMedals, [5, 17]);
+    assert.deepEqual(saved.campaigns[storageKey].variables.equippedRoyalMedals, [1, 5], 'preview loadout never edits the permanent cabinet');
     assert.deepEqual(saved.campaigns[oldKey], legacy);
     assert.deepEqual(saved.campaigns[storageKey].scenarioStars, profile.campaigns[storageKey].scenarioStars);
     await page.reload();
@@ -132,6 +157,11 @@ try {
         assert.ok(fit, 'book controls stay on screen at ' + width + '×' + height);
         await page.click('#bookSpread [data-book-go="16"]');
         assert.equal(await page.locator('#geo').getAttribute('data-base'), 'ak');
+        await page.click('#enter');
+        const size = await page.locator('#drawer').evaluate(n => [n.clientWidth,n.scrollWidth]);
+        assert.equal(size[0], size[1], 'no horizontal scrolling in briefing: ' + width);
+        assert.deepEqual(await sockets(), ['#award-18', '#award-17']);
+        await page.keyboard.press('Escape');
         await page.click('#backBtn');
     }
     // Never use an actual account. Intercept both the profile endpoint and the outbound stage navigation.
@@ -181,10 +211,16 @@ try {
         await frost.click('#retryProfile');
         await frost.locator('#enter').waitFor();
         assert.equal(await frost.locator('.stars').textContent(), '★★☆');
-        await frost.click('#enter');
-        await frost.click('#enter');
+        // Cabinet writes are real and must finish before navigation; trial swaps add no PUT.
+        await frost.click('#case');
         await frost.click('[data-wear="5"]');
         await frost.click('[data-wear="1"]');
+        await frost.keyboard.press('Escape');
+        await frost.click('#enter');
+        await frost.click('#enter');
+        await frost.click('[data-wear="1"]');
+        await frost.click('[data-wear="10"]');
+        assert.match(await frost.locator('.brief-notice').innerText(), /不计入/);
         await frost.click('[data-launch="iris-16"]');
         await frost.waitForURL(/stage=iris-16$/);
         assert.deepEqual(requests, ['offline', 'invalid', 'online', 'saved', 'saved', 'stage']);

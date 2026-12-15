@@ -1304,12 +1304,15 @@ export async function startScenario(chronicleId, scenarioId) {
     const scenario = await loadScenario(chronicleId, scenarioId);
     if (!scenario) return false;
     if (chronicleId === 'iris-blood') preloadPortraits(scenario.portraits);
-    const medals = chronicleId === 'iris-blood'
-        ? (await import('../campaign/content/irisBlood/medals.js')).readEquippedIrisMedals() : [];
+    const { ids: medals, borrowed } = chronicleId === 'iris-blood'
+        ? (await import('../campaign/content/irisBlood/medals.js')).readIrisSortie(scenarioId)
+        : { ids: [], borrowed: false };
     _currentChronicleId = chronicleId;
     _currentScenarioId = scenarioId;
     _playtestConfig = null;
-    _launchScenario(scenario, medals);
+    // Trial medals use the usual rules, but a trial cannot record a campaign clear.
+    // Do not mutate the cached scenario: a later normal run must still be saveable.
+    _launchScenario(borrowed ? { ...scenario, storageKey: '' } : scenario, medals);
     return true;
 }
 

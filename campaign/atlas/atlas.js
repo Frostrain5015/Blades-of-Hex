@@ -1,5 +1,7 @@
 import { waitForPlayerProfileWrites, playerProfileReadFailed } from '../../js/playerProfile.js';
 import { irisBattleUrl, mainLobbyUrl } from '../irisRoute.js';
+import { briefing } from './briefing.js';
+import { bindMedalRack, insignia } from './medalRack.js';
 import { getUnlockedIrisMedals, readEquippedIrisMedals, setEquippedIrisMedals } from '../content/irisBlood/medals.js';
 import { acts, districts, medals, missions } from './kingdom.js';
 import { $, pad, icon, cart, code, media, paper, m, here, selection, local, setView,
@@ -138,40 +140,30 @@ function modal(html) {
     panel.scrollTop = 0;
 }
 
-function insignia(a) {
-    return '<svg class="insignia" viewBox="-60 -82 120 138" aria-hidden="true"><use x="-60" y="-82" width="120" height="138" href="#award-' + a.id + '"/></svg>';
-}
-
-function medalButton(a, inCase) {
+function medalButton(a) {
     const on = worn.includes(a.id);
-    const kind = inCase ? 'medal-slot unlocked' : 'prebattle-medal';
-    return '<button class="' + kind + (on ? ' on' : '') + '" data-wear="' + a.id + '" aria-pressed="' + on + '">' +
+    return '<button class="medal-slot unlocked' + (on ? ' on' : '') + '" data-wear="' + a.id + '" aria-pressed="' + on + '">' +
         insignia(a) + '<span><b>' + a.name + '</b><small>' + a.effect + '</small></span></button>';
 }
 
-function medalSummary() {
-    return '<p class="medal-count" aria-live="polite">已佩戴 ' + worn.length +
-        ' / 2' + (worn.length === 2 ? '　再次点选可卸下勋章' : '') + '</p>';
+function medalSummary(count = worn.length) {
+    return '<p class="medal-count" role="status">已佩戴 ' + count + ' / 2</p>';
 }
 
 function cabinet() {
     modal('<h2 id="dialogTitle">皇家勋章匣</h2>' + medalSummary() + '<div class="medals">' + medals.map(a =>
-        unlocked.includes(a.id) ? medalButton(a, true) :
+        unlocked.includes(a.id) ? medalButton(a) :
             '<div class="medal-slot empty"><b>' + a.name + '</b><span>' + a.condition + '</span></div>'
     ).join('') + '</div>');
 }
 
 function start() {
     if (closed(selection)) return;
-    const q = m();
-    const available = medals.filter(a => unlocked.includes(a.id));
-    const equipment = available.length ? medalSummary() + '<div class="prebattle-medals">' +
-        available.map(a => medalButton(a, false)).join('') + '</div>' : '<p>暂未获授勋章</p>';
-    modal('<h2 id="dialogTitle">' + q.code + '　' + q.title + '</h2><p>' + q.meta.theme + '　·　战前简报</p>' +
-        (q.story ? '<p>' + q.story + '</p>' : '') + '<h3>主要军事目标</h3><p>' + q.goal + '</p><h3>' + (q.starHeading || '三星评定') + '</h3>' +
-        q.stars.map(s => '<div class="criterion">★　' + s + '</div>').join('') +
-        '<h3>出战勋章配置</h3>' + equipment +
-        '<button class="cta" data-launch="' + q.meta.id + '">' + (cleared(selection) ? '重新出战' : '出战') + '</button>');
+    modal(briefing(m(), cleared(selection)));
+    bindMedalRack(panel, m().meta.id, unlocked, ids => {
+        worn = ids;
+        updateCount();
+    });
 }
 
 let leaving = false;
@@ -196,18 +188,17 @@ panel.onclick = e => {
         return;
     }
     const id = Number(button.dataset.wear);
-    if (!unlocked.includes(id)) return;
+    if (!button.classList.contains('medal-slot') || !unlocked.includes(id)) return;
+    const count = panel.querySelector('.medal-count');
     if (!worn.includes(id) && worn.length === 2) {
-        $('page').querySelector('.medal-count').textContent = '最多佩戴 2 枚，请先卸下一枚。';
+        count.textContent = '最多佩戴 2 枚，请先卸下一枚。';
         return;
     }
     worn = setEquippedIrisMedals(worn.includes(id) ? worn.filter(n => n !== id) : [...worn, id]);
     updateCount();
-    const scroll = panel.scrollTop;
-    if ($('page').querySelector('.medals')) cabinet();
-    else start();
-    $('page').querySelector('[data-wear="' + id + '"]')?.focus({ preventScroll: true });
-    panel.scrollTop = scroll;
+    button.classList.toggle('on', worn.includes(id));
+    button.setAttribute('aria-pressed', String(worn.includes(id)));
+    count.textContent = '已佩戴 ' + worn.length + ' / 2';
 };
 
 const chronicle = bindChronicle(id => choose(id, hasDetail(missions[id - 1].key)));
