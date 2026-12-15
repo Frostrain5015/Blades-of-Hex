@@ -31,7 +31,17 @@ function tileKey(tile) {
     return `${tile.q},${tile.r}`;
 }
 
+// Integrated flak belongs to the active structure, not to the underlying
+// terrain. A ruined or relocated tower leaves no gun on its foundation.
+export function getStructureFlakOperator(tile) {
+    const structure = tile?._campaignStructure;
+    return structure?.hp > 0 && structure.tile === tile && structure.fieldFortification?.type === 'flak'
+        ? structure : null;
+}
+
 export function getFieldFortification(tile) {
+    const structure = getStructureFlakOperator(tile);
+    if (structure) return structure.fieldFortification;
     if (tile?.fieldFortification && typeof tile.fieldFortification === 'object') return tile.fieldFortification;
     if (typeof tile?.fortification === 'object') return tile.fortification;
     if (typeof tile?.fortification === 'string') {
@@ -78,8 +88,19 @@ export function resolveAntiAirCoverage(targetTile, attackingCamp, tileMap, optio
     const ignorePlacedAttackerUnit = (isAirspace || options.ignoreTileUnit === true)
         && targetTile.unit
         && isFriendly(options.state, tileUnitCampKey, attackingCampKey);
-    const defendingTileUnit = ignorePlacedAttackerUnit ? null : targetTile.unit;
+    const defendingTileUnit = ignorePlacedAttackerUnit ? null : targetTile.unit || getStructureFlakOperator(targetTile);
     const defendingCampKey = campToKey(defendingTileUnit?.camp || targetTile.camp);
+    // Ward interception is a guaranteed dodge, not another stack under
+    // the normal 85% mitigation cap. The source is its city, not each hex.
+    const ward = options.state?._campaignCombat?.airWardAt?.(targetTile);
+    // The ward protects defenders. It is not an extra gun against a landing force.
+    if (ward && !isAirspace && !isFriendly(options.state, ward.camp, attackingCampKey)
+        && (!defendingTileUnit || isFriendly(options.state, ward.camp, defendingCampKey))) {
+        return includeSources ? { reduction: 1, sources: [{
+            kind: 'ward', tileKey: tileKey(ward), q: ward.q, r: ward.r,
+            campKey: campToKey(ward.camp), reduction: 1
+        }] } : { reduction: 1 };
+    }
     const sources = [];
     let reduction = 0;
     const add = source => {

@@ -63,6 +63,12 @@ test('fifth draft has 16 main chapters and four independent exercises, separate 
     assert.deepEqual(iris.scenarios.filter(s => s.drill).map(s => s.prerequisiteId),
         ['iris-03', 'iris-05', 'iris-08', 'iris-11']);
     const finale = iris.scenarios[15];
+    const griffin = iris.scenarios[13];
+    assert.deepEqual(iris.scenarios.filter(s=>s.available).map(s=>s.id),['iris-14','iris-16']);
+    assert.ok(isScenarioUnlocked(iris.scenarios, griffin.id, { scenarioStars: {} }));
+    assert.equal(griffin.trialMedals,false);
+    assert.equal(griffin.reviewOnly,false);
+    assert.equal(isScenarioUnlocked(iris.scenarios, 'iris-15', { scenarioStars: { 'iris-14':3 } }),false);
     assert.equal(finale.title, '王冠之重');
     assert.equal(finale.phases, 3);
     assert.ok(isScenarioUnlocked(iris.scenarios, finale.id, { scenarioStars: {} }));

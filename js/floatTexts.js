@@ -86,6 +86,7 @@ function _makeRecord(entry, kind) {
     if (Number.isFinite(entry.q)) record.q = entry.q;
     if (Number.isFinite(entry.r)) record.r = entry.r;
     if (entry.sign) record.sign = entry.sign;
+    if (entry.shieldImpact) record.shieldImpact = true;
     if (entry.text) record.text = entry.text;
     if (entry.isCrit) record.isCrit = true;
     if (entry.isTrueDmg) record.isTrueDmg = true;
@@ -177,14 +178,14 @@ export function flushFloatTexts(now, gs = null) {
         _activeArray(state, entry.kind || 'damage').push(record);
     }
 
-    // Play once when positive shield text enters the presentation, including replayed text.
-    let shieldGained = false;
+    // One cue on the impact frame, even for a multi-hex bombing run.
+    let shieldCue = false;
     for (const text of state.shieldTexts || []) {
-        if (text.sign !== '+' || !(text.value > 0) || text._shieldCuePlayed) continue;
+        if (text._shieldCuePlayed || (!text.shieldImpact && !(text.sign === '+' && text.value > 0))) continue;
         text._shieldCuePlayed = true;
-        if (now - text.lastUpdate < text.timeLeft) shieldGained = true;
+        if (now - text.lastUpdate < text.timeLeft) shieldCue = true;
     }
-    if (shieldGained) emit('audio:play', { soundName: 'shield' });
+    if (shieldCue) emit('audio:play', { soundName: 'shield' });
 }
 
 /**

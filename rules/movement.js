@@ -104,6 +104,7 @@ export function isMovementWaterTile(tile, state = null) {
 /** Whether the unit may legally finish an action on this real board tile. */
 export function canUnitOccupyTile(unitOrType, tile, state = null) {
     if (!isPlayableTile(tile)) return false;
+    if (tile._campaignStructure || tile._campaignReservedForTower) return false;
     // 无人机（天眼哨机）是空军单位，不受陆地/水域限制。
     // 构造期实例上的 _isDrone 尚未赋值，故同时凭单位类型识别，
     // 这样传字符串 'drone' 或裸配置对象（Unit 构造器的占据校验）也能正确放行。
@@ -121,7 +122,7 @@ export function canUnitOccupyTile(unitOrType, tile, state = null) {
 
 /** Deployments, air drops and fortifications are intentionally land-only. */
 export function isLandDeploymentTile(tile) {
-    return isPlayableTile(tile) && isLandTile(tile);
+    return isPlayableTile(tile) && !tile._campaignStructure && !tile._campaignReservedForTower && isLandTile(tile);
 }
 
 function neighborIndex(fromTile, toTile) {
@@ -155,6 +156,7 @@ function isCoastalLandTile(tile, state, adjacentWaterTile = null) {
 
 function canTraverseSurfaceBoundary(unitOrType, fromTile, toTile, state) {
     if (isEmbarkableLandUnit(unitOrType)) {
+        if (state?._campaignNoLandEmbark === true && isLandTile(fromTile) && isWaterTile(toTile)) return false;
         return (isLandTile(fromTile) || isWaterTile(fromTile))
             && (isLandTile(toTile) || isWaterTile(toTile));
     }
@@ -203,6 +205,7 @@ export function resolveRiverMovement(fromTile, toTile, state = null) {
  * this function adds surface and river constraints without mutating state.
  */
 export function resolveMovementStep(unitOrType, fromTile, toTile, state = null, options = {}) {
+    if (toTile?._campaignStructure || toTile?._campaignReservedForTower) return Object.freeze({allowed:false,reason:'campaign-structure',cost:Infinity,requiresFullCost:true});
     if (neighborIndex(fromTile, toTile) < 0) {
         return Object.freeze({ allowed: false, reason: 'not-adjacent', cost: Infinity, requiresFullCost: true });
     }

@@ -1,0 +1,101 @@
+/* Match the shared boss slot, with only an illustration and meter per tower. */
+#campaignInfoBar:has(> #griffinShieldHud) {
+    padding-inline:clamp(6px,1.3vw,20px);
+}
+#campaignInfoBar:has(> #griffinShieldHud) > .campaign-info-section {display:none}
+#griffinShieldHud {
+    display:grid;
+    grid-template-columns:repeat(3,minmax(0,1fr));
+    gap:clamp(2px,.46vw,7px);
+    flex:1;
+    min-width:0;
+    pointer-events:none;
+    user-select:none;
+}
+.griffin-tower {
+    --tone:#4793d6;
+    min-width:0;
+    display:grid;
+    grid-template-columns:auto minmax(0,1fr);
+    gap:clamp(2px,.35vw,6px);
+    align-items:center;
+    padding:2px clamp(3px,.42vw,7px);
+    background:linear-gradient(145deg,#1b2c42,#101622);
+    border:1px solid #526b85a8;
+    border-radius:5px;
+    box-shadow:inset 0 1px #bce0ff11,0 2px 3px #0006;
+}
+.griffin-tower-glyph {
+    display:block;
+    inline-size:clamp(19px,2.48vw,35px);
+    block-size:auto;
+    aspect-ratio:72/76;
+}
+.griffin-tower-track {
+    position:relative;
+    display:grid;
+    place-items:center;
+    min-width:0;
+    height:15px;
+    border:1px solid #5984aba6;
+    border-radius:3px;
+    background:#0d1726;
+    box-shadow:inset 0 1px 3px #030a10;
+    overflow:hidden;
+}
+.griffin-tower-fill {
+    position:absolute;
+    inset:0;
+    background:linear-gradient(#82cefa,#4f96d9 23%,#2c64a4 80%,#193971);
+    transform-origin:left center;
+    transform:scaleX(var(--remaining));
+    transition:transform .15s ease-out;
+}
+.griffin-tower-value {position:relative;display:block;text-align:center}
+.griffin-tower[data-full="false"] {
+    background:linear-gradient(145deg,#292733,#171520);
+    border-color:#72686b90;
+}
+.griffin-tower[data-full="false"] .griffin-tower-track {border-color:#6b6d7a}
+@media(max-width:1110px) {
+    #topBar:has(#griffinShieldHud) {gap:4px;padding-inline:7px}
+    #topBar:has(#griffinShieldHud) .turn-hub {padding-inline:7px}
+    #topBar:has(#griffinShieldHud) .camp-card {min-width:0;gap:5px;padding-inline:6px}
+    #topBar:has(#griffinShieldHud) .topbar-tools {padding-left:4px;gap:0}
+}
+@media(max-width:940px) {
+    #topBar:has(#griffinShieldHud) .camp-emblem {width:28px;height:28px}
+    #topBar:has(#griffinShieldHud) .camp-flag-wrap {width:42px;height:28px}
+    #topBar:has(#griffinShieldHud) .turn-name {font-size:13px}
+    #topBar:has(#griffinShieldHud) #player1Gold {font-size:16px}
+    #topBar:has(#griffinShieldHud) .tool-btn {padding:3px}
+    #campaignInfoBar:has(> #griffinShieldHud) {padding-inline:5px}
+    .griffin-tower-track {height:14px}
+}
+@media(max-width:750px) {
+    #topBar:has(#griffinShieldHud) .camp-flag-wrap {display:none}
+    #topBar:has(#griffinShieldHud) .turn-hub {padding-inline:4px}
+    #topBar:has(#griffinShieldHud) .camp-card {padding-inline:4px}
+}
+@media(max-width:665px) {
+    #topBar:has(#griffinShieldHud) {
+        display:grid;
+        grid-template-columns:1fr auto auto;
+        gap:2px 3px;
+        padding:3px;
+    }
+    #topBar:has(#griffinShieldHud) .turn-hub {grid-area:1 / 1;padding:0;border:0}
+    #topBar:has(#griffinShieldHud) .turn-label {display:none}
+    #topBar:has(#griffinShieldHud) .weather-badge {margin:0;padding:0 4px}
+    #topBar:has(#griffinShieldHud) #campCard1 {grid-area:1 / 2}
+    #topBar:has(#griffinShieldHud) .topbar-tools {grid-area:1 / 3;padding:0}
+    #campaignInfoBar:has(> #griffinShieldHud) {grid-area:2 / 1 / 3 / -1;width:100%;border:0}
+}
+@media(max-width:420px) {
+    .griffin-tower {padding-inline:2px;gap:2px}
+    .griffin-tower-glyph {inline-size:15px}
+}
+@media(prefers-reduced-motion: reduce) {
+    .griffin-tower-fill {transition:none}
+}
+#griffinShieldHud[data-still="true"] .griffin-tower-fill {transition:none}

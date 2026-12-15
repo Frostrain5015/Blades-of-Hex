@@ -8,7 +8,9 @@ import { $, pad, icon, cart, code, media, paper, m, here, selection, local, setV
     stars, cleared, closed, status, currentMission, kingdom, localMap } from './map.js';
 import { changeOrders, formation } from './orders.js';
 import { bindChronicle, places } from './chronicle.js';
+import { mountIrisMedalArt } from '../irisMedalArt.js';
 
+mountIrisMedalArt();
 const unlocked = getUnlockedIrisMedals();
 let worn = readEquippedIrisMedals();
 let scale = 1, tx = 0, ty = 0;
@@ -163,7 +165,7 @@ function start() {
     bindMedalRack(panel, m().meta.id, unlocked, ids => {
         worn = ids;
         updateCount();
-    });
+    }, { reviewOnly: m().meta.reviewOnly });
 }
 
 let leaving = false;

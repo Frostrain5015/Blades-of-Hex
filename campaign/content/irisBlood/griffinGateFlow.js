@@ -1,0 +1,593 @@
+import { getBoardCamera } from '../../../js/boardCamera.js';
+import { invalidateBoard } from '../../../js/config.js';
+import { enqueueFloatText } from '../../../js/floatTexts.js';
+import { stopBattleBGM } from '../../../js/audio.js';
+import { settings } from '../../../js/settingsRuntime.js';
+import { clearselection, logMessage, updateUI } from '../../../js/state.js';
+import { attackCityTile, attackUnit, getAttackableTiles, getMovableTiles, moveUnit, updateDistrictColor } from '../../../js/gameLogic.js';
+import { AI_ACTION_DELAY_MS } from '../../../ai/presentationTiming.js';
+import { waitForFactionSynergyPresentations } from '../../../js/factionSynergyPresentation.js';
+import { installCampaignCombat } from '../../../rules/campaignCombat.js';
+import { getCityPoolTile, isCitySiegeBlocked } from '../../../rules/citySiege.js';
+import { HEX_NEIGHBORS, hexDistance } from '../../../rules/hex.js';
+import { canUnitOccupyTile, resolveMovementStep } from '../../../rules/movement.js';
+import { isLandTile } from '../../../rules/surfaces.js';
+import { readProgress } from '../../progress.js';
+import { IRIS_BLOOD_STORAGE_KEY } from './chronicle.js';
+import { enableRoyal } from './royal.js';
+import { animate, createSequence, delay } from './sequence.js';
+import { createGriffinGarrison, nextGuardStep, nextPetraStep } from './griffinGarrison.js';
+import { executeGriffinGuardAir, launchGriffinReprisal, planGriffinGuardAir } from './griffinAir.js';
+import {
+    GRIFFIN_PERSONAL_SHIELD, GRIFFIN_RECOVERY, GRIFFIN_REQUIRED, GRIFFIN_ROUTE_VARIABLE,
+    createGriffinClock, chooseGriffinTowerSites, canAdvanceGriffin, isGriffinRoute, persistedGriffinRoute
+} from './griffinGateRules.js';
+import { createGriffinGateFx } from './griffinGateFx.js';
+import { createPetraSalvo } from './griffinPetraSalvo.js';
+import {
+    playGriffinOpening, playGriffinBreach, playGriffinOuterTaken, playGriffinBattleLine, playGriffinEnding
+} from './griffinTheatre.js';
+
+const HOLD=new Set(['guard-gate-screen','guard-gate-gun','guard-gate-south',
+    'guard-north-wall','guard-barracks-screen','guard-barracks-gun']);
+// Cover the pass, crossings and high bank. Don't march every sentry away
+// from its own control site and into the allied spawn on the opening turn.
+const SENTRIES=new Set(['guard-pass-rider','guard-bridge-screen','guard-east-screen',
+    'guard-mill-screen','guard-bank-rider','guard-east-rider']);
+const now=()=>performance.now();
+const quiet=()=>settings.reducedMotion || globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+
+// A scripted recall is a relocation, not a free move, attack, or capture.
+// If the landing hex is full, first give its occupant an adjacent legal
+// square. In a packed courtyard the now-vacant departure hex is the fallback.
+function recallVaro(state,boss,destination) {
+    const origin=boss.tile;
+    if(!origin || origin.unit!==boss || boss.hp<=0 || !canUnitOccupyTile(boss,destination,state)) return false;
+    if(origin===destination)return true;
+    const occupant=destination.unit;
+    if(occupant) {
+        const exit=HEX_NEIGHBORS.map(([dq,dr])=>state.tileMap.get((destination.q+dq)+','+(destination.r+dr)))
+            .find(tile=>tile && !tile.unit && isLandTile(tile)
+                && resolveMovementStep(occupant,destination,tile,state).allowed
+                && !isCitySiegeBlocked(tile,occupant.camp,state))
+            || (isLandTile(origin)&&canUnitOccupyTile(occupant,origin,state)?origin:null);
+        if(!exit)return false;
+        occupant.tile=exit; occupant.movePath=null; exit.unit=occupant;
+    }
+    if(origin.unit===boss)origin.unit=null;
+    boss.tile=destination;boss.movePath=null;destination.unit=boss;
+    return true;
+}
+
+export function createGriffinGateFlow(state,api) {
+    const sequence=createSequence(state), {signal}=sequence;
+    let stage,clock,camera,fx,stopRoyal,unbind,active=false,failed=false,closing=false,visible=false;
+    let bossDefeated=false,queuedCheck=false,reprisalRound=null;
+    const anchors=new Map();
+    const wardCaptives=new Set();
+    const spoken=new Set();
+    let garrison,salvo;
+    let outerTiles=[],barracksTiles=[],outerSet,barracksSet;
+    const crown=()=>state.factions.crown, guard=()=>state.factions.guard, petra=()=>state.factions.petra;
+    const live=()=>active && !failed && !signal.aborted && !state.gameOver;
+    const fighting=()=>live() && !closing;
+    const troops=camp=>state.tiles.flatMap(({unit})=>unit?.hp>0 && (!camp||unit.camp===camp) ? [unit] : []);
+    const guardsIn=centre=>state.tiles.filter(tile=>getCityPoolTile(tile,state.tileMap)===centre);
+    const bossAlive=()=>!bossDefeated && stage.boss?.hp>0 && stage.boss.tile?.unit===stage.boss;
+    const unitAlive=id=>state.tiles.some(({unit})=>unit?.id===id && unit.hp>0);
+    const sayOnce=(key,lineKey=key)=>{
+        if(spoken.has(key) || !fighting())return null;
+        spoken.add(key);
+        return s=>fighting()?playGriffinBattleLine(lineKey,s,{agriusAlive:unitAlive('agrius')}):undefined;
+    };
+    const lastOpenRound=()=>!clock.view.closed && clock.view.reopenRound===clock.view.round+1;
+    const varoMayRoam=()=>stage.outerBroken && !reprisalRound && !clock.view.closed && !lastOpenRound();
+    const canRetaliate=()=>fighting() && bossAlive() && stage.sites.barracks.camp===guard();
+    const outerWard=()=>!stage.outerBroken && clock.view.closed && stage.sites.outwork.camp===guard();
+    const barracksWard=()=>stage.sites.barracks.camp===guard()
+        && (stage.outerBroken?clock.view.closed:bossAlive());
+    const status=(id,value)=>{if(state.objectiveStates[id]!==value)api.setObjectiveStatus(id,value);};
+
+    function drawTowerLayout() {
+        const available=stage.towerSites.filter(({tile})=>tile._campaignReservedForTower===true
+            && !tile.unit && !tile.installation && !tile.fieldFortification && !tile._minePlanted
+            && !outerSet.has(tile) && !barracksSet.has(tile));
+        return chooseGriffinTowerSites(available,troops(crown()).map(unit=>unit.tile),
+            stage.towerRng,stage.towers.map(tower=>tower.siteId));
+    }
+    function forgetTower(tower) {
+        if(tower.tile?._campaignStructure===tower)delete tower.tile._campaignStructure;
+    }
+    function useTowerLayout(layout) {
+        stage.towers.forEach((tower,index)=>{
+            forgetTower(tower);
+            const {id:siteId,sector,name,tile,q,r,maxHp}=layout[index];
+            Object.assign(tower,{siteId,sector,name,tile,q,r,maxHp,hp:maxHp});
+        });
+        stage.towerLayoutVersion=(stage.towerLayoutVersion||0)+1;
+    }
+    function sync() {
+        Object.assign(stage,clock.view);
+        const coverOuter=outerWard()?outerTiles:[];
+        const coverBarracks=barracksWard()?barracksTiles:[];
+        const targetCity=stage.outerBroken?stage.sites.barracks:stage.sites.outwork;
+        const feedTiles=targetCity.camp===guard()?(stage.outerBroken?barracksTiles:outerTiles):[];
+        if(bossAlive())stage.boss._campaignCanMove=varoMayRoam();
+        const activeNames=[];
+        for(const tower of stage.towers) {
+            if(clock.view.closed && tower.hp>0 && tower.tile) {
+                tower.tile._campaignStructure=tower;
+                activeNames.push({q:tower.q,r:tower.r,text:tower.name});
+            } else forgetTower(tower);
+        }
+        state._campaignDynamicPlaceNames=activeNames;
+        if (fx && visible) fx.update({...clock.view,coverOuter,coverBarracks,feedTiles,
+            coveredTiles:[...coverOuter,...coverBarracks],outerBroken:stage.outerBroken,
+            recharge:stage.recharge&&bossAlive(),towerLayoutVersion:stage.towerLayoutVersion});
+        invalidateBoard();
+    }
+    function airWardAt(tile) {
+        if (!active) return null;
+        if (outerSet.has(tile) && outerWard()) return stage.sites.outwork;
+        if (barracksSet.has(tile) && barracksWard()) return stage.sites.barracks;
+        return null;
+    }
+    function protects(tile,unit=null) {
+        if (!airWardAt(tile)) return false;
+        if (unit) return unit.camp===guard();
+        return tile.camp===guard() || tile.installation?.campKey===guard().id || tile.fieldFortification?.campKey===guard().id;
+    }
+    function canDamage(tower,source) {
+        return fighting() && clock.view.closed && tower.hp>0 && stage.towers.includes(tower)
+            && state.currentCamp===crown() && source?.sourceCampKey===crown().id
+            && ['attack','area','air','card'].includes(source.kind)
+            && (!source.attacker || source.attacker.hp>0 && source.attacker.camp===crown());
+    }
+    function damageTower(tower,damage,source) {
+        if (!source?.action || !canDamage(tower,source)) return;
+        if (!clock.damage(tower,damage)) return;
+        fx?.towerHit?.(tower);
+        if (!tower.hp) logMessage(tower.name+'已摧毁。');
+        sync();
+    }
+    function confineCrown(tiles,placeName) {
+        for(const tile of tiles) {
+            const unit=tile.unit;
+            if(unit?.camp!==crown() || unit.hp<=0) continue;
+            wardCaptives.add(unit);
+            unit._campaignImprisoned=true;
+            unit.canAct=false;
+            unit.remainingMP=unit.displaySpeed=0;
+        }
+        if(wardCaptives.size) logMessage('护盾禁锢了复盾时仍在'+placeName+'内的王军部队。');
+    }
+    function releaseWardCaptives(restoreActions=true) {
+        for(const unit of wardCaptives) {
+            delete unit._campaignImprisoned;
+            if(!restoreActions || unit.hp<=0 || unit.tile?.unit!==unit || unit.camp!==crown()
+                || unit._imprisoned || unit._campaignCanAct===false || unit.morale<=0 || unit.isNewRecruit
+                || unit._constructionScaffold || unit._engineerScaffold || unit._martyrPrimed) continue;
+            // This turn's normal movement was held at zero by the lock. Give
+            // it back only to those still eligible, with no attack surcharge.
+            unit.remainingMP=unit.displaySpeed=unit.getEffectiveSpeed();
+            unit.canAct=!(unit._isImmobile && !getAttackableTiles(unit).length);
+        }
+        wardCaptives.clear();
+    }
+    function finishAction() {
+        const breach=clock.finishAction();
+        if (!breach || !fighting()) return false;
+        if (breach.first && bossAlive()) {
+            stage.boss._shield=stage.boss._shieldMax=stage.boss._displayShield=GRIFFIN_PERSONAL_SHIELD;
+            stage.boss._shieldTurns=999;
+        }
+        if(wardCaptives.size) {
+            releaseWardCaptives();
+            logMessage('护盾破裂，王军所受的护盾禁锢已解除。');
+            updateUI();
+        }
+        sync();
+        logMessage(stage.outerBroken
+            ?'三塔同轮摧毁，兵营护盾解除。第 '+breach.reopenRound+' 个王军回合开始时将在新位置重建。'
+            :'三塔同轮摧毁，外郭护盾解除，瓦罗仍在维持兵营护盾。');
+        if (breach.first) {
+            // Block new commands while the short scene runs, not selection
+            // or the remainder of the attack that triggered it.
+            sequence.run(async()=>{
+                if(!quiet())await delay(550,signal);
+                if(fighting())await playGriffinBreach(signal);
+            });
+        }
+        api.refreshObjectives?.();
+        return true;
+    }
+
+    function rechargeVaro({floating=true}={}) {
+        if(!bossAlive())return;
+        const boss=stage.boss, gained=Math.min(GRIFFIN_RECOVERY,GRIFFIN_PERSONAL_SHIELD-boss._shield);
+        if (!(gained>0))return;
+        boss._shield+=gained;
+        if(floating)enqueueFloatText({kind:'shield',sign:'+',x:boss.tile.x,y:boss.tile.y,value:gained,timeLeft:850},{gs:state});
+    }
+    function warnAboutReclosure() {
+        const placeName=stage.outerBroken?'近卫兵营':'狮鹫门外郭';
+        api.showHint?.('本轮结束前撤离'+placeName+'，复盾时仍在其中的王军将被禁锢。');
+    }
+    function startPlayerRound(reprisal=false) {
+        const wasClosed=clock.view.closed;
+        const wasOuter=outerWard(), wasBarracks=barracksWard();
+        const partial=wasClosed && stage.towers.some(t=>t.hp<t.maxHp);
+        const due=clock.reclosureDue(reprisal);
+        const layout=due?drawTowerLayout():null;
+        stage.recharge=false;
+        clock.beginRound({canReclose:!due || !!layout,reprisal});
+        let freshlyReclosed=false;
+        if (!wasClosed && clock.view.closed) {
+            useTowerLayout(layout);
+            if(!wasOuter&&outerWard()) {
+                logMessage('三塔在新址重建，外郭护盾恢复。');
+                confineCrown(outerTiles,'外郭');
+                freshlyReclosed=true;
+            } else if(!wasBarracks&&barracksWard()) {
+                logMessage('三塔在新址重建，兵营护盾恢复。');
+                confineCrown(barracksTiles,'兵营');
+                freshlyReclosed=true;
+            }
+            updateUI();
+        }
+        else if(due && !layout)logMessage('缺少可用的供能塔址，城防护盾未能重建。');
+        else if(partial)logMessage('三塔未在同一回合摧毁，已在原址恢复。');
+        sync();
+        if (freshlyReclosed && !reprisal && bossAlive()) {
+            const speak=sayOnce('reclosed',wardCaptives.size?'reclosedTrapped':'reclosed');
+            if(speak)sequence.run(async s=>{
+                if(!quiet())await delay(260,s);
+                await speak(s);
+            });
+        } else if (partial && bossAlive()) {
+            const speak=sayOnce('towerRestore');
+            if(speak)sequence.run(async s=>{
+                if(!quiet())await delay(220,s);
+                await speak(s);
+            });
+        }
+        if (lastOpenRound()) {
+            warnAboutReclosure();
+            if(bossAlive())sequence.run(async()=>{
+                const boss=stage.boss, destination=stage.sites.barracks;
+                if(!fighting() || !bossAlive())return;
+                let started=false;
+                const commit=()=>{
+                    if(started || !fighting() || !bossAlive())return;
+                    started=true;
+                    // Neither remaining action points nor status can veto
+                    // this story beat; they are not restored by it either.
+                    if(!recallVaro(state,boss,destination))return;
+                    stage.recharge=true;
+                    rechargeVaro({floating:false});
+                    sync();updateUI();
+                };
+                if(boss.tile!==destination && fx.recallVaro) await fx.recallVaro(boss.tile,destination,commit,signal);
+                commit();
+                const speak=stage.recharge?sayOnce('recallCharge'):null;
+                if(speak) {
+                    if(!quiet())await delay(320,signal);
+                    await speak(signal);
+                }
+            });
+        } else if(clock.view.phase===2 && !clock.view.closed) {
+            rechargeVaro();
+            updateUI();
+        }
+    }
+
+    function enterCrownTurn() {
+        // Never count the intervening Guard or Petra turn. Consume this
+        // one-off before queuing the line, not on the next tower breach.
+        const due=reprisalRound===clock.view.lastEnded+1;
+        if(due)reprisalRound=null;
+        if(!due || !canRetaliate()) {
+            startPlayerRound();
+            salvo.announce();
+            return;
+        }
+        sequence.run(async s=>{
+            if(canRetaliate())await playGriffinBattleLine('reprisal',s);
+            if(!fighting())return;
+            const retaliate=canRetaliate();
+            startPlayerRound(retaliate);
+            if(retaliate)await launchGriffinReprisal(state,stage,s);
+            if(fighting())salvo.announce();
+        });
+    }
+
+    async function opening() {
+        const watchedOpening=await playGriffinOpening(signal);
+        if (!fighting()) return;
+        const saved={...camera.view};
+        try {
+            if (!quiet()) {
+                const {outwork,barracks,camp,market}=stage.sites;
+                // Same ordinary board camera used for manual pan/zoom.
+                for (const group of [[outwork,barracks],[camp,market,...stage.towers.flatMap(t=>t.tile?[t.tile]:[])],[outwork,barracks]]) {
+                    if (!fighting()) return;
+                    const from={...camera.view};
+                    const xs=group.map(t=>t.x),ys=group.map(t=>t.y);
+                    const left=Math.min(...xs)-115,right=Math.max(...xs)+115,top=Math.min(...ys)-108,bottom=Math.max(...ys)+108;
+                    const to={x:(left+right)/2,y:(top+bottom)/2,
+                        zoom:Math.min(1.20,1000/(right-left),750/(bottom-top))};
+                    await animate(360,t=>camera.pan(from,to,t/360),signal);
+                    await delay(290,signal);
+                }
+            }
+            if (!fighting()) return;
+            visible=true;
+            sync();
+            await fx.ready?.();
+            if (!quiet() && fighting()) {
+                const from={...camera.view};
+                await animate(360,t=>camera.pan(from,saved,t/360),signal);
+            }
+        } finally {
+            if (!signal.aborted) camera.pan(saved,saved,1);
+        }
+        if (watchedOpening && fighting()) {
+            const speak=sayOnce('shieldUp');
+            if (speak) await speak(signal);
+        }
+    }
+
+    async function pauseForOrder(camp,earliest) {
+        await delay(Math.max(0,Math.ceil(earliest-now())),signal);
+        if (!fighting() || state.currentCamp!==camp) return false;
+        await waitForFactionSynergyPresentations();
+        return fighting() && state.currentCamp===camp;
+    }
+    async function waitMovement(unit) {
+        if (unit.movePath) await delay(Math.max(16,(unit.movePathStart||now())+(unit.movePathDuration||0)+24-now()),signal);
+    }
+    function petraTarget(tile) {
+        return !tile._campaignStructure && !protects(tile,tile.unit)
+            && (tile.unit?tile.unit.camp===guard():tile.isUrban && !tile.isCity && tile.camp===guard());
+    }
+    function chooseAttack(unit,goal=null) {
+        if(unit.camp===petra()) {
+            return getAttackableTiles(unit,{forAiAction:true}).filter(petraTarget)
+                .sort((a,b)=>Number(!!b.unit)-Number(!!a.unit)
+                    || Number(isLandTile(b))-Number(isLandTile(a))
+                    || (a.unit?.hp||0)-(b.unit?.hp||0))[0];
+        }
+        const list=getAttackableTiles(unit,{forAiAction:true}).filter(tile=>!tile._campaignStructure
+            && !protects(tile,tile.unit));
+        const coastal=unit.movementDomain==='naval' || unit.type==='shoreBattery';
+        const score=tile=>(goal && getCityPoolTile(tile,state.tileMap)===goal?-40:0)+(tile.unit?0:20)
+            +(coastal && tile.unit?.movementDomain==='naval'?-10:0)
+            +(goal?hexDistance(tile,goal)*3:0)+(tile.unit?.hp||0)*.01;
+        return list.sort((a,b)=>score(a)-score(b))[0];
+    }
+    async function scriptedTurn(camp) {
+        if (!fighting() || state.currentCamp!==camp) return;
+        const hadNorthRaid=garrison.raidGoals.has('griffin-north-raid');
+        const hadSouthRaid=garrison.raidGoals.has('griffin-south-raid');
+        if (camp===guard() && garrison.deploy(clock.view.round)) invalidateBoard();
+        const {raidGoals}=garrison;
+        if (!hadNorthRaid && raidGoals.has('griffin-north-raid') && bossAlive()) {
+            const speak=sayOnce('northRaid');
+            if (speak) await sequence.cinematic(async s=>{
+                if(!quiet())await delay(280,s);
+                await speak(s);
+            });
+        }
+        if (!hadSouthRaid && raidGoals.has('griffin-south-raid')) {
+            const speak=sayOnce('southRaid',unitAlive('cato')?'southRaid':'southRaidFallback');
+            if (speak) await sequence.cinematic(async s=>{
+                if(!quiet())await delay(280,s);
+                await speak(s);
+            });
+        }
+        if (!fighting() || state.currentCamp!==camp) return;
+        let earliest=now()+AI_ACTION_DELAY_MS, issued=false;
+        state.aiActing=true;
+        try {
+            const units=troops(camp).sort((a,b)=>Number(raidGoals.has(b.id))-Number(raidGoals.has(a.id)));
+            for(const unit of units) {
+                if(!fighting()) break;
+                if(!unit.canAct || unit.hp<=0 || unit.isNewRecruit) continue;
+                const raid=raidGoals.get(unit.id);
+                const goal=raid && raid.camp!==guard()?raid:null;
+                const isVaro=unit===stage.boss;
+                const ally=camp===petra();
+                const hold=HOLD.has(unit.id) || !unit.config.speed
+                    || (isVaro&&!varoMayRoam());
+                let target=chooseAttack(unit,goal);
+                if (!hold && (ally || !target || goal && getCityPoolTile(target,state.tileMap)!==goal)) {
+                    const anchor=anchors.get(unit.id);
+                    if(SENTRIES.has(unit.id) && anchor && !troops(crown()).some(u=>
+                        u.movementDomain!=='naval' && hexDistance(u.tile,anchor)<=2)) continue;
+                    // Varo only advances one hex at a time in his courtyard;
+                    // he must already be able to face a nearby Crown unit.
+                    const destination=ally?nextPetraStep(state,unit,
+                        stage.outerBroken?stage.sites.barracks:stage.sites.outwork,petraTarget)
+                        :isVaro?getMovableTiles(unit).find(tile=>
+                        hexDistance(unit.tile,tile)===1 && barracksSet.has(tile)
+                        && troops(crown()).some(enemy=>hexDistance(tile,enemy.tile)===1)):nextGuardStep(state,unit,goal,anchor,
+                        {crossSouth:goal===stage.sites.market});
+                    if(destination) {
+                        if(!(await pauseForOrder(camp,earliest))) break;
+                        if(getMovableTiles(unit).includes(destination)) {
+                            moveUnit(unit,destination);
+                            issued=true;await waitMovement(unit);earliest=now()+AI_ACTION_DELAY_MS;
+                        }
+                    }
+                    target=chooseAttack(unit,goal);
+                }
+                if (!unit.canAct || !target) continue;
+                if(!(await pauseForOrder(camp,earliest))) break;
+                const legal=chooseAttack(unit,goal);
+                if (!unit.canAct || !legal) continue;
+                if (legal.unit)attackUnit(unit,legal.unit,{forAiAction:true,holdPosition:hold||isVaro||(ally&&legal.isCity)});
+                else attackCityTile(unit,legal,{forAiAction:true,holdPosition:hold||isVaro});
+                issued=true;await waitMovement(unit);earliest=now()+AI_ACTION_DELAY_MS;
+            }
+            if(camp===guard() && fighting() && garrison.reserveType() && await pauseForOrder(camp,earliest)) {
+                if(garrison.muster()) {issued=true;earliest=now()+AI_ACTION_DELAY_MS;}
+            }
+            if(camp===guard() && fighting()) {
+                const air=planGriffinGuardAir(state,stage);
+                if(air && await pauseForOrder(camp,earliest) && executeGriffinGuardAir(air)) {
+                    issued=true;earliest=now()+AI_ACTION_DELAY_MS;
+                }
+            }
+            if(issued && fighting())await pauseForOrder(camp,earliest);
+        } finally {
+            if (!signal.aborted) {
+                state.aiActing=false;
+                clearselection({preserveInspection:true});updateUI();
+            }
+        }
+    }
+
+    function fail(reason) {
+        if(!live())return;
+        failed=true;
+        sequence.cancel();
+        state.aiActing=false;
+        queueMicrotask(()=>{if(active&&!state.gameOver)api.fail(reason);});
+    }
+    function winCheck() {
+        if(queuedCheck)return;
+        queuedCheck=true;
+        queueMicrotask(()=>{
+            queuedCheck=false;
+            if(!fighting()) return;
+            if(!troops(crown()).some(u=>!u._constructionScaffold&&!u._engineerScaffold)) {
+                fail('王军已无可作战的部队。');return;
+            }
+            if(!canAdvanceGriffin({bossDefeated,outwork:stage.sites.outwork,barracks:stage.sites.barracks,crown:crown()})) {
+                if(bossDefeated && !stage.cheated) {
+                    const speak=sayOnce('varoFallen');
+                    if(speak)sequence.run(async s=>{
+                        if(!quiet())await delay(240,s);
+                        await speak(s);
+                    });
+                }
+                return;
+            }
+            closing=true;
+            stage.result={...clock.view,supplyLost:stage.supplyLost};
+            status('gateway','completed');
+            status('supply',stage.supplyLost?'failed':'completed');
+            sequence.run(async()=>{
+                stopBattleBGM();
+                await playGriffinEnding(signal, route=>{
+                    if(!live() || !isGriffinRoute(route))return;
+                    stage.route=route;
+                    const saveProgress=!stage.cheated&&!state._irisTrial;
+                    if(saveProgress) {
+                        const previous=readProgress(IRIS_BLOOD_STORAGE_KEY).variables[GRIFFIN_ROUTE_VARIABLE];
+                        state.campaignVariables[GRIFFIN_ROUTE_VARIABLE]=persistedGriffinRoute(
+                            previous||state.campaignVariables[GRIFFIN_ROUTE_VARIABLE],route);
+                    }
+                    api.win(route==='north'?'外郭与兵营已接管。下关从内城岗哨入城。':'外郭与兵营已接管。下关从海关码头的破口入城。',{saveProgress});
+                });
+            });
+        });
+    }
+
+    return {
+        onLevelStarted() {
+            stage=state._griffinGate;camera=getBoardCamera(state);
+            stage.outerBroken=false;stage.recharge=false;
+            outerTiles=guardsIn(stage.sites.outwork);outerSet=new Set(outerTiles);
+            barracksTiles=guardsIn(stage.sites.barracks);barracksSet=new Set(barracksTiles);
+            const initialLayout=drawTowerLayout();
+            if(initialLayout)useTowerLayout(initialLayout);
+            clock=createGriffinClock(stage.towers);
+            if(!initialLayout) {
+                clock.leaveUnpowered();
+                stage.boss._shield=stage.boss._displayShield=GRIFFIN_PERSONAL_SHIELD;
+                stage.boss._shieldTurns=999;
+                logMessage('缺少可用的供能塔址，城防护盾无法建立。');
+            }
+            garrison=createGriffinGarrison(state,stage);
+            for(const unit of troops(guard())) if(unit.movementDomain!=='naval') anchors.set(unit.id,unit.tile);
+            active=true;
+            salvo=createPetraSalvo(state,{api,sequence,fighting,finishAction});
+            unbind=installCampaignCombat(state,{protects,airWardAt,canDamageStructure:canDamage,damageStructure:damageTower,
+                airWardSignature:()=>Number(outerWard())+2*Number(barracksWard()),
+                skill:salvo,showProtectedAttackDodge:true,
+                authorizeBombardment:tile=>fighting()&&tile===stage.sites.barracks&&tile.camp===guard()
+                    && stage.outerBroken&&state.currentCamp===crown(),
+                endAction:action=>{if(action?.kind!=='petraSalvo')finishAction();}});
+            stopRoyal=enableRoyal(state,sequence);
+            fx=createGriffinGateFx(state,{outwork:stage.sites.outwork,barracks:stage.sites.barracks,
+                towers:initialLayout?stage.towers:[],boss:stage.boss,signal});
+            sync();
+            sequence.run(opening);
+        },
+        onTurnStarted({camp}) {
+            if(!fighting())return;
+            if(camp===crown())enterCrownTurn();
+            else if(camp===guard()||camp===petra()) sequence.run(()=>scriptedTurn(camp),{allowInspection:true});
+        },
+        onTurnEnded({camp}) {
+            if(!fighting() || camp!==crown()) return;
+            clock.endRound();
+            stage.recharge=false;
+            if(clock.view.closed && stage.towers.some(t=>t.hp<t.maxHp)) {
+                api.showHint?.('三塔未在同回合被摧毁，下个王军回合将在原址复原。');
+            }
+            sync();
+        },
+        onUnitKilled({unitId}) {
+            if(!live())return;
+            if(Object.hasOwn(GRIFFIN_REQUIRED,unitId)) {fail(GRIFFIN_REQUIRED[unitId]+'阵亡。');return;}
+            if(unitId==='varo') {
+                bossDefeated=true;stage.recharge=false;sync();
+            }
+            winCheck();
+        },
+        onUnitMoved() { if(fighting())winCheck(); },
+        onCityCaptured({cityTile,camp}) {
+            if(!fighting())return;
+            if((cityTile===stage.sites.camp||cityTile===stage.sites.market) && camp===guard() && !stage.supplyLost) {
+                stage.supplyLost=true;
+                status('supply','failed');
+                logMessage('粮运据点曾经失守。夺回后不恢复守备挑战。');
+            }
+            winCheck();
+            if(cityTile===stage.sites.outwork && camp===crown() && !stage.outerBroken) {
+                stage.outerBroken=true;
+                reprisalRound=clock.view.round+1;
+                sync();
+                if(canRetaliate())warnAboutReclosure();
+                queueMicrotask(()=>{if(fighting())sequence.run(async()=>{if(fighting())await playGriffinOuterTaken(signal);});});
+            }
+        },
+        onSkipBattle() {
+            if(!fighting() || state.currentCamp!==crown() || state._campaignSequence || state._campaignInputLock)return 'blocked';
+            stage.cheated=true;
+            const advancePhase=clock.view.phase===1;
+            if(clock.view.closed) {
+                stage.towers.forEach(tower=>clock.damage(tower,tower.hp));
+                finishAction();
+            }
+            if(advancePhase)return 'advanced';
+            const {outwork,barracks}=stage.sites;
+            if(outwork.camp!==crown())updateDistrictColor(outwork,crown());
+            if(stage.boss.hp>0)stage.boss.applyDamage(stage.boss.maxHp+stage.boss.activeShield+1,{source:'true'});
+            if(barracks.camp!==crown())updateDistrictColor(barracks,crown());
+            winCheck();
+            return 'advanced';
+        },
+        dispose() {
+            active=false;sequence.cancel();salvo?.dispose();unbind?.();stopRoyal?.();fx?.dispose?.();
+            releaseWardCaptives(false);
+            for(const tower of stage?.towers||[])forgetTower(tower);
+            for(const {tile} of stage?.towerSites||[])delete tile._campaignReservedForTower;
+            delete state._campaignDynamicPlaceNames;
+            delete state._griffinGate;
+            delete state._campaignBlockedEdges;
+        }
+    };
+}

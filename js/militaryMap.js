@@ -5,7 +5,7 @@ import { HEX_NEIGHBORS } from '../rules/hex.js';
 import { campToKey } from '../rules/camps.js';
 import { canonicalHexEdgeKey, isWaterSurface, SURFACE_KIND } from '../rules/surfaces.js';
 import { HEX_SIZE, hexEdge, hexPath } from './config.js';
-import { axialToBoardPixel, getViewportHexCoordinates } from '../rules/boardLayout.js';
+import { axialToBoardPixel, getBorderlessPaintBounds, getViewportHexCoordinates } from '../rules/boardLayout.js';
 
 const visualGridCache = new WeakMap();
 const boundaryTopologyCache = new WeakMap();
@@ -53,12 +53,13 @@ function createVisualFiller(q, r, sourceTile, index) {
  * 返回供绘制边缘假地块和连续边界使用的视觉网格。
  * fillers 永远不会写入真实 tileMap，因此输入、寻路、触发器与序列化均看不到它们。
  */
-export function getBorderlessVisualGrid(realTiles, realTileMap) {
+export function getBorderlessVisualGrid(realTiles, realTileMap, trimRows = 0) {
     const cached = visualGridCache.get(realTiles);
-    if (cached?.realTileMap === realTileMap) return cached;
+    if (cached?.realTileMap === realTileMap && cached.trimRows === trimRows) return cached;
 
+    const bounds = Object.freeze(getBorderlessPaintBounds(realTiles, undefined, trimRows));
     const fillers = [];
-    for (const { q, r } of getViewportHexCoordinates({ includePartial: true })) {
+    for (const { q, r } of getViewportHexCoordinates({ includePartial: true, bounds })) {
         if (realTileMap.has(`${q},${r}`)) continue;
         const sourceTile = nearestRealTile(q, r, realTiles);
         if (!sourceTile) continue;
@@ -68,7 +69,7 @@ export function getBorderlessVisualGrid(realTiles, realTileMap) {
     const tiles = [...realTiles, ...fillers];
     const tileMap = new Map(realTileMap);
     for (const tile of fillers) tileMap.set(`${tile.q},${tile.r}`, tile);
-    const grid = Object.freeze({ realTileMap, tiles, tileMap, fillers });
+    const grid = Object.freeze({ realTileMap, tiles, tileMap, fillers, bounds, trimRows });
     visualGridCache.set(realTiles, grid);
     return grid;
 }

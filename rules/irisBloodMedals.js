@@ -54,7 +54,7 @@ export function applyIrisOpeningMedals(state, ids) {
             if (!unit || unit.hp <= 0 || !(unit.isCommanderUnit || unit.commander) || !hasIrisMedal(state, 1, unit.camp)) continue;
             const prev = unit.maxHp;
             const hpRatio = unit.hp / prev;
-            (unit._campaignEffects ||= []).push({ id: 'iris-medal-oath', name: '鸢尾花誓章', statMods: { hpPct: 25 } });
+            (unit._campaignEffects ||= []).push({ id: 'iris-medal-oath', irisMedalId: 1, name: '鸢尾花誓章', statMods: { hpPct: 25 } });
             unit.refreshCampaignEffectState?.();
             unit.hp = Math.max(1, Math.min(unit.maxHp, Math.round(unit.maxHp * hpRatio)));
             unit.displayHp = unit.hp;

@@ -26,8 +26,8 @@ export function buildBoardFromConfig(config, gameState) {
         : createDefaultFactions(config.factions || []);
     const campFor = (key) => campFromKey(key, { factions });
 
-    // 1) 经典布局生成半径 R 的六边形；无边布局生成画布内完整可见的真地块。
-    // 画布边缘被裁切的假地块属于纯渲染层，绝不进入 tiles / tileMap。
+    // 1) 经典布局生成半径 R 的六边形；无边布局按自定义宽高或默认画幅生成真地块。
+    // 为视觉矩形补齐的假地块属于纯渲染层，绝不进入 tiles / tileMap。
     const tiles = getPlayableBoardCoordinates({ ...board, layout })
         .map(({ q, r }) => new HexTile(q, r));
 

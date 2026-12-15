@@ -11,7 +11,7 @@ import {
 import {
     getBorderlessBoundaryTopology, getBorderlessVisualGrid, drawVisualFillerTile, drawVisualFillerTiles
 } from './militaryMap.js';
-import { capAntiAirReduction, getAntiAirReduction, resolveAntiAirCoverage } from '../rules/antiAir.js';
+import { capAntiAirReduction, getAntiAirReduction, getFieldFortification, resolveAntiAirCoverage } from '../rules/antiAir.js';
 import { getIrisDrawBaseCost } from '../rules/irisBloodMedals.js';
 import { getHistoricalCost } from '../rules/cultures.js';
 import { getRiverGate, getRiverGateOpenLane, isRiverSegmentFlooded } from '../rules/riverGate.js';
@@ -100,7 +100,7 @@ import { findCultureStrikeCaster, planCultureStrike } from '../rules/cultureStri
 import { drawCultureStrikeEffects } from './cultureStrikeFx.js';
 import { resolveAirViewState } from '../rules/airView.js';
 import { buildHexRegionContours, buildPlayableHexRange } from './rendering/hexRegionContours.js';
-import { isPlayableBoardTile } from '../rules/boardLayout.js';
+import { getDefaultBoardPaintBounds, getBorderlessTrimRows, isPlayableBoardTile } from '../rules/boardLayout.js';
 import { resolveMovementTileReveal } from './movementRegionAnimation.js';
 import { CanvasBattlefieldLayers } from './canvasBattlefieldLayers.js';
 import { battlefieldDelegation } from './rendering/delegation.js';
@@ -480,6 +480,17 @@ function _drawTerrainMaterials(targetCtx, now, { tiles, visualGrid, layeredTerra
     }
 }
 
+const defaultTerrainBounds = Object.freeze(getDefaultBoardPaintBounds());
+
+function getActiveBorderlessGrid(tiles = gameState.tiles) {
+    return getBorderlessVisualGrid(tiles, gameState.tileMap, getBorderlessTrimRows(gameState));
+}
+
+export function getTerrainPaintBounds() {
+    if (gameState.boardLayout !== 'borderless' || !gameState.tiles.length) return defaultTerrainBounds;
+    return getActiveBorderlessGrid().bounds || defaultTerrainBounds;
+}
+
 /**
  * Paint the full terrain slice into an offscreen 2D context for the Pixi
  * terrain texture. Assumes renderGame() has already synced
@@ -488,11 +499,13 @@ function _drawTerrainMaterials(targetCtx, now, { tiles, visualGrid, layeredTerra
  * options.finalizeFades: paint every fading tile at its fade TARGET color.
  * Used as the far end of the GPU terrain crossfade — the texture must show
  * the post-capture state while on-screen tiles are still mid-transition.
+ * The caller sizes the buffer to options.bounds and positions the Pixi
+ * sprite at its left/top in world space, not at the viewport's origin.
  */
 export function renderTerrainSnapshot(targetCtx, now, pixelRatio = 1, options = undefined) {
     const tiles = gameState.tiles;
     const visualGrid = gameState.boardLayout === 'borderless'
-        ? getBorderlessVisualGrid(tiles, gameState.tileMap)
+        ? getActiveBorderlessGrid(tiles)
         : null;
     const layeredTerrain = canvasBattlefieldLayers.terrainActive;
     const materialOptions = { now, reducedMotion: settings.reducedMotion === true };
@@ -512,8 +525,10 @@ export function renderTerrainSnapshot(targetCtx, now, pixelRatio = 1, options = 
         }
     }
     try {
-        targetCtx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
-        targetCtx.clearRect(0, 0, LOGICAL_W, LOGICAL_H);
+        const { left, top } = options?.bounds || visualGrid?.bounds || defaultTerrainBounds;
+        targetCtx.resetTransform();
+        targetCtx.clearRect(0, 0, targetCtx.canvas.width, targetCtx.canvas.height);
+        targetCtx.setTransform(pixelRatio, 0, 0, pixelRatio, -left * pixelRatio, -top * pixelRatio);
         _drawTerrainMaterials(targetCtx, now, { tiles, visualGrid, layeredTerrain, materialOptions, tileBaseOptions });
     } finally {
         if (restore) {
@@ -598,18 +613,20 @@ function drawRiverGateMapLabels() {
 export function renderGame() {
     return perfEnabled() ? measure('renderGame', _renderGame) : _renderGame();
 }
-function _drawBoardBorders(tiles, tileMap, districts, camps) {
+function _drawBoardBorders(tiles, tileMap, districts, camps, bounds = defaultTerrainBounds) {
     const showGrid = settings.showGrid !== false;
     if (!tiles.length || (!showGrid && !districts?.length && !camps?.length)) return;
-    const ratio = getCanvasPixelRatio();
     const previous = _boardBorderLayer;
-    // The palace extends beyond both horizontal edges of the logical viewport.
+    // Border strokes are cached in world space, including both tall/wide
+    // maps and the palace's independent horizontal overhang.
     const inset = BORDER_LAYER_PADDING + (gameState._campaignCamera?.horizontalBleed || 0);
-    const width = LOGICAL_W + inset * 2;
-    const height = LOGICAL_H + BORDER_LAYER_PADDING * 2;
+    const left = bounds.left - inset, top = bounds.top - BORDER_LAYER_PADDING;
+    const width = bounds.right - left + inset, height = bounds.bottom - top + BORDER_LAYER_PADDING;
+    const ratio = getCanvasPixelRatio();
     if (!previous || previous.tiles !== tiles || previous.tileMap !== tileMap
         || previous.tileCount !== tiles.length || previous.districts !== districts
-        || previous.camps !== camps || previous.showGrid !== showGrid || previous.ratio !== ratio || previous.inset !== inset) {
+        || previous.camps !== camps || previous.showGrid !== showGrid || previous.ratio !== ratio
+        || previous.left !== left || previous.top !== top || previous.width !== width || previous.height !== height) {
         const canvas = previous?.canvas || document.createElement('canvas');
         canvas.width = Math.round(width * ratio);
         canvas.height = Math.round(height * ratio);
@@ -620,13 +637,13 @@ function _drawBoardBorders(tiles, tileMap, districts, camps) {
             drawCampBorders(ctx, camps);
             return;
         }
-        layer.setTransform(ratio, 0, 0, ratio, inset * ratio, BORDER_LAYER_PADDING * ratio);
+        layer.setTransform(ratio, 0, 0, ratio, -left * ratio, -top * ratio);
         if (showGrid) drawAllBorders(layer, tiles, tileMap);
         drawDistrictBorders(layer, districts);
         drawCampBorders(layer, camps);
-        _boardBorderLayer = { canvas, tiles, tileMap, tileCount: tiles.length, districts, camps, showGrid, ratio, inset };
+        _boardBorderLayer = { canvas, tiles, tileMap, tileCount: tiles.length, districts, camps, showGrid, ratio, left, top, width, height };
     }
-    ctx.drawImage(_boardBorderLayer.canvas, -inset, -BORDER_LAYER_PADDING, width, height);
+    ctx.drawImage(_boardBorderLayer.canvas, left, top, width, height);
 }
 
 const _fogGradients = new WeakMap();
@@ -689,7 +706,7 @@ function _renderGame() {
     const tiles = gameState.tiles;
     for (let i = 0, len = tiles.length; i < len; i++) tiles[i].updateFadeColor(now);
     const visualGrid = gameState.boardLayout === 'borderless'
-        ? getBorderlessVisualGrid(tiles, gameState.tileMap)
+        ? getActiveBorderlessGrid(tiles)
         : null;
     syncCanvasFrameStyle(Boolean(visualGrid));
     const borderTiles = visualGrid?.tiles || tiles;
@@ -714,8 +731,9 @@ function _renderGame() {
     if (visualGrid && boardCamera && !boardCamera.floor && (screenShake.x || screenShake.y)) {
         // At a borderless edge, shorten the shake rather than reveal unpainted
         // space beyond the terrain slice (also used by the Pixi backend).
-        const topLeft = boardCamera.project(0, 0);
-        const bottomRight = boardCamera.project(LOGICAL_W, LOGICAL_H);
+        const bounds = visualGrid.bounds || defaultTerrainBounds;
+        const topLeft = boardCamera.project(bounds.left, bounds.top);
+        const bottomRight = boardCamera.project(bounds.right, bounds.bottom);
         screenShake.x = Math.max(LOGICAL_W - bottomRight.x, Math.min(-topLeft.x, screenShake.x));
         screenShake.y = Math.max(LOGICAL_H - bottomRight.y, Math.min(-topLeft.y, screenShake.y));
     }
@@ -755,7 +773,7 @@ function _renderGame() {
     const palaceBorders = boardCamera?.territoryBorders?.();
     const campNoRiver = _filterEdgesSkippingRivers(palaceBorders?.camps || campBorderEdges, riverSegments);
     _drawBoardBorders(borderTiles, borderTileMap,
-        _filterEdgesSkippingRivers(palaceBorders?.districts || districtBorderEdges, riverSegments), campNoRiver);
+        _filterEdgesSkippingRivers(palaceBorders?.districts || districtBorderEdges, riverSegments), campNoRiver, visualGrid?.bounds);
     boardCamera?.drawMovingBorders?.(ctx);
     // City health belongs to the ground, under walls, portraits and troop HUD.
     _drawCityWallFrames(ctx, now);
@@ -1287,7 +1305,8 @@ function _renderGame() {
 
     // ── 将领特效图层：top（最高图层；魂卒回魂黑烟）──
     drawFxLayer('top', ctx, now);
-    if (gameState.campaignMode) drawMapPlaceNames(ctx, gameState._campaignFactionConfig?.board, gameState.tileMap);
+    if (gameState.campaignMode) drawMapPlaceNames(ctx, gameState._campaignFactionConfig?.board,
+        gameState.tileMap, gameState._campaignDynamicPlaceNames);
 
     if (boardCamera) ctx.restore();
     // 不跟随震动的粒子更新
@@ -2495,7 +2514,7 @@ function _hexScreenShape(tile, size = HEX_SIZE) {
 
 function _getTargetingBoardClipShapes(playableOnly = false) {
     const renderTiles = !playableOnly && gameState.boardLayout === 'borderless'
-        ? getBorderlessVisualGrid(gameState.tiles, gameState.tileMap).tiles
+        ? getActiveBorderlessGrid().tiles
         : gameState.tiles;
     const cacheKey = playableOnly ? 'playable' : 'visual';
     const cached = _targetingBoardClipCache.get(renderTiles);
@@ -2654,8 +2673,9 @@ function _buildAirViewSignature(viewerCamp) {
         const vis = fog ? (isTileVisible(tile, viewerCamp, gameState) ? 1 : 0) : 1;
         visChars.push(vis);
         const af = tile.installation?.type === 'airfield' ? tile.installation.status || 'ready' : '';
-        const fort = tile.fieldFortification?.type || tile.fortification?.type || tile.fortification || '';
-        const fortCamp = tile.fieldFortification?.campKey || '';
+        const fieldFort = getFieldFortification(tile);
+        const fort = fieldFort?.type || '';
+        const fortCamp = fieldFort?.campKey || '';
         const u = tile.unit;
         if (!af && !fort && !u) continue;
         const unitToken = u
@@ -2674,6 +2694,7 @@ function _buildAirViewSignature(viewerCamp) {
         gameState.weather || '',
         isMechanicEnabled(gameState, 'fortifications') ? 1 : 0,
         isMechanicEnabled(gameState, 'airCommands') ? 1 : 0,
+        gameState._campaignCombat?.airWardSignature?.() ?? '',
         diplomacySig,
         visChars.join(''),
         tileTokens.join(';')
@@ -2778,7 +2799,8 @@ function _drawUnifiedAirViewLayer(now, session, options = {}) {
         ctx.save();
         if (clipToBoard(ctx, { shapes: session.boardClipShapes, cache: true })) {
             ctx.fillStyle = `rgba(8, 17, 21, ${(0.25 * alpha).toFixed(3)})`;
-            ctx.fillRect(-20, -20, LOGICAL_W + 40, LOGICAL_H + 40);
+            const { left, top, right, bottom } = getTerrainPaintBounds();
+            ctx.fillRect(left - 20, top - 20, right - left + 40, bottom - top + 40);
         }
         ctx.restore();
     }
@@ -3017,6 +3039,24 @@ function drawCardTargetingPreview(now) {
         unitTargets: []
     };
 
+    if (cardTargeting.cardId === 'campaign_skill') {
+        _drawTargetingRegion(preview.candidateTileKeys, now, {
+            fill: 'rgba(255,200,75,0.045)', stroke: '#ffd977', glow: '#dd9331',
+            inner: '#fff5c3', alpha: groupEntry.alpha
+        });
+        if (activeKey) {
+            const area = gameState._campaignCombat?.skill?.area(hovered) || [];
+            _drawTargetingRegion(new Set(area.map(targetingTileKey)), now, {
+                fill: 'rgba(219,61,29,0.21)', stroke: '#ff704b', glow: '#ed5a30',
+                inner: '#ffe2b7', alpha: groupEntry.alpha
+            });
+            scene.areaCenters.push({ center: { x: hovered.x, y: hovered.y }, size: HEX_SIZE,
+                active: true, time, phase: 0, color: '#ed5533', alpha: groupEntry.alpha });
+            renderTargetingPreview(ctx, scene);
+        }
+        return;
+    }
+
     const isAirSingleStrike = preview.cardId === 'air_command_strafe' || preview.cardId === 'air_command_stukaDiveBomb';
     const isAirAreaOrRecon = preview.cardId === 'air_command_bombing'
         || preview.cardId === 'air_command_recon'
@@ -3038,7 +3078,7 @@ function drawCardTargetingPreview(now) {
                     phase,
                     alpha: entry.alpha
                 });
-            } else if (active || ((tile.isCity || tile.isUrban) && canAttack(gameState, myCamp, tile.camp))) {
+            } else if (active || tile._campaignStructure || ((tile.isCity || tile.isUrban) && canAttack(gameState, myCamp, tile.camp))) {
                 scene.areaCenters.push({
                     center: { x: tile.x, y: tile.y },
                     size: HEX_SIZE * entry.scale,
@@ -3054,7 +3094,8 @@ function drawCardTargetingPreview(now) {
         if (isAirAreaOrRecon) {
             // 轰炸/侦察的合法航程边界已由外部轮廓标识，画布内只高亮实际可打击目标与当前悬停中心，
             // 避免全图 150+ 空地同时绘制准星导致帧率下降。
-            const isPriorityTarget = (tile.unit && canAttack(gameState, myCamp, tile.camp))
+            const isPriorityTarget = (preview.cardId === 'air_command_bombing' && tile._campaignStructure && canAttack(gameState, myCamp, tile._campaignStructure.camp))
+                || (tile.unit && canAttack(gameState, myCamp, tile.camp))
                 || ((tile.isCity || tile.isUrban) && canAttack(gameState, myCamp, tile.camp));
             if (active || isPriorityTarget) {
                 scene.areaCenters.push({

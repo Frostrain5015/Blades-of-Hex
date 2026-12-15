@@ -1,0 +1,97 @@
+import { drawGateTower } from './griffinGateArt.js';
+import { GRIFFIN_PERSONAL_SHIELD } from './griffinGateRules.js';
+import { campaignBossHudStyles, createCampaignBossHud } from './regentHud.js';
+
+const towerStyles=new URL('./griffinGateHud.css',import.meta.url).href;
+const clampHp=(value,max)=>Math.max(0,Math.min(max,Math.ceil(Number(value)||0)));
+
+function styleSheet(href) {
+    const link=document.createElement('link');
+    link.rel='stylesheet';link.href=href;
+    return link;
+}
+
+function varnishVaroEffects(items,boss) {
+    const shield=Math.max(0,Math.ceil(boss._shield||0));
+    if(!shield)return items;
+    const label='铁卫护盾 '+shield+' / '+(boss._shieldMax||GRIFFIN_PERSONAL_SHIELD);
+    const isNativeShield=effect=>effect.key==='aura:ironGuard';
+    if(items.some(isNativeShield)) {
+        return items.map(effect=>isNativeShield(effect)?
+            {...effect,label:effect.label+'，'+label,count:shield}:effect);
+    }
+    return [...items,{key:'griffin:shield',icon:'🛡️',label,color:'#edcc93',count:shield}];
+}
+
+export function mountGriffinGateHud(state,towers,boss) {
+    if(typeof document==='undefined')return null;
+    const slot=document.getElementById('campaignInfoBar');
+    if(!slot||document.getElementById('griffinShieldHud')||document.getElementById('griffinBossHud'))return null;
+
+    const sheets=[styleSheet(campaignBossHudStyles),styleSheet(towerStyles)];
+    const cards=document.createElement('section');
+    cards.id='griffinShieldHud';
+    cards.setAttribute('aria-label','供能塔耐久');
+    const meters=towers.map((tower,index)=>{
+        const card=document.createElement('div');
+        card.className='griffin-tower';
+        card.innerHTML=`<canvas class="griffin-tower-glyph" width="72" height="76" aria-hidden="true"></canvas>
+            <div class="griffin-tower-track" role="meter" aria-valuemin="0">
+                <span class="griffin-tower-fill"></span>
+                <span class="griffin-tower-value iris-hp-numerals"></span>
+            </div>`;
+        const meter=card.querySelector('.griffin-tower-track');
+        meter.setAttribute('aria-label','供能塔 '+(index+1)+' 耐久');
+        cards.append(card);
+        const art=card.querySelector('canvas').getContext('2d');
+        const value=card.querySelector('.griffin-tower-value');
+        let lastValue='',lastArt='';
+        return {
+            sync() {
+                const max=tower.maxHp, hp=clampHp(tower.hp,max), live=hp>0;
+                const artKey=live+'|'+tower.tile?.surface;
+                if(art && lastArt!==artKey) {
+                    lastArt=artKey;
+                    art.setTransform(1,0,0,1,0,0);art.clearRect(0,0,72,76);
+                    art.setTransform(1.14,0,0,1.14,36,53);
+                    const tile={x:0,y:0,surface:tower.tile?.surface};
+                    drawGateTower(art,{...tower,tile},index,{closed:true,now:0,quiet:true,hit:0,repair:0,spawn:0});
+                }
+                const text=hp+' / '+max;
+                if(text===lastValue)return;
+                lastValue=text;
+                card.dataset.full=String(live);
+                meter.style.setProperty('--remaining',String(max>0?hp/max:0));
+                value.textContent=text;
+                meter.setAttribute('aria-valuemax',String(max));
+                meter.setAttribute('aria-valuenow',String(hp));
+                meter.setAttribute('aria-valuetext',text);
+            }
+        };
+    });
+    const bossView=boss?createCampaignBossHud(state,boss,{
+        id:'griffinBossHud',name:'瓦罗',title:'奥雷利亚王国近卫军统领',includeStyle:false,
+        decorateEffects:varnishVaroEffects
+    }):null;
+    let active=cards;
+    slot.append(...sheets,active);
+    for(const meter of meters)meter.sync();
+    return {
+        get root(){return active;},
+        sync(view) {
+            if(!view)return;
+            // A broken outer circuit is not a fully exposed Varo: the
+            // independent barracks ward still stands until the outer falls.
+            const protectedBarracks = view.coverBarracks?.length > 0;
+            const showBoss = bossView && !view.closed && view.outerBroken!==false && !protectedBarracks;
+            const next=showBoss?bossView.root:cards;
+            if(next===cards)meters.forEach(meter=>meter.sync());
+            else bossView.sync();
+            if(next!==active){active.replaceWith(next);active=next;}
+        },
+        dispose() {
+            cards.remove();bossView?.dispose();
+            for(const link of sheets)link.remove();
+        }
+    };
+}

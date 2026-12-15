@@ -8,7 +8,7 @@ export function insignia(a) {
 
 // The two positions belong to this briefing. Only validated medal IDs are
 // handed to the battle; empty positions never become phantom awards.
-export function bindMedalRack(panel, stageId, unlocked, onPermanentChange) {
+export function bindMedalRack(panel, stageId, unlocked, onPermanentChange, { reviewOnly = false } = {}) {
     const trial = canTrialMedals(stageId);
     const available = medals.filter(a => trial || unlocked.includes(a.id));
     const byId = new Map(available.map(a => [a.id,a]));
@@ -47,7 +47,7 @@ export function bindMedalRack(panel, stageId, unlocked, onPermanentChange) {
                 : `<span class="socket-empty" aria-hidden="true">${i ? 'Ⅱ' : 'Ⅰ'}</span>拖入勋章`;
         });
         for (const btn of medalsInTray) btn.setAttribute('aria-pressed', String(slots.includes(+btn.dataset.wear)));
-        notice.textContent = !trial ? '' : slots.some(id => id && !unlocked.includes(id))
+        notice.textContent = reviewOnly ? '本地审阅版 · 可试戴全部勋章，不写入正式进度。' : !trial ? '' : slots.some(id => id && !unlocked.includes(id))
             ? '本局试戴未获授的勋章，不计入战役进度。' : '本关可试戴全部勋章。';
     }
 

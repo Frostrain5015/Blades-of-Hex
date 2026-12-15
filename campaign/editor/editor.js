@@ -12,7 +12,9 @@ import {
 } from '../../js/HexTile.js';
 import { getBorderlessVisualGrid, drawVisualFillerTiles } from '../../js/militaryMap.js';
 import { getBoardCamera, resetBoardCamera } from '../../js/boardCamera.js';
-import { isPointInBoardHex } from '../../rules/boardLayout.js';
+import {
+    isPointInBoardHex, BOARD_DIMENSIONS_MIN, BOARD_DIMENSIONS_MAX, DEFAULT_BORDERLESS_DIMENSIONS
+} from '../../rules/boardLayout.js';
 import { CanvasBattlefieldLayers } from '../../js/canvasBattlefieldLayers.js';
 import {
     createDefaultLevel, normalizeLevel, validateLevel,
@@ -311,6 +313,7 @@ function mutate(fn, { snapshot = true, rebuildPanels = true } = {}) {
 function rebuildPreview() {
     // 只替换预览的地块数据，保持宿主不变。普通落笔与撤销沿用视野，布局变化才复位。
     buildBoardFromConfig(config, preview);
+    preview.board = config.board;
     const nextCamera = getBoardCamera(preview);
     if (nextCamera !== editorCamera) {
         cancelGesture();
@@ -426,7 +429,7 @@ function render() {
 
 function drawPreview() {
     const visualGrid = preview.boardLayout === BOARD_LAYOUT.BORDERLESS
-        ? getBorderlessVisualGrid(preview.tiles, preview.tileMap)
+        ? getBorderlessVisualGrid(preview.tiles, preview.tileMap, config.board.trimVerticalFillerRows)
         : null;
     canvas.classList.toggle('borderless-board', Boolean(visualGrid));
     const borderTiles = visualGrid?.tiles || preview.tiles;
@@ -1102,6 +1105,7 @@ function buildBoardTools() {
     secRadius.appendChild(selectRow('地图布局', config.board.layout, BOARD_LAYOUT_LABELS, value => {
         mutate(c => {
             c.board.layout = value;
+            if (value !== BOARD_LAYOUT.BORDERLESS) delete c.board.dimensions;
             riverDraft = null;
             pruneOutOfBoard();
         });
@@ -1116,7 +1120,31 @@ function buildBoardTools() {
         }, { min: BOARD_RADIUS_MIN, max: BOARD_RADIUS_MAX, step: 1 }));
         secRadius.appendChild(hint('经典模式仅生成半径内地块；标准对局与旧战役均保持此布局。'));
     } else {
-        secRadius.appendChild(hint('画布内完整六角格均为可玩地块；边缘残缺格仅视觉填充，不能点击、编辑或作为移动与触发器目标。'));
+        secRadius.appendChild(checkRow('自定义宽高', Boolean(config.board.dimensions), enabled => {
+            mutate(c => {
+                if (enabled) {
+                    c.board.dimensions = { ...DEFAULT_BORDERLESS_DIMENSIONS };
+                    delete c.board.axialBounds;
+                } else delete c.board.dimensions;
+                riverDraft = null;
+                pruneOutOfBoard();
+            });
+        }));
+        if (config.board.dimensions) {
+            const dimensionRange = { min: BOARD_DIMENSIONS_MIN, max: BOARD_DIMENSIONS_MAX, step: 1 };
+            for (const [axis, label] of [['columns', '列数'], ['rows', '行数']]) {
+                secRadius.appendChild(numRow(label, config.board.dimensions[axis], v => {
+                    mutate(c => {
+                        c.board.dimensions[axis] = Math.max(BOARD_DIMENSIONS_MIN, Math.min(BOARD_DIMENSIONS_MAX, Math.round(v)));
+                        riverDraft = null;
+                        pruneOutOfBoard();
+                    });
+                }, dimensionRange));
+            }
+            secRadius.appendChild(hint('每行列数相同，奇数行错开半格。总可玩格数＝列数×行数；边缘补色不可落子。'));
+        } else {
+            secRadius.appendChild(hint('画布内完整六角格均为可玩地块；边缘残缺格仅视觉填充，不能点击、编辑或作为移动与触发器目标。'));
+        }
     }
     secRadius.appendChild(checkRow('显示坐标', showCoords, v => { showCoords = v; render(); }));
     wrap.appendChild(secRadius);

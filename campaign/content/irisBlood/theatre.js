@@ -8,7 +8,7 @@ const canFade = () => !settings.reducedMotion && !globalThis.matchMedia?.('(pref
 
 const portraits = {
     阿德里安: '阿德里安', 马库斯: '百夫长', 阿格利乌斯: '狂战士',
-    卡托: '尚书', 塞维鲁: '谋士', 近卫校官: 'NPC男', 塞维鲁的近卫骑兵长: 'NPC男'
+    卡托: '尚书', 瓦罗: '铁卫', 塞维鲁: '谋士', 近卫校官: 'NPC男', 塞维鲁的近卫骑兵长: 'NPC男'
 };
 
 // Block the speaking cast once per scene. No per-line insertion, movement,
@@ -19,7 +19,7 @@ function placePeople(container, scene, beats) {
         const file = portrait || portraits[name];
         if (name && file && !cast.has(name)) cast.set(name, file);
     }
-    const enemy = ['塞维鲁', '塞维鲁的近卫骑兵长'].find(name => cast.has(name));
+    const enemy = ['塞维鲁', '塞维鲁的近卫骑兵长', '瓦罗'].find(name => cast.has(name));
     const ensemble = scene === 'battle' && cast.size > 2;
     if (ensemble && enemy) {
         const art = cast.get(enemy); cast.delete(enemy); cast.set(enemy, art);
@@ -40,7 +40,7 @@ function placePeople(container, scene, beats) {
             actor.dataset.slot = 'solo';
         } else if (name === '阿德里安') {
             actor.dataset.slot = 'lead';
-        } else if (name === '塞维鲁' || name === '近卫校官' || (scene === 'investiture' && name === '阿格利乌斯')) {
+        } else if (name === enemy || name === '近卫校官' || (scene === 'investiture' && name === '阿格利乌斯')) {
             actor.dataset.slot = 'right';
         } else {
             actor.dataset.slot = 'ally';
@@ -63,7 +63,7 @@ function placePeople(container, scene, beats) {
 // The regent's measured challenge and Marcus's quiet question at the ceremony
 // are rhetorical. Punctuation in narration or stage directions never shakes.
 function accentLine(frame, beat) {
-    if (!beat.name || !/[！？!?]/u.test(beat.text || '') || [106, 308].includes(beat.cut)) return;
+    if (beat.quiet || !beat.name || !/[！？!?]/u.test(beat.text || '') || [106, 308].includes(beat.cut)) return;
     if (!settings.screenShake || settings.reducedMotion || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const amplitude = /[！!]/u.test(beat.text) ? 4 : 2;
     return frame.animate?.([
@@ -105,13 +105,14 @@ export function createTheatreCurtain(signal) {
 }
 
 /** A visual novel frame, or a low dialogue strip over the live battlefield. */
-export function playTheatre({ title = '', subtitle = '', scene = 'neutral', beats = [], signal, onBeat, allowSkip = true, autoAdvanceMs = 0, sharedCurtain } = {}) {
+export function playTheatre({ title = '', subtitle = '', scene = 'neutral', beats = [], signal, onBeat, allowSkip = true, autoAdvanceMs = 0, sharedCurtain, choices = [] } = {}) {
     if (signal?.aborted || !beats.length || typeof document === 'undefined') return Promise.resolve();
     return new Promise(resolve => {
         const host = document.createElement('div');
         const root = host.attachShadow({ mode: 'open' });
         const battle = scene === 'battle';
-        const skippable = allowSkip && !battle;
+        const deciding = choices.length > 0;
+        const skippable = allowSkip && !battle && !deciding;
         host.className = 'iris-theatre';
         host.dataset.scene = scene;
         if (sharedCurtain) host.style.cssText = 'position:fixed;inset:0;z-index:2147483645;background:#000';
@@ -143,8 +144,30 @@ export function playTheatre({ title = '', subtitle = '', scene = 'neutral', beat
         }
         const light = placePeople($('.people'), scene, beats);
         const previous = document.activeElement;
-        let index = 0, closed = false, busy = false, holding = false, shake, stopVoice;
+        let index = 0, closed = false, busy = false, holding = false, shake, stopVoice, choice;
         const {cover, uncover, fade} = sharedCurtain ?? createTheatreCurtain(signal);
+        // A one-beat decision has no "next" or implicit default. Park focus
+        // on the question so a player holding Enter cannot choose a route.
+        const buttons = choices.map(({id, label, detail}) => {
+            const button = document.createElement('button');
+            button.dataset.route = id;
+            const action = document.createElement('strong'), note = document.createElement('span');
+            action.textContent = label;
+            note.textContent = detail;
+            button.append(action, note);
+            button.onclick = () => {
+                if (closed || busy || holding) return;
+                choice = id;
+                void closeScene();
+            };
+            return button;
+        });
+        if (deciding) {
+            main.classList.add('decision');
+            article.tabIndex = -1;
+            $('footer').replaceChildren(...buttons);
+        }
+        const focusTarget = deciding ? article : next;
         function stopLine() {
             shake?.cancel();
             stopVoice?.();
@@ -158,12 +181,14 @@ export function playTheatre({ title = '', subtitle = '', scene = 'neutral', beat
             host.remove();
             if (!sharedCurtain) uncover();
             previous?.focus?.({ preventScroll: true });
-            resolve();
+            resolve(signal?.aborted ? undefined : choice);
         }
         function show() {
             stopLine();
             const beat = beats[index];
             host.dataset.cut = String(beat.cut ?? index);
+            main.classList.toggle('wide', !!beat.wide);
+            $('.people').setAttribute('aria-hidden',String(!!beat.wide));
             main.classList.toggle('silent-beat', !!beat.silent);
             $('.dialogue').hidden = !!beat.silent;
             const staging = onBeat?.(beat, index);
@@ -210,13 +235,26 @@ export function playTheatre({ title = '', subtitle = '', scene = 'neutral', beat
             if (!closed) finish();
         }
         function advance() {
-            if (closed || busy || holding || autoAdvanceMs>0) return;
+            if (closed || busy || holding || deciding || autoAdvanceMs>0) return;
             if (++index >= beats.length) void closeScene();
             else show();
         }
         function keys(e) {
             e.stopImmediatePropagation();
             if (busy || main.classList.contains('silent-beat')) { e.preventDefault(); return; }
+            if (deciding) {
+                const position = buttons.indexOf(root.activeElement);
+                if (['Tab','ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)) {
+                    e.preventDefault();
+                    const backward = e.key === 'Tab' ? e.shiftKey : ['ArrowUp','ArrowLeft'].includes(e.key);
+                    const from = position < 0 && backward ? 0 : position;
+                    buttons[(from + (backward ? -1 : 1) + buttons.length) % buttons.length].focus();
+                } else if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    if (!e.repeat) buttons[position]?.click();
+                }
+                return;
+            }
             if (e.key === 'Tab') {
                 e.preventDefault();
                 (skip && root.activeElement === next ? skip : next).focus({ preventScroll: true });
@@ -237,9 +275,9 @@ export function playTheatre({ title = '', subtitle = '', scene = 'neutral', beat
         window.addEventListener('keydown', keys, true);
         function reveal() {
             show();
-            if (!closed && !main.classList.contains('silent-beat')) next.focus({ preventScroll: true });
+            if (!closed && !main.classList.contains('silent-beat')) focusTarget.focus({ preventScroll: true });
         }
-        if (battle || (!sharedCurtain && !canFade())) {
+        if (battle || (!plate && !sharedCurtain && !canFade())) {
             document.body.append(host);
             reveal();
             if (autoAdvanceMs>0) void delay(autoAdvanceMs,signal).then(finish);
@@ -255,7 +293,7 @@ export function playTheatre({ title = '', subtitle = '', scene = 'neutral', beat
                     link.addEventListener('error',done,{once:true});
                 });
                 document.body.append(host);
-                const artReady = sharedCurtain ? plate?.decode?.().catch(() => { plate.remove(); }) : undefined;
+                const artReady = plate?.decode?.().catch(() => { plate.remove(); });
                 await Promise.race([Promise.all([cssReady,artReady]),delay(sharedCurtain ? 750 : 450,signal)]);
                 if (closed) return;
                 // Fill the text before the first visible frame; focus/inputs
@@ -266,7 +304,7 @@ export function playTheatre({ title = '', subtitle = '', scene = 'neutral', beat
                 if (closed) return;
                 uncover();
                 busy = false;
-                next.focus({ preventScroll: true });
+                focusTarget.focus({ preventScroll: true });
             })();
         }
     });

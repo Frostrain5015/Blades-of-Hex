@@ -21,11 +21,11 @@ try {
     await ready();
     assert.equal(page.url(), base + '/iris-blood');
     assert.equal(await page.locator('.stars').textContent(), '☆☆☆');
-    assert.equal(await page.locator('.titles h2').textContent(), '王冠之重');
+    assert.equal(await page.locator('.titles h2').textContent(), '铁花不开');
     assert.equal(await page.locator('.general').count(), 5);
     assert.deepEqual(resources.filter(p => p.includes('/img/campaign/atlas/')), ['/img/campaign/atlas/chart.webp']);
     // In particular, adding a shared game-rules import here used to pull the engine into the Vite entry.
-    assert.equal(resources.some(p => /\/(?:js\/main|campaign\/runtime\/|assets\/(?:campaign-runtime|game-|pixi|iris-16))/.test(p)), false);
+    assert.equal(resources.some(p => /\/(?:js\/main|campaign\/runtime\/|assets\/(?:campaign-runtime|game-|pixi|iris-(?:14|16)))/.test(p)), false);
 
     // Every geographic marker remains selectable, including the exercise near the main party.
     const inaccessible = await page.locator('.loc:not(.small)').evaluateAll(buttons => buttons
@@ -42,7 +42,7 @@ try {
     await page.click('#case');
     assert.equal(await page.locator('.medal-slot.empty').count(), 8);
     await page.keyboard.press('Escape');
-    for (let i = 0; i < 15; ++i) await page.click('#prev');
+    for (let i = 0; i < 13; ++i) await page.click('#prev');
     for (const [i, scenario] of scenarios.entries()) {
         assert.equal(await page.locator('.titles h2').textContent(), scenario.title);
         assert.equal(await page.locator('.loc.selected').count(), 1);
@@ -51,7 +51,7 @@ try {
         if (i !== scenarios.length - 1) await page.click('#next');
     }
     await page.click('#enter');
-    assert.equal(await page.locator('.titles h2').textContent(), '王冠之重');
+    assert.equal(await page.locator('.titles h2').textContent(), '铁花不开');
     for (const region of ['ford', 'pe', 'ak']) {
         await page.click('[data-place="' + region + '"]');
         if (await page.locator('#geo').getAttribute('data-base') !== region) {
@@ -71,6 +71,7 @@ try {
     const legacy = { scenarioStars: { 'bi-t1-sheath': 3 } };
     const profile = { schemaVersion: 2, campaigns: { [oldKey]: legacy } };
     const seed = async () => {
+        if(!page.url().endsWith('#16'))await page.goto(base + '/iris-blood#16');
         await page.evaluate(([key, value]) => localStorage.setItem(key, JSON.stringify(value)), [profileKey, profile]);
         await page.reload();
         await ready();
@@ -98,7 +99,6 @@ try {
     assert.equal(await page.locator('[data-wear][aria-pressed=true]').count(), 2);
     assert.match(await page.locator('.medal-count').innerText(), /先卸下/);
     await page.keyboard.press('Escape');
-    await page.click('#enter');
     await page.click('#enter');
     const brief = await page.locator('#drawer').innerText();
     for (const line of ['任务目标', '击败塞维鲁', '塞维鲁仍然在负隅顽抗，率领王国军彻底击败他。', '紫绒椅旁', '勋章配置', '敌人详情']) {
@@ -191,7 +191,7 @@ try {
             requests.push('stage');
             return route.fulfill({ contentType: 'text/html', body: '<body>Stage handoff</body>' });
         });
-        await frost.goto(base + '/iris-blood');
+        await frost.goto(base + '/iris-blood#16');
         await frost.locator('#retryProfile').waitFor();
         assert.equal(await frost.locator('#enter').count(), 0, 'unread cloud saves are not treated as fresh profiles');
         if (resources.includes('/js/playerProfile.js')) {
@@ -216,7 +216,6 @@ try {
         await frost.click('[data-wear="5"]');
         await frost.click('[data-wear="1"]');
         await frost.keyboard.press('Escape');
-        await frost.click('#enter');
         await frost.click('#enter');
         await frost.click('[data-wear="1"]');
         await frost.click('[data-wear="10"]');

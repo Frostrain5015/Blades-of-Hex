@@ -9,6 +9,7 @@
     "build": "vite build",
     "build:itch": "vite build --mode itch",
     "preview": "vite preview --host 127.0.0.1",
+    "review:iris14": "vite --mode iris14-review --host 127.0.0.1 --port 4184 --strictPort",
     "typecheck": "tsc -p tsconfig.rendering.json --pretty false",
     "setup": "npm install --production && node server.js",
     "generate-cert": "node generate-cert.js",
@@ -18,8 +19,9 @@
     "build-admin-exe": "pkg admin/admin-server.js -t node18-win-x64 -o BladesOfHex-Admin.exe",
     "test": "node test/run-all.mjs",
     "test:quick": "node test/run-all.mjs --quick",
-    "test:board-camera": "node --test test/boardCamera.test.mjs test/pixiBattlefieldRenderer.test.mjs && node test/boardCamera-live.mjs && node test/editor-camera.mjs",
+    "test:board-camera": "node --test test/boardCamera.test.mjs test/borderlessDimensions.test.mjs test/pixiBattlefieldRenderer.test.mjs && node test/boardCamera-live.mjs && node test/editor-camera.mjs && node test/borderlessDimensions-live.mjs",
     "test:iris": "node --test test/irisBloodContract.test.mjs test/irisBlood-cato.test.mjs && node test/irisBlood-atlas.mjs && node test/irisBlood-route.mjs && node test/irisBlood-sortie.mjs && node test/irisBlood-whisper.mjs && node test/irisBlood-finale.mjs && node test/irisBlood-camera.mjs && node test/irisBlood-effects.mjs && node test/irisBlood-theatre.mjs && node test/irisBlood-overlay.mjs && node test/irisBlood-regent.mjs && node test/irisBlood-walls.mjs && node test/irisBlood-observer.mjs && node test/irisBlood-cato-cap.mjs && node test/irisBlood-phase-skip.mjs",
+    "test:iris14": "node --test test/campaignCombat.test.mjs test/irisBlood-griffin.test.mjs && node test/campaignCombat-live.mjs && node test/irisBlood-griffin-atlas.mjs && node test/irisBlood-griffin.mjs && node test/irisBlood-griffin-theatre.mjs && node test/irisBlood-griffin-effects.mjs && node test/irisBlood-griffin-guards.mjs && node test/irisBlood-griffin-medal.mjs && node test/irisBlood-griffin-strikes.mjs && node test/irisBlood-passives.mjs && node test/irisBlood-griffin-dodge.mjs && node test/irisBlood-griffin-air.mjs && node test/irisBlood-griffin-air-reprisal.mjs && node test/irisBlood-griffin-salvo.mjs && node test/irisBlood-griffin-trim.mjs",
     "test:qixue": "node --test test/qixue.test.mjs && node test/qixue-effects.mjs",
     "selfplay": "node tools/runSelfPlay.mjs"
   },

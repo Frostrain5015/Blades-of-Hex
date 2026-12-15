@@ -7,8 +7,9 @@
 import {
     BOARD_LAYOUT,
     axialToBoardPixel,
+    getBorderlessPaintBounds,
+    getBorderlessTrimRows,
     getViewportHexCoordinates,
-    isBoardHexFullyVisible,
     isPlayableBoardTile,
     normalizeBoardLayout
 } from '../../rules/boardLayout.js';
@@ -273,12 +274,13 @@ function nearestRealTileDto(q, r, realTiles) {
     return best;
 }
 
-function buildBorderlessFillers(realTiles, realKeySet) {
+function buildBorderlessFillers(realTiles, realKeySet, trimRows) {
     if (!realTiles.length) return [];
     const fillers = [];
-    for (const coordinate of getViewportHexCoordinates({ includePartial: true })) {
+    const bounds = getBorderlessPaintBounds(realTiles, BOARD_RULES, trimRows);
+    for (const coordinate of getViewportHexCoordinates({ includePartial: true, bounds })) {
         const key = tileKey(coordinate.q, coordinate.r);
-        if (realKeySet.has(key) || isBoardHexFullyVisible(coordinate.q, coordinate.r)) continue;
+        if (realKeySet.has(key)) continue;
         const source = nearestRealTileDto(coordinate.q, coordinate.r, realTiles);
         if (!source) continue;
         const center = axialToBoardPixel(coordinate.q, coordinate.r);
@@ -861,7 +863,7 @@ export function buildBattlefieldSnapshot(gameState, options = {}) {
     const playableKeySet = new Set(playableEntries.map(entry => entry.key));
     const realTiles = playableEntries.map(entry => buildRealTileDto(entry, gameState, viewerCampKey, options));
     const fillers = layout === BOARD_LAYOUT.BORDERLESS
-        ? buildBorderlessFillers(realTiles, playableKeySet)
+        ? buildBorderlessFillers(realTiles, playableKeySet, getBorderlessTrimRows(gameState))
         : [];
     const renderTiles = [...realTiles, ...fillers].sort((left, right) => compareTileKeys(left.key, right.key));
     const renderKeys = renderTiles.map(tile => tile.key);

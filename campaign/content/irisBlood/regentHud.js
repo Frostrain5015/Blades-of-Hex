@@ -1,26 +1,27 @@
 import { buildUnitEffectItems } from '../../../js/effectItems.js';
 
-// The campaign slot stays in the layout: no new row above the board, and no
-// overlap with selection HUD, camera, cutscenes, or the two tool buttons.
-export function mountRegentHud(state, boss) {
-    if (typeof document === 'undefined' || state.campaignId !== 'iris-blood' || state.scenarioId !== 'iris-16'
-        || boss?.id !== 'severus' || document.getElementById('regentHud')) return null;
-    const slot = document.getElementById('campaignInfoBar');
-    if (!slot) return null;
-    const hud = document.createElement('section');
-    hud.id = 'regentHud';
-    hud.setAttribute('aria-label', '塞维鲁');
-    hud.innerHTML = `<link rel="stylesheet" href="${new URL('./regentHud.css', import.meta.url).href}">
-        <strong class="regent-name"><img class="regent-faction-flag" alt=""><span class="regent-name-label">塞维鲁</span></strong>
-        <span class="regent-title">奥雷利亚王国摄政</span>
-        <div class="regent-track" role="meter" aria-label="塞维鲁生命" aria-valuemin="0">
+export const campaignBossHudStyles=new URL('./regentHud.css',import.meta.url).href;
+
+// One shared view so bosses use the same flag, typography and status row.
+// The caller chooses when the view belongs in the campaign slot.
+export function createCampaignBossHud(state,boss,{id,name,title,includeStyle=true,decorateEffects=items=>items}) {
+    const hud=document.createElement('section');
+    hud.id=id;
+    hud.setAttribute('aria-label',name);
+    hud.innerHTML=`${includeStyle?'<link rel="stylesheet" href="'+campaignBossHudStyles+'">':''}
+        <strong class="regent-name"><img class="regent-faction-flag" alt=""><span class="regent-name-label"></span></strong>
+        <span class="regent-title"></span>
+        <div class="regent-track" role="meter" aria-valuemin="0">
             <div class="regent-fill"></div>
             <span class="regent-value"></span>
             <span class="regent-percent"></span>
         </div>
         <div class="regent-effects" role="group" aria-label="当前效果"></div>`;
+    hud.querySelector('.regent-name-label').textContent=name;
+    hud.querySelector('.regent-title').textContent=title;
     const flag = hud.querySelector('.regent-faction-flag');
     const track = hud.querySelector('.regent-track');
+    track.setAttribute('aria-label',name+'生命');
     const value = hud.querySelector('.regent-value');
     const percent = hud.querySelector('.regent-percent');
     const icons = hud.querySelector('.regent-effects');
@@ -51,8 +52,8 @@ export function mountRegentHud(state, boss) {
         }
         // Only unit effects, never terrain, weather, the rank or passive stats.
         // Statuses may change with no HP delta and without selecting the regent.
-        const effects = boss.hp > 0 ? buildUnitEffectItems(boss, state) : [];
-        const signature = effects.map(e => [e.key, e.icon, e.color, e.count].join(':')).join('|');
+        const effects = boss.hp > 0 ? decorateEffects(buildUnitEffectItems(boss,state),boss) : [];
+        const signature = effects.map(e => [e.key,e.icon,e.color,e.count,e.label].join(':')).join('|');
         if (signature === lastEffects) return;
         lastEffects = signature;
         icons.replaceChildren(...effects.map(effect => {
@@ -71,6 +72,16 @@ export function mountRegentHud(state, boss) {
         }));
     }
     sync();
-    slot.append(hud);
-    return { sync, dispose: () => hud.remove() };
+    return {root:hud,sync,dispose:()=>hud.remove()};
+}
+
+// The palace keeps its existing ID, placement, and transition behavior.
+export function mountRegentHud(state,boss) {
+    if(typeof document==='undefined'||state.campaignId!=='iris-blood'||state.scenarioId!=='iris-16'
+        ||boss?.id!=='severus'||document.getElementById('regentHud'))return null;
+    const slot=document.getElementById('campaignInfoBar');
+    if(!slot)return null;
+    const view=createCampaignBossHud(state,boss,{id:'regentHud',name:'塞维鲁',title:'奥雷利亚王国摄政'});
+    slot.append(view.root);
+    return view;
 }

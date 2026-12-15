@@ -62,11 +62,6 @@ const STATE_PROVIDERS = [
         resolve: (unit, gameState, time) => (unit.commander === 'astrologer' && gameState
             && gameState.weatherLockUntil > 0 && getRoundIndex(gameState) < gameState.weatherLockUntil)
             ? { glyph: '🔮', font: `bold 12px ${EMOJI_FONT}`, color: `rgba(180,160,255,${0.5 + _pulse(time, 3) * 0.3})`, shadowColor: '#ffd700', shadowBlur: 6 } : null
-    },
-    {
-        id: 'newRecruit',
-        resolve: unit => unit.isNewRecruit
-            ? { glyph: 'NEW', color: 'rgba(255,255,120,0.75)', font: 'bold 9px Arial' } : null
     }
 ];
 

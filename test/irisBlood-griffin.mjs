@@ -1,0 +1,384 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'vite';
+import { launchBrowser } from './lib/helpers.mjs';
+
+const vite=await createServer({mode:'iris14-review',cacheDir:'.tmp-iris/vite-griffin',
+    server:{port:0,host:'127.0.0.1',hmr:false},logLevel:'error'});
+await vite.listen();
+let browser;
+try {
+    browser=await launchBrowser();
+    const page=await browser.newPage({viewport:{width:1440,height:900},reducedMotion:'reduce'});
+    page.setDefaultTimeout(50000);
+    const errors=[];
+    page.on('pageerror',error=>{errors.push(error.message);console.error(error);});
+    const url=vite.resolvedUrls.local[0]+'iris-blood?stage=iris-14';
+    const scene=key=>page.locator('.iris-theatre[data-scene="'+key+'"]');
+    const ready=()=>page.waitForFunction(()=>!document.querySelector('.iris-sequence-lock'));
+    const next=()=>scene('battle').locator('.next').click();
+    const readCuts=async(...cuts)=>{
+        for(const cut of cuts) {
+            await page.locator('.iris-theatre[data-cut="'+cut+'"]').waitFor();
+            await next();
+        }
+        await ready();
+    };
+    await page.goto(url,{waitUntil:'domcontentloaded'});
+    await scene('griffin-gate').locator('.skip').click();
+    await ready();
+    const setup=await page.evaluate(async()=>{
+        const {gameState:s}=await import('/js/state.js');
+        const gl=await import('/js/gameLogic.js');
+        const rf=await import('/rules/citySiege.js');
+        const {on}=await import('/js/eventBus.js');
+        const {getBoardCamera}=await import('/js/boardCamera.js');
+        const {campaignProtected,withCampaignCombatAction,damageCampaignStructure}=await import('/rules/campaignCombat.js');
+        const {hexDistance}=await import('/rules/hex.js');
+        const {canUnitOccupyTile,isLandDeploymentTile,resolveMovementStep}=await import('/rules/movement.js');
+        const {canBuildBunkerAt,canBuildFieldFortificationAt}=await import('/rules/construction.js');
+        const {canAirCommandAirdropAt}=await import('/rules/airCommands.js');
+        const {resolveTargetingPreview,isResolvedTargetingCandidate}=await import('/rules/targeting.js');
+        const {Unit}=await import('/js/Unit.js');
+        const find=id=>s.tiles.find(t=>t.unit?.id===id)?.unit;
+        const at=(q,r)=>s.tileMap.get(q+','+r);
+        const place=(unit,tile)=>{
+            if(!tile || tile.unit && tile.unit!==unit)throw Error('Occupied fixture hex '+tile?.q+','+tile?.r);
+            unit.tile.unit=null;unit.tile=tile;tile.unit=unit;
+        };
+        const gate=s._griffinGate, {outwork,barracks}=gate.sites;
+        const refs=[...gate.towers], layout=()=>gate.towers.map(t=>t.siteId);
+        const reserved=gate.towerSites.map(site=>site.tile);
+        const vacantFireHex=(unit,target)=>{
+            if(gl.getAttackableTiles(unit).includes(target)) return unit.tile;
+            return s.tiles.filter(tile=>!tile.unit && !tile.isCity && canUnitOccupyTile(unit,tile,s)
+                && hexDistance(tile,target)<=unit.getEffectiveRange())
+                .sort((a,b)=>hexDistance(a,target)-hexDistance(b,target))
+                .find(tile=>gl.getAttackableTilesFrom(unit,tile).includes(target));
+        };
+        const fire=(id,i)=>{
+            const tower=gate.towers[i], unit=find(id);
+            if(!tower.hp)return false;
+            const hex=vacantFireHex(unit,tower.tile);
+            if(!hex)throw Error('No legal firing hex: '+id+' for '+tower.siteId);
+            if(hex!==unit.tile)place(unit,hex);
+            const oldHp=tower.hp;
+            if(!gl.attackCityTile(unit,tower.tile))throw Error(id+' could not fire at '+tower.siteId);
+            if(tower.hp>=oldHp)throw Error(id+' fired without damaging '+tower.siteId);
+            return true;
+        };
+        // These are fixtures for the rest of a coordinated volley, not a
+        // replacement for firing each of the real land, naval and shore shots.
+        const otherFire=(i,amount=999)=>withCampaignCombatAction(s,'attack',()=>damageCampaignStructure(
+            s,gate.towers[i].tile,amount,{attacker:find('marcus')}));
+        const fireLand=()=>{
+            for(const [i,ids] of [['crown-north-gun-a','crown-north-gun-b'],['crown-center-gun','crown-south-gun']].entries()){
+                for(const id of ids)fire(id,i);
+                otherFire(i);
+            }
+        };
+        const reprisal=[];
+        on('match:airCommandResolved',({scripted,kind,startedAt,cost,camp,results})=>{
+            if(!scripted)return;
+            const flight={startedAt,kind,cost,camp:camp.id,round:gate.round,player:s.currentCamp.id,
+                locked:!!s._campaignInputLock&&!!document.querySelector('.iris-sequence-lock'),shield:campaignProtected(s,barracks),
+                city:outwork.camp.id,layout:gate.towerLayoutVersion,hp:gate.towers.map(t=>t.hp),
+                hits:results.filter(hit=>hit.hpDamage>0&&hit.unitId).map(hit=>find(hit.unitId)?.camp.id)};
+            reprisal.push(flight);
+            s._campaignSequence?.then(()=>{flight.lockDuration=performance.now()-startedAt;});
+        });
+        const holdAi=on('turn:started',({camp})=>{
+            // Isolate the once-only scripted wave from ordinary paid air sorties.
+            if(camp===s.factions.guard)s.playerGold[camp.id]=0;
+            if(camp!==s.factions.crown)for(const {unit} of s.tiles)if(unit?.camp===camp)unit.canAct=false;
+        });
+        window.g={s,gl,rf,find,at,place,fire,fireLand,otherFire,gate,Unit,hexDistance,canUnitOccupyTile,refs,layout,
+            holdAi,reprisal,protects:(tile,unit)=>campaignProtected(s,tile,unit),
+            end:()=>{void gl.endTurn({skipConfirmation:true});},
+            hitOutsideAction:i=>damageCampaignStructure(s,gate.towers[i].tile,999,{attacker:find('marcus')}),
+            batch:op=>withCampaignCombatAction(s,'attack',op),hp:()=>gate.towers.map(t=>t.hp),
+            names:()=>s._campaignDynamicPlaceNames.map(p=>p.text),
+            count:site=>s.tiles.filter(t=>rf.getCityPoolTile(t,s.tileMap)===site).length};
+        const land=gate.towerSites.find(site=>site.sector!=='river' && !site.tile._campaignStructure).tile;
+        const originalCamp=land.camp;land.camp=s.factions.crown;
+        const landProtected=[isLandDeploymentTile(land),canBuildBunkerAt(s.factions.crown,land,s),
+            canBuildFieldFortificationAt(land,'trench',s.factions.crown,s),canAirCommandAirdropAt(land)];
+        land.camp=originalCamp;
+        const ship=find('crown-river-destroyer');
+        const river=gate.towerSites.find(site=>site.sector==='river' && !site.tile._campaignStructure).tile;
+        const support=s.tiles.find(tile=>!tile.unit&&hexDistance(tile,river)===1&&canUnitOccupyTile(ship,tile,s));
+        const old=ship.tile;if(support)place(ship,support);
+        const noMine=!!support && !isResolvedTargetingCandidate(resolveTargetingPreview(s,{cardId:'landmine',targeting:'emptyFriendlyLandmine'}),river);
+        if(support)place(ship,old);
+        const camera=getBoardCamera(s);
+        const trimmedView=s.boardLayout==='borderless' && camera.home.zoom>1;
+        return {size:s.tiles.length,trimmedView,seed:gate.towerSeed,
+            phase:gate.phase,round:gate.round,closed:gate.closed,ids:layout(),reserved:reserved.length,
+            eligible:reserved.every(t=>t._campaignReservedForTower && !t.unit
+                && !canUnitOccupyTile('drone',t,s) && !canUnitOccupyTile('infantry',t,s)
+                && !canUnitOccupyTile('destroyer',t,s)),
+            landProtected,noMine,markers:gate.towers.every(t=>t.tile._campaignStructure===t),
+            geometry:[outwork.hp,barracks.hp,gate.boss.hp,gate.boss._shield,g.count(outwork),g.count(barracks)],
+            domains:resolveMovementStep(find('crown-south-rider'),at(1,5),at(1,4),s).allowed,trial:!!s._irisTrial};
+    });
+    assert.deepEqual([setup.size,setup.trimmedView,setup.phase,setup.round,setup.closed,setup.reserved,setup.trial],
+        [247,true,1,1,true,8,true]);
+    assert.deepEqual(setup.geometry,[600,600,520,0,19,7]);
+    assert.deepEqual(setup.landProtected,[false,false,false,false]);
+    assert.ok(setup.eligible && setup.noMine && setup.markers && setup.domains);
+    assert.equal(new Set(setup.ids).size,3);
+    const turn=async(n,cuts=[])=>{
+        await page.evaluate(()=>g.end());
+        if(cuts.length)await readCuts(...cuts);
+        await page.waitForFunction(n=>g.gate.round===n && g.s.currentCamp===g.s.factions.crown && !g.s._campaignSequence,n);
+    };
+    const partial=await page.evaluate(()=>{
+        const {s,gate,find,gl}=g,tower=gate.towers[2];
+        const raw=g.hitOutsideAction(2);
+        gate.boss.applyDamage(999,{source:'true',attacker:find('marcus')});
+        g.rf.damageCityPool(gate.sites.outwork,500,s.tileMap);
+        gl.updateDistrictColor(gate.sites.outwork,s.factions.crown);
+        g.fire('crown-river-destroyer',2);
+        g.fire('crown-river-cruiser',2);
+        g.otherFire(2);
+        return [raw,gate.boss.hp,gate.sites.outwork.hp,gate.sites.outwork.camp.id,g.hp(),
+            gate.closed,!!tower.tile._campaignStructure,g.names().length,gate.towerLayoutVersion];
+    });
+    assert.deepEqual(partial,[0,520,600,'guard',[150,150,0],true,false,2,1]);
+    await turn(2,['tower-restore-1','tower-restore-2']);
+    assert.deepEqual(await page.evaluate(()=>[g.hp(),g.layout(),g.gate.towerLayoutVersion,g.names().length]),
+        [[150,150,120],setup.ids,1,3]);
+    const opened=await page.evaluate(()=>{
+        const {s,gate,Unit,hexDistance,canUnitOccupyTile}=g,river=gate.towers[2].tile;
+        const dry=s.tiles.find(tile=>!tile.unit && !tile.isCity && canUnitOccupyTile('archer',tile,s)
+            && hexDistance(tile,river)===2);
+        if(!dry)throw Error('No legal dry gun fixture site beside '+gate.towers[2].siteId);
+        const shore=new Unit('archer',s.factions.crown,dry,false,'griffin-test-shore');
+        shore._rank=2;shore.specializationKey='fieldGun';shore._rebuildRankProfile({adjustResources:false});
+        g.fireLand();
+        const shoreOrder=g.fire(shore.id,2);
+        g.otherFire(2,Math.max(0,gate.towers[2].hp-10));
+        const before=gate.sites.outwork.hp,remaining=g.hp();
+        let sameStrike;
+        g.batch(()=>{
+            g.fire('crown-river-cruiser',2);
+            g.rf.damageCityPool(gate.sites.outwork,30,s.tileMap);
+            sameStrike=before-gate.sites.outwork.hp;
+        });
+        return [shoreOrder,remaining[0],remaining[1],remaining[2]>0,sameStrike,g.hp(),
+            [gate.phase,gate.closed,gate.reopenRound],gate.boss._shield,g.names().length];
+    });
+    assert.deepEqual(opened,[true,0,0,true,0,[0,0,0],[2,false,5],240,0]);
+    await page.locator('.iris-theatre[data-cut="wounded"]').waitFor();
+    for(let n=0;n<4;n++)await next();
+    await ready();
+    const firstOpening=await page.evaluate(()=>{
+        const {s,gate,find,gl,rf}=g;
+        const {outwork,barracks}=gate.sites;
+        const escort=find('guard-barracks-screen'),escortHp=escort.hp;
+        escort.applyDamage(270,{source:'ranged',attacker:find('marcus')});
+        gate.boss.applyDamage(2000,{source:'true',attacker:find('marcus')});
+        rf.damageCityPool(barracks,999,s.tileMap);
+        gl.updateDistrictColor(barracks,s.factions.crown);
+        rf.damageCityPool(outwork,41,s.tileMap);
+        return [gate.outerBroken,g.protects(outwork),g.protects(barracks),gate.boss.hp,gate.boss._shield,
+            outwork.hp,barracks.hp,barracks.camp.id,escortHp-escort.hp];
+    });
+    assert.deepEqual(firstOpening,[false,false,true,520,240,559,600,'guard',0]);
+    await page.evaluate(()=>g.gl.updateDistrictColor(g.gate.sites.outwork,g.s.factions.crown,g.find('marcus')));
+    await readCuts('amnesty','retreat','plea','stand');
+    const after=await page.evaluate(()=>{
+        const {s,gate,find}=g;
+        const escort=find('guard-barracks-screen'),escortHp=escort.hp;
+        escort.applyDamage(270,{source:'ranged',attacker:find('marcus')});
+        gate.boss.applyDamage(30,{source:'ranged',attacker:find('marcus')});
+        g.rf.damageCityPool(gate.sites.barracks,39,s.tileMap);
+        return [gate.outerBroken,g.protects(gate.sites.barracks),gate.boss.hp,gate.boss._shield,
+            gate.sites.outwork.hp,gate.sites.barracks.hp,escortHp-escort.hp];
+    });
+    assert.deepEqual(after,[true,false,490,0,559,561,30]);
+    await page.evaluate(()=>g.end());
+    await page.locator('.iris-theatre[data-cut="varo-reprisal"]').waitFor();
+    assert.deepEqual(await page.evaluate(()=>[g.s.currentCamp.id,g.gate.lastEnded,g.gate.closed,g.hp(),
+        g.gate.towerLayoutVersion,g.reprisal.length,!!g.s._campaignInputLock]),
+        ['crown',2,false,[0,0,0],1,0,true],'no reclosure or scripted bombing until Varo finishes his line');
+    await next();
+    await page.waitForFunction(()=>g.reprisal.length===2);
+    const flights=await page.evaluate(()=>g.reprisal);
+    assert.equal(flights[0].startedAt,flights[1].startedAt);
+    for(const [i,flight] of flights.entries()){
+        assert.deepEqual([flight.kind,flight.camp,flight.cost,flight.round,flight.player,flight.locked,
+            flight.shield,flight.city,flight.layout,flight.hp],['bombing','guard',0,3,'crown',true,true,'crown',2,[150,150,120]]);
+        assert.ok(flight.hits.includes(i?'petra':'crown'),'both armies actually take ordinary native damage');
+    }
+    await ready();
+    const counterLayout=await page.evaluate(()=>g.layout());
+    assert.notDeepEqual(counterLayout,setup.ids);
+    assert.deepEqual(await page.evaluate(async()=>{
+        const {AIRSTRIKE_FLIGHT}=await import('/rules/attackPresentation.js');
+        const {s,gate,gl}=g;
+        const heldThroughFlight=g.reprisal.every(f=>f.lockDuration>=AIRSTRIKE_FLIGHT.durationMs-2);
+        const wards=[g.protects(gate.sites.outwork),g.protects(gate.sites.barracks)];
+        // Lose and retake the outer city. No repeat line, early close, or new bombers.
+        gl.updateDistrictColor(gate.sites.outwork,s.factions.guard);
+        const recaptured=gate.sites.outwork.camp===s.factions.guard;
+        gl.updateDistrictColor(gate.sites.outwork,s.factions.crown);
+        for(let i=0;i<3;i++)g.otherFire(i);
+        return [heldThroughFlight,wards,recaptured,gate.sites.outwork.camp.id,gate.reopenRound];
+    }),[true,[false,true],true,'crown',6]);
+    await turn(4);
+    assert.deepEqual(await page.evaluate(()=>[g.reprisal.length,g.gate.closed,g.gate.reopenRound]),[2,false,6]);
+    console.log('✓ first outer capture → next Crown round → Varo line → barracks reclosure → simultaneous free strikes; no repeat on recapture');
+    await page.evaluate(()=>{
+        const {at,gate,find,place}=g;
+        place(gate.boss,at(2,-3));
+        gate.boss._campaignImprisoned=true;
+        const occupant=find('crown-north-screen');
+        place(occupant,gate.sites.barracks);
+        g.displaced=occupant;g.oldDistrictCamp=gate.sites.barracks.camp;g.oldOrigin=at(2,-3);
+    });
+    await turn(5,['recall-charge-1','recall-charge-2']);
+    assert.deepEqual(await page.evaluate(()=>{
+        const {gate,find,hexDistance,displaced,oldDistrictCamp,oldOrigin}=g;
+        return [gate.recharge,gate.boss===find('varo'),gate.boss.tile===gate.sites.barracks,
+            gate.boss._campaignImprisoned,gate.boss._campaignCanMove,gate.boss._shield,gate.boss.hp,
+            gate.sites.barracks.camp===oldDistrictCamp,oldOrigin.unit===null||oldOrigin.unit===displaced,
+            displaced.tile.unit===displaced,hexDistance(displaced.tile,gate.sites.barracks)];
+    }),[true,true,true,true,false,90,490,true,true,true,1]);
+    const preContainment=await page.evaluate(()=>{
+        const {find,place,at,gate}=g;
+        place(find('crown-north-screen'),at(4,-4));
+        place(find('agrius'),at(2,-3));
+        place(find('marcus'),at(3,-2));
+        place(find('cato'),at(2,-2));
+        place(find('adrian'),at(1,-3));
+        // Production never allows this construction; simulate one future
+        // unavailable authored foundation to exercise safe layout fallback.
+        const previous=gate.towers[0];
+        g.blocked=previous.tile;g.blockedSite=previous.siteId;
+        g.blocked.fieldFortification={type:'trench'};
+        return ['agrius','marcus','crown-north-screen','cato','adrian'].map(id=>find(id)._imprisoned);
+    });
+    assert.deepEqual(preContainment,[false,false,false,false,false]);
+    await turn(6,['north-raid-1','north-raid-2','reclosed-trapped-1','reclosed-trapped-2']);
+    const rebuilt=await page.evaluate(()=>{
+        const {gate,refs}=g;
+        const stable=gate.towers.every((tower,i)=>tower===refs[i] && tower.tile._campaignStructure===tower);
+        const clean=gate.towerSites.every(({tile})=>!tile._campaignStructure||gate.towers.some(t=>t.tile===tile));
+        const selected=g.layout();
+        return {ids:selected,skipBlocked:!selected.includes(g.blockedSite)&&!g.blocked._campaignStructure,
+            stable,clean,cycle:gate.towerLayoutVersion,closed:gate.closed,levels:g.hp(),
+            names:g.names(),expectedNames:gate.towers.map(t=>t.name),
+            wards:[g.protects(gate.sites.outwork),g.protects(gate.sites.barracks)],
+            remaining:[gate.boss.hp,gate.boss._shield,gate.sites.outwork.hp,gate.sites.barracks.hp]};
+    });
+    assert.notDeepEqual(rebuilt.ids,counterLayout);
+    assert.ok(rebuilt.stable && rebuilt.clean && rebuilt.skipBlocked && rebuilt.closed);
+    assert.deepEqual([rebuilt.cycle,rebuilt.levels,rebuilt.wards,rebuilt.remaining],[3,[150,150,120],[false,true],[490,90,559,561]]);
+    assert.deepEqual(rebuilt.names,rebuilt.expectedNames);
+    const held=await page.evaluate(()=>{
+        const {find,place,at,gl,s}=g,agrius=find('agrius');
+        const before=['agrius','marcus','crown-north-screen','cato','adrian'].map(id=>{
+            const unit=find(id);return [unit._imprisoned,unit.canAct];
+        });
+        place(find('cato'),at(4,-5));
+        const newcomer=find('crown-south-rider');
+        place(newcomer,at(2,-2));
+        const effect=agrius.getTimedEffects(s).find(e=>e.label==='禁锢')?.status;
+        const cast=s._royalOrder(find('adrian'),agrius);
+        return [before,newcomer._imprisoned,effect,cast,
+            agrius._imprisoned,agrius.canAct,agrius.remainingMP,gl.getMovableTiles(agrius).length,s.gameOver];
+    });
+    assert.deepEqual(held,[[[true,false],[true,false],[true,false],[false,true],[false,true]],
+        false,'破盾时解除',true,true,false,0,0,false]);
+    await ready();
+    await turn(7);
+    assert.deepEqual(await page.evaluate(()=>[g.layout(),g.gate.towerLayoutVersion,
+        ...['agrius','marcus','crown-north-screen','crown-south-rider'].map(id=>{
+            const unit=g.find(id);return [unit._imprisoned,unit.canAct,unit.remainingMP>0];
+        })]),[rebuilt.ids,3,[true,false,false],[true,false,false],[true,false,false],[false,true,true]]);
+    console.log('✓ dynamic real tower damage, persistent positions on partial rounds, legal construction exclusions, relocated layout & seven-hex Crown-only ward');
+    const captured=await page.evaluate(()=>{
+        const {gate,s,find,gl}=g;
+        find('crown-north-screen')._imprisoned=true;
+        g.fireLand();
+        g.fire('crown-river-destroyer',2);
+        g.fire('crown-river-cruiser',2);
+        g.otherFire(2);
+        const released=['agrius','marcus','crown-north-screen'].map(id=>{
+            const unit=find(id);return [unit._imprisoned,unit.canAct,unit.remainingMP>0];
+        });
+        gl.updateDistrictColor(gate.sites.market,s.factions.guard);
+        gl.updateDistrictColor(gate.sites.market,s.factions.petra);
+        gate.boss.applyDamage(2000,{source:'true',attacker:find('crown-center-gun')});
+        return [gate.supplyLost,!find('varo'),s.gameOver,gate.sites.barracks.camp.id,released,g.names().length];
+    });
+    assert.deepEqual(captured,[true,true,false,'guard',[[false,true,true],[false,true,true],[true,false,false]],0]);
+    await readCuts('varo-fallen-1','varo-fallen-2');
+    await turn(8);await turn(9);
+    assert.deepEqual(await page.evaluate(()=>[g.gate.recharge,g.gate.boss.hp,!!g.find('varo'),g.gate.boss.tile.unit===g.gate.boss]),
+        [false,0,false,false],'a dead Varo must not recall or enter recharge on the last turn');
+    assert.equal(await page.evaluate(()=>g.s.gameOver),false);
+    await page.evaluate(()=>g.gl.updateDistrictColor(g.gate.sites.barracks,g.s.factions.crown));
+    await scene('griffin-steps').locator('.skip').click();
+    await scene('griffin-crossing').locator('[data-route="south"]').click();
+    await page.locator('#campaignResultOverlay.show').waitFor();
+    assert.equal(await page.locator('#campaignResultStars').innerText(),'★★☆');
+    assert.match(await page.locator('#campaignResultText').innerText(),/海关码头的破口/);
+    assert.deepEqual(await page.evaluate(async()=>{
+        const {readProgress}=await import('/campaign/progress.js');
+        const {IRIS_BLOOD_STORAGE_KEY}=await import('/campaign/content/irisBlood/chronicle.js');
+        const profile=readProgress(IRIS_BLOOD_STORAGE_KEY);
+        return [g.gate.route,profile.scenarioStars['iris-14']||null,profile.variables.iris14Route||null];
+    }),['south',null,null]);
+    console.log('✓ trapping both generals is still winnable with ordinary attacks; actual release preserves ordinary prison and route stays local');
+    await page.goto(url,{waitUntil:'domcontentloaded'});
+    await scene('griffin-gate').locator('.skip').click();
+    await ready();
+    const second=await page.evaluate(async()=>{
+        const {gameState:s}=await import('/js/state.js');
+        const gl=await import('/js/gameLogic.js');
+        const {on}=await import('/js/eventBus.js');
+        const {campaignProtected,withCampaignCombatAction,damageCampaignStructure}=await import('/rules/campaignCombat.js');
+        const gate=s._griffinGate;
+        const find=id=>s.tiles.find(tile=>tile.unit?.id===id)?.unit;
+        const at=(q,r)=>s.tileMap.get(q+','+r);
+        const place=(unit,tile)=>{
+            if(tile.unit)throw Error('Occupied fixture hex');
+            unit.tile.unit=null;unit.tile=tile;tile.unit=unit;
+        };
+        on('turn:started',({camp})=>{
+            if(camp!==s.factions.crown)for(const {unit} of s.tiles)if(unit?.camp===camp)unit.canAct=false;
+        });
+        const {getCityPoolTile}=await import('/rules/citySiege.js');
+        const vacantInside=city=>s.tiles.find(t=>!t.unit&&getCityPoolTile(t,s.tileMap)===city);
+        window.g={s,gate,find,at,place,vacantInside,protects:tile=>campaignProtected(s,tile),
+            end:()=>{void gl.endTurn({skipConfirmation:true});}};
+        withCampaignCombatAction(s,'attack',()=>{
+            for(const tower of gate.towers)damageCampaignStructure(s,tower.tile,tower.hp,{attacker:find('marcus')});
+        });
+        return gate.towerSeed;
+    });
+    assert.notEqual(second,setup.seed,'each run receives a fresh tower RNG seed');
+    await page.locator('.iris-theatre[data-cut="wounded"]').waitFor();
+    for(let n=0;n<4;n++)await next();
+    await ready();
+    await turn(2);
+    await turn(3,['recall-charge-1','recall-charge-2']);
+    assert.deepEqual(await page.evaluate(()=>[g.gate.recharge,g.gate.boss.tile===g.gate.sites.barracks]),[true,true],
+        'a Varo already in the barracks still enters recharge');
+    await page.evaluate(()=>{
+        // Already present in each ward footprint at reclosure (the latter
+        // would not be reachable in regular play before the first capture).
+        g.place(g.find('marcus'),g.vacantInside(g.gate.sites.outwork));
+        g.place(g.find('agrius'),g.vacantInside(g.gate.sites.barracks));
+    });
+    await turn(4,['reclosed-trapped-1','reclosed-trapped-2']);
+    assert.deepEqual(await page.evaluate(()=>[g.gate.outerBroken,g.protects(g.gate.sites.outwork),
+        g.protects(g.gate.sites.barracks),g.find('marcus')._imprisoned,g.find('agrius')._imprisoned,g.s.gameOver]),
+        [false,true,true,true,false,false],'the permanent barracks must not newly imprison a unit when only the outer ward returns');
+    console.log('✓ before outer capture, reclosure only imprisons Crown troops in the outer ward');
+    assert.deepEqual(errors,[]);
+} finally {
+    await browser?.close();
+    await vite.close();
+}

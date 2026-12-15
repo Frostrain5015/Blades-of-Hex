@@ -4,7 +4,7 @@ import { campToKey } from '../rules/camps.js';
 import { hexDistance, HEX_NEIGHBORS } from '../rules/hex.js';
 import { emit } from '../js/eventBus.js';
 import { COMMANDER_CONFIG } from '../rules/commanders.js';
-import { areCommanderMechanicsSuppressed } from '../rules/movement.js';
+import { areCommanderMechanicsSuppressed, canUnitOccupyTile } from '../rules/movement.js';
 
 const { definition: DEFINITION, balance: BALANCE } = COMMANDER_CONFIG.tianyan;
 
@@ -42,8 +42,8 @@ export function _findDrones(gameState, campKey) {
     return drones;
 }
 
-function _isValidDeployTile(tile) {
-    return tile && !tile.unit && !tile.isCity && tile.terrain !== 'mountain';
+function _isValidDeployTile(tile,state) {
+    return canUnitOccupyTile('drone',tile,state) && !tile.unit && !tile.isCity && tile.terrain !== 'mountain';
 }
 
 function _ensureDeployLimitState(gameState) {
@@ -122,7 +122,7 @@ export function deployDrone(tianyanUnit, targetTile, helpers) {
     const gs = helpers.gameState;
     const campKey = _campToKey(tianyanUnit.camp);
 
-    if (!_isValidDeployTile(targetTile)
+    if (!_isValidDeployTile(targetTile,gs)
         || !tianyanUnit.tile
         || hexDistance(tianyanUnit.tile, targetTile) > DRONE_DEPLOY_RANGE) {
         helpers.logMessage('该位置无法部署');

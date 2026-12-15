@@ -59,6 +59,14 @@ body {
    GAME LAYOUT
    ============================================================= */
 
+/* The streets of Akros stay behind the controls; the battlefield itself is borderless. */
+html[data-iris-stage="iris-14"] body {
+    background-color: #171a22;
+    background-image: linear-gradient(125deg, rgba(18,19,25,.73), rgba(17,19,26,.91)),
+        url("../img/campaign/iris-blood/griffin-gate.webp");
+    background-position: 56% center;
+}
+
 /* The finale never shows the ordinary outdoor settlement behind the palace board. */
 html[data-iris-stage="iris-16"] body {
     background: radial-gradient(ellipse at 42% 23%, #3c3145 0%, #211d2b 43%, #11101a 76%);

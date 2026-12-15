@@ -1,6 +1,8 @@
 import chronicle, { IRIS_BLOOD_ACTS as acts } from '../content/irisBlood/chronicle.js';
 import { objectives, palaceBoard, palaceUnits } from '../content/irisBlood/palacePlan.js';
 import { palacePreview } from './palacePreview.js';
+import { griffinBoard, griffinUnits, griffinObjectives, GRIFFIN_TOWER_SITES, GRIFFIN_WALLS } from '../content/irisBlood/griffinGateMap.js';
+import { griffinPreview } from './griffinPreview.js';
 
 // 统一坐标。王国图从西北角起，城内地标和各关部署采用所在分图坐标。
 const houses={
@@ -59,17 +61,7 @@ const districts={
  hunt:{label:'蒙特行宫',sites:{hall:['接见厅'],sluice:['引水闸'],pool:['水库闸门'],wood:['西侧回廊'],yard:['马场']}},
  quay:{label:'洛汀河谷',sites:{bridge:['洛汀渡'],inn:['邮政所'],slip:['修船厂'],town:['奥尔镇'],hall:['航运公会']}}
 };
-// 图章、获取条件和效果文案对应第五稿，实际解锁和佩戴由档案层处理。
-const medals=[
- {"id":1,"name":"鸢尾花誓章","condition":"通关主线 01 花与剑","effect":"己方所有将领最大生命 +25%","inscription":"奥雷利亚亦不负于我。"},
- {"id":5,"name":"佩特拉银穗勋章","condition":"通关主线 05 灰烬作证","effect":"每局开战额外获得 $10 军费","inscription":"佩特拉垫付军粮，凭此兑付。"},
- {"id":10,"name":"近卫军紫心勋章","condition":"通关主线 10 伊瑟无渡","effect":"开局手牌必定抽到 1 张【强行军】与 1 张【护盾】对策卡","inscription":"伊瑟渡，纪念未能归队的近卫军将士。"},
- {"id":14,"name":"王国十字勋章","condition":"通关主线 14 铁花不开","effect":"己方任意部队每回合获得第2次行动机会时获得【鸢尾花的加护】，持续1回合","inscription":"献给并肩进入狮鹫门的各军将士。"},
- {"id":17,"name":"蔚蓝海锚章","condition":"首通演习 E1 雾海猎群","effect":"海军舰艇与水上运输部队攻击 +15%、防御 +15%","inscription":"贝林港海军演习纪念。"},
- {"id":18,"name":"修院秘策章","condition":"首通演习 E2 奇策合纵","effect":"抽卡费用 -$1（变为 $3）","inscription":"维拉修院参谋演习纪念。"},
- {"id":19,"name":"北境铁壁章","condition":"首通演习 E3 寒关铁壁","effect":"炮兵对城防与要塞伤害 +30%","inscription":"萨恩守备队冬季演习纪念。"},
- {"id":20,"name":"苍穹落羽章","condition":"首通演习 E4 苍穹落羽","effect":"己方机场造价 -$3（变为 $7），扫射与轰炸伤害提高 +15%","inscription":"里瓦港陆军航空队飞行纪念。"}
-];
+export { medals } from '../irisMedalData.js';
 // 上层每位将领给出相对城址的方位；分图部署由起点指向固定地标。
 // 以稳定 ID 对接目录；原型的已通关初值、临时剧情分支和模拟结算不进入玩家存档。
 const locations = {
@@ -86,7 +78,18 @@ const locations = {
     'iris-11': {"key":"briar","site":"keep","units":[["C","petra",181,-80,null,null,null,"attack",null],["M","crown",128,6,null,null,null,"attack",null],["P","regent",-90,-11,null,null,null,"defend",null]],"stars":["攻克卡森堡主城","13 回合内取得胜利","保住南道两座前线村镇"],"goal":"攻克卡森堡主城。"},
     'iris-12': {"key":"rosa","site":"press","units":[["M","crown",188,-77,null,null,null,"attack",null],["C","petra",132,67,null,null,null,"attack",null],["R","regent",-50,-68,null,null,null,"screen",null]],"stars":["攻克罗萨酒庄并击败鲁弗斯","夺取并保住中央野战机场","14 回合内结束战斗"],"goal":"攻克罗萨酒庄并击败鲁弗斯。"},
     'iris-13': {"key":"stella","site":"port","units":[["M","crown",92,-108,null,null,null,"attack"],["C","petra",132,38,null,null,null,"attack"],["N","crown",-212,72,null,null,null,"attack","fleet"],["D","regent",-30,-71,null,null,null,"defend"]],"stars":["攻克圣埃拉港并击溃德西穆斯","全歼敌方海上主力舰队","15 回合内取得胜利"],"goal":"攻克圣埃拉港并击溃德西穆斯。"},
-    'iris-14': {"key":"ak","site":"gate","units":[["M","crown",-61,121,75,199,"gate","attack"],["V","regent",84,-43,381,421,"gate","defend"],["C","petra",98,75,345,708,"palace","attack"],["W","crown",-122,-263,302,70,"palace","attack"],["E","crown",298,-72,1150,302,"palace","attack"]],"stars":["攻占狮鹫门外郭与近卫兵营","15 回合内完成破门","我方西营大本营与粮食市场未失守"],"goal":"攻占狮鹫门外郭与近卫兵营。"},
+    'iris-14': {"key":"ak","site":"gate","units":[["M","crown",-61,121,75,199,"gate","attack"],["V","regent",84,-43,381,421,"gate","defend"],["C","petra",98,75,345,708,"palace","attack"],["W","crown",-122,-263,302,70,"palace","attack"],["E","crown",298,-72,1150,302,"palace","attack"]],"stars":["攻占狮鹫门外郭与近卫兵营","15 回合内完成破门","我方西营大本营与粮食市场未失守"],"goal":"攻占狮鹫门外郭与近卫兵营。",
+        briefing:{
+            story:'天还没亮，狮鹫门开了一道缝。瓦罗独自骑马出城，鞍前横着一件马库斯认得的旧战袍……',
+            art:'./img/campaign/iris-blood/griffin-gate.webp',
+            objectives:griffinObjectives,
+            enemy:{ commander:'V', faction:'regent', title:'皇家近卫铁卫' },
+            preview:{
+                board:griffinBoard, units:griffinUnits, sites:GRIFFIN_TOWER_SITES, walls:GRIFFIN_WALLS, draw:griffinPreview,
+                legend:[['王国军','#f06658'],['佩特拉','#f3c577'],['摄政府','#c19aee'],['塔基','#9ebfce']]
+            }
+        }
+    },
     'iris-15': {"key":"ak","site":"silk","units":[["A","crown",-169,-64,301,281,"square","present"],["N","crown",254,-96,1100,477,"wharf","attack"],["P","regent",20,-57,638,179,"palace","defend"],["M","crown",-90,-60,392,409,"square","attack"],["C","petra",100,75,450,700,"palace","attack"],["W","crown",-106,-239,205,175,"palace","attack"]],"stars":["攻占广场钟楼且阿德里安登楼","夺取并守住海关码头","12 回合内鸣钟"],"goal":"攻占广场钟楼且阿德里安登楼。"},
     'iris-16': {"key":"ak","site":"palace","units":[["A","crown",-169,-65,642,340,"palace","present"],["S","regent",72,-70,552,172,"palace","defend"],["M","crown",-89,-63,555,333,"palace","attack"],["G","crown",-83,21,727,340,"palace","present"],["C","petra",92,76,450,421,"palace","attack"],["W","crown",-117,-182,228,203,"palace","attack"],["E","crown",262,-122,1030,170,"palace","attack"]],
         briefing: {
@@ -140,4 +143,4 @@ const stages=[
  [16,"王冠归位","塞维鲁已败，阿德里安独自登阶落座。"]
 ];
 
-export { acts, houses, people, towns, minor, districts, medals, missions, stages };
+export { acts, houses, people, towns, minor, districts, missions, stages };

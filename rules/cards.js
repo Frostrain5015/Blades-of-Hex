@@ -1,3 +1,4 @@
+import { campaignDodgesAttack, campaignProtected } from './campaignCombat.js';
 // rules/cards.js — 对策卡与空军上校专属卡：文字、图标、目标类型、平衡数值与执行逻辑。
 // 卡牌的数值说明由 balance 派生，禁止在描述里重复写伤害、回合或金币数字。
 // 执行函数只操作传入的对局状态（targetTile/gameState/helpers），不访问 DOM。
@@ -108,6 +109,8 @@ export const TACTICAL_CARD_CONFIG = deepFreeze({
     lightning: {
         ...TACTICAL_CARD_DATA.lightning,
         execute(targetTile, gameState, helpers) {
+            if (campaignDodgesAttack(gameState,targetTile,targetTile.unit)) return { targetTile, wardDodge: true, dmg: 0 };
+            if (campaignProtected(gameState,targetTile,targetTile.unit)) return null;
             const balance = TACTICAL_CARD_DATA.lightning.balance;
             let dmg = gameState.rng.between(balance.minDamage, balance.maxDamage);
             if (gameState.weather === 'rain') dmg = Math.floor(dmg * balance.rainMultiplier);
@@ -146,6 +149,7 @@ export const TACTICAL_CARD_CONFIG = deepFreeze({
     imprison: {
         ...TACTICAL_CARD_DATA.imprison,
         execute(targetTile, gameState, helpers) {
+            if (campaignProtected(gameState,targetTile,targetTile.unit)) return null;
             targetTile.unit._imprisoned = true;
             return { imprisoned: true, targetTile };
         }
@@ -181,7 +185,8 @@ export const TACTICAL_CARD_CONFIG = deepFreeze({
             const dirs = [[0,0],[1,0],[1,-1],[0,-1],[-1,0],[-1,1],[0,1]];
             for (const [dq, dr] of dirs) {
                 const ht = gameState.tileMap.get(`${targetTile.q + dq},${targetTile.r + dr}`);
-                if (!ht) continue;
+                // Even the preview must not mutate a protected garrison or its shared city pool.
+                if (!ht || campaignProtected(gameState,ht,ht.unit)) continue;
                 if (ht.unit) {
                     const attackPower = (dq === 0 && dr === 0) ? balance.centerAttack : balance.splashAttack;
                     const platform = {
@@ -279,6 +284,8 @@ export const TACTICAL_CARD_CONFIG = deepFreeze({
         execute(targetTile, gameState, helpers) {
             const target = targetTile.unit;
             if (!target || target._poison) return { poisoned: false, targetTile };
+            if (campaignDodgesAttack(gameState,targetTile,target)) return { targetTile, wardDodge: true, poisoned: false };
+            if (campaignProtected(gameState,targetTile,target)) return null;
             target._poison = {
                 remainingTicks: TACTICAL_CARD_DATA.poison.balance.ticks,
                 sourceCampKey: helpers.getMyCamp ? campToKey(helpers.getMyCamp()) : null,
@@ -340,6 +347,7 @@ export const COLONEL_CARDS = deepFreeze({
             const colonel = _findColonel(gameState, helpers.getMyCamp());
             const target = targetTile.unit;
             if (!colonel || !target) return { dmg: 0, antiAir: 0, diveStrafe: true, targetTile };
+            if (campaignDodgesAttack(gameState,targetTile,target)) return { targetTile, wardDodge: true, diveStrafe: true, dmg: 0, antiAir: 1 };
             // 预演值：最终伤害由 gameLogic.executeTacticalCard 按通用空军增伤与已损生命攻击加成重算覆盖
             const r = colonel._resolveDamage(colonel, target, COLONEL_CARD_DATA.diveStrafe.balance.attackMultiplier, 0, false, false, true);
             return {
@@ -363,7 +371,7 @@ export const COLONEL_CARDS = deepFreeze({
                 : 0;
             for (const [dq, dr] of dirs) {
                 const ht = gameState.tileMap ? gameState.tileMap.get(`${targetTile.q + dq},${targetTile.r + dr}`) : null;
-                if (!ht || !ht.unit || !colonel) continue;
+                if (!ht || !ht.unit || !colonel || campaignProtected(gameState,ht,ht.unit)) continue;
                 const isCenter = dq === 0 && dr === 0;
                 // 对群骚扰：中心50%、溅射35%攻击力，走标准管线
                 const balance = COLONEL_CARD_DATA.carpetBomb.balance;

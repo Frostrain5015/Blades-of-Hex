@@ -40,11 +40,12 @@ export function refreshRoyalAura(state) {
         // Transfer only the change in allowance. Walking out then in must not
         // refill the whole bar or restore an already spent action.
         const old = unit.getEffectiveSpeed();
-        if (eligible) effects.push({id:AURA,name:'真王的祝福',emoji:'⚜️',
+        if (eligible) effects.push({id:AURA,name:'真王的祝福',emoji:'👑',
             desc:'阿德里安与 2 格内友军行动力 +2。',statMods:{spdFlat:2}});
         else effects.splice(index,1);
         unit.displaySpeed = unit.getEffectiveSpeed();
         unit.remainingMP = Math.min(unit.displaySpeed,Math.max(0,unit.remainingMP + unit.displaySpeed - old));
+        if (unit._campaignImprisoned) unit.remainingMP=unit.displaySpeed=0;
     }
 }
 
@@ -103,12 +104,13 @@ export function releaseOrder(state,adrian,target) {
     clearPalaceLock(target);
     target._imprisoned = false;
     target.heal(Math.round(target.maxHp*.33));
-    target.remainingMP = target.displaySpeed = target.getEffectiveSpeed();
+    // An independent scenario lock survives the standard card cleanse.
+    target.remainingMP = target.displaySpeed = target._imprisoned ? 0 : target.getEffectiveSpeed();
     target.movedThisTurn = false;
     target.moveDistance = 0;
     target._specializationAttackSpent = false;
     target.isNewRecruit = false;
-    target.canAct = target.morale > 0;
+    target.canAct = target.morale > 0 && !target._imprisoned;
     adrian.canAct = false;
     adrian.remainingMP = 0;
     return !!(secondAction && target.canAct && applyIrisSecondAction(state,target));

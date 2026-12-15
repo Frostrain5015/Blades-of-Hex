@@ -32,11 +32,25 @@ try {
     await page.locator('#enter').waitFor();
     assert.equal(await page.locator('#gameCanvas').count(), 0, 'atlas is a separate document');
     assert.equal(await page.locator('#campaignChronicleList').count(), 0, 'legacy campaign lobby is gone');
-    assert.equal(resources.some(path => /(?:^|\/)(?:pixi(?:-\w+)?\.js|game(?:-rules)?-\w+\.js|js\/main\.js|iris-16(?:-\w+)?\.js)$/.test(path)), false,
-        'atlas does not load the battle engine or finale');
+    assert.equal(resources.some(path => /(?:^|\/)(?:pixi(?:-\w+)?\.js|game(?:-rules)?-\w+\.js|js\/main\.js|iris-(?:14|16)(?:-\w+)?\.js)$/.test(path)), false,
+        'atlas does not load the battle engine or either battle');
 
     assert.ok(!resources.includes(bossTrack), 'the atlas never fetches the boss soundtrack');
     assert.ok(!resources.some(path => path.startsWith('/img/campaign/iris-blood/')), 'the atlas does not fetch story illustrations');
+    assert.equal(await page.locator('.titles h2').textContent(),'铁花不开');
+    await page.goto(base + '/iris-blood#14');
+    await page.reload();
+    await page.locator('#enter').click();
+    assert.equal(await page.locator('.prebattle-medal').count(),0,'unearned medals cannot enter the released Stage 14');
+    assert.equal(await page.locator('#drawer [data-launch="iris-14"]').count(),1);
+    await page.locator('#drawer [data-launch="iris-14"]').click();
+    await page.waitForURL(/\/iris-blood\?stage=iris-14$/);
+    await page.locator('.iris-theatre[data-scene="griffin-gate"]').waitFor();
+    await page.goto(base + '/iris-blood?stage=iris-15');
+    await page.waitForURL(/\/iris-blood$/);
+    assert.equal(await page.locator('#gameCanvas').count(),0,'new Stage 14 does not open Stage 15');
+    await page.goto(base + '/iris-blood#16');
+    await page.reload();
     const maybeLocal = async () => {
         if (!(await page.locator('[data-launch="iris-16"]').count())) await page.locator('#enter').click();
     };

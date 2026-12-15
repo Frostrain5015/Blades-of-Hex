@@ -1,3 +1,4 @@
+import { campaignProtected } from '../rules/campaignCombat.js';
 // 将领通用接口 —— 游戏主体通过此模块调用将领钩子
 import { getCommander } from '../commander/index.js';
 import { HEX_NEIGHBORS } from '../rules/hex.js';
@@ -162,6 +163,7 @@ export function getCommanderRecruitCost(baseCost, gameState, camp) {
 // ---- 攻击钩子 ----
 
 export function triggerCommanderOnAttack(attacker, target, dmg, isCrit = false) {
+  if (target && campaignProtected(_gameState,target.tile,target)) return null;
   if (!attacker.commander || !_commanderEnabled(attacker)) return null;
   const cmd = getCommander(attacker.commander);
   if (cmd && cmd.onAttack) {
@@ -174,6 +176,7 @@ export function triggerCommanderOnAttack(attacker, target, dmg, isCrit = false) 
 
 /** triggerCommanderOnAttack 的增强版，包含击杀状态，供 gameLogic 调用 */
 export function triggerCommanderOnAttackEx(attacker, target, dmg, isCrit, isTargetDead) {
+  if (target && campaignProtected(_gameState,target.tile,target)) return null;
   if (!attacker.commander || !_commanderEnabled(attacker)) return null;
   const cmd = getCommander(attacker.commander);
   if (cmd && cmd.onAttack) {
@@ -423,6 +426,7 @@ export function getCommanderFieldDefenseBonus(tile, friendlyCamp, tileMap) {
 
 // ---- 通用：改变单位阵营（感化/招降，供将领钩子调用） ----
 export function changeUnitCamp(unit, newCamp, tileList) {
+    if (campaignProtected(_gameState,unit?.tile,unit)) return;
   if (!unit || !unit.tile) return false;
   const oldCamp = unit.camp;
   if (oldCamp === newCamp) return false;

@@ -1,3 +1,5 @@
+import { campaignDodgesAttack, campaignProtected } from '../rules/campaignCombat.js';
+import { presentCombatDodge } from './dodgePresentation.js';
 import { getIrisNavalMedalBonus, getIrisArtillerySiegeBonus, getIrisAirDamageBonus } from '../rules/irisBloodMedals.js';
 import { CAMP, campToKey } from '../rules/camps.js';
 import {
@@ -252,6 +254,14 @@ export class Unit {
     get activeShield() {
         return (this._shield || 0) + (this._freeResistanceUntilTurn > (_gameState?.turnCounter ?? 0) ? this._freeResistanceShield : 0);
     }
+    // Native card snapshots/cleanses use the existing property. A campaign
+    // can contribute an independent lock without extending the native card.
+    get _imprisoned() {
+        return this._nativeImprisoned || this._campaignImprisoned === true;
+    }
+    set _imprisoned(value) {
+        this._nativeImprisoned = Boolean(value);
+    }
     set morale(v) {
         const old = this._morale;
         const normalized = Math.max(0, Math.min(3, Math.round(Number(v) || 0)));
@@ -363,7 +373,9 @@ export class Unit {
 
         // 自由不屈由 js/effectItems.js 以 culture:free-resistance 单一来源构建（含临时护盾数），不在此重复推送。
         if (this._imprisoned) {
-            effects.push({ label: '禁锢', desc: '本回合无法移动', color: '#ff8844', status: '本回合生效' });
+            effects.push(this._campaignImprisoned
+                ? { label:'禁锢', desc:'无法行动；打破城防护盾后解除', color:'#ff8844', status:'破盾时解除' }
+                : { label:'禁锢', desc:'本回合无法移动', color:'#ff8844', status:'本回合生效' });
         }
         if (this._isImmobile && !isStaticBattleStructure(this)) {
             effects.push({ label: '不可移动', desc: '该单位无法移动', color: '#888', status: '常驻生效' });
@@ -834,25 +846,17 @@ export class Unit {
     }
 
     rollDodge(gs = _gameState) {
+        if (campaignDodgesAttack(gs, this.tile, this)) return true;
         const chance = getRoyalEscortBonus(this, gs) > 0 ? ROYAL_ESCORT_DODGE : 0;
         return chance > 0 && Boolean(gs?.rng) && gs.rng.next() < chance;
     }
 
     _triggerDodge(gs = _gameState, delayMs = 0) {
-        if (this.tile && gs) {
-            enqueueFloatText({
-                kind: 'shield',
-                x: this.tile.x,
-                y: this.tile.y,
-                value: 0,
-                text: '闪避',
-                timeLeft: 950,
-                delayMs
-            }, { gs });
-            emit('fx:dodge', { x: this.tile.x, y: this.tile.y, unitId: this.id, delayMs });
-        }
-        _logMessage?.(`${this.camp.name} ${this.config.name}触发【天佑女王】闪避了本次攻击！`);
-        return { dmg: 0, isCrit: false, floatMult: 1, dodged: true };
+        const ward = campaignDodgesAttack(gs, this.tile, this);
+        const result = presentCombatDodge(gs, this.tile, delayMs, this.id, ward);
+        const source = ward ? '护盾' : '天佑女王';
+        _logMessage?.(`${this.camp.name} ${this.config.name}触发【${source}】闪避了本次攻击！`);
+        return result;
     }
 
     calculateDamage(targetUnit, textDelayMs = 0, options = {}) {
@@ -1062,7 +1066,7 @@ export class Unit {
         const oldHp = this.hp;
         const effectiveMinHp = Math.max(minHp, Number(this._campaignMinHp) || 0);
 
-        if (this.godMode) return false;
+        if (this.godMode || campaignProtected(_gameState,this.tile,this)) return false;
 
         const linked = getKmtLinkedUnits(this, _gameState);
         if (linked.length && dmg > 0) {
@@ -1126,6 +1130,7 @@ export class Unit {
                 enqueueFloatText({
                     kind: 'shield', sign: '-',
                     x: this.tile.x, y: this.tile.y,
+                    shieldImpact: this.commander === 'ironGuard' && _gameState?._campaignCombat?.showProtectedAttackDodge,
                     value: absorbed, timeLeft: 1000, delayMs: shieldDelayMs
                 }, { gs: _gameState });
             }
@@ -1299,6 +1304,8 @@ export class Unit {
     // 单位死亡统一出口：将领效果清除、离场、击杀计数、阵亡特效
     // （殉道者自爆的自毁也走这里，保证 commanderP1/P2/P3 引用被清除）
     destroy(attackerUnit = null, sourceCampKey = null) {
+        if (campaignDodgesAttack(_gameState, this.tile, this)
+            || ((attackerUnit || sourceCampKey) && campaignProtected(_gameState, this.tile, this))) return false;
         const log = _logMessage;
         if (this._campaignDeathEmitted) return;
         this._campaignDeathEmitted = true;

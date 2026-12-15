@@ -271,6 +271,8 @@ document.addEventListener('keydown', (e) => {
         return;
     }
     if (e.key === 'Enter') {
+        // /win can focus the next dialogue button before this key's default click.
+        e.preventDefault();
         const cmd = inputEl.value.trim();
         if (cmd) exec(cmd);
         inputEl.value = '';

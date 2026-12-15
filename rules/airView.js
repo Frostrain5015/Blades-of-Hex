@@ -5,7 +5,7 @@ import { isFriendly } from './diplomacy.js';
 import { isPlayableBoardTile } from './boardLayout.js';
 import { hexDistance } from './hex.js';
 import { isMechanicEnabled } from './mechanics.js';
-import { FLAK_SELF_REDUCTION, getAntiAirUnitProfile, getFieldFortification } from './antiAir.js';
+import { FLAK_SELF_REDUCTION, getAntiAirUnitProfile, getFieldFortification, getStructureFlakOperator } from './antiAir.js';
 import { getKmtLinkDefenseBonus } from './kmtStronghold.js';
 import { getRoyalBattleshipAirReduction, ROYAL_ESCORT_RADIUS } from './naval.js';
 import { AIRFIELD_BASE_RANGE, getAirCommandRange } from './airCommands.js';
@@ -75,7 +75,7 @@ export function resolveAirViewState(state, viewerCamp, options = {}) {
 
         const fort = fortificationsEnabled ? getFieldFortification(tile) : null;
         if (fort?.type === 'flak') {
-            const op = tile.unit;
+            const op = tile.unit || getStructureFlakOperator(tile);
             const hasLivingOp = !!op && (op.hp == null || op.hp > 0);
             if (hasLivingOp && tileVisible(tile) && isUnitVisibleToCamp(op, viewerCamp, state)) {
                 const opCampKey = campToKey(op.camp);
@@ -134,6 +134,7 @@ export function resolveAirViewState(state, viewerCamp, options = {}) {
         }
     }
 
+    const airWards = new Set();
     const friendlyCells = [];
     const hostileCells = [];
     const overlapCells = [];
@@ -141,8 +142,11 @@ export function resolveAirViewState(state, viewerCamp, options = {}) {
     for (const tile of playableTiles) {
         if (!tileVisible(tile)) continue;
         const key = tileKeyOf(tile);
-        const friendlyReduction = sumCoverageAtTile(tile, friendlySources);
-        const hostileReduction = sumCoverageAtTile(tile, hostileSources);
+        const ward = state?._campaignCombat?.airWardAt?.(tile);
+        if (ward && tileVisible(ward)) airWards.add(ward);
+        const friendlyWard = ward && isFriendly(state, ward.camp, viewerCampKey);
+        const friendlyReduction = friendlyWard ? 1 : sumCoverageAtTile(tile, friendlySources);
+        const hostileReduction = ward && !friendlyWard ? 1 : sumCoverageAtTile(tile, hostileSources);
         const friendlyLevel = friendlyReduction >= 0.50 ? 2 : (friendlyReduction > 0 ? 1 : 0);
         const hostileLevel = hostileReduction >= 0.50 ? 2 : (hostileReduction > 0 ? 1 : 0);
 
@@ -157,6 +161,11 @@ export function resolveAirViewState(state, viewerCamp, options = {}) {
         }
     }
 
+    // A ward is one source, not a row of anti-air badges over the garrison.
+    for (const tile of airWards) {
+        const sources = isFriendly(state, tile.camp, viewerCampKey) ? friendlySources : hostileSources;
+        sources.push({ tile, key: tileKeyOf(tile) });
+    }
     const dedupeSourceTiles = sources => {
         const seen = new Set();
         const result = [];

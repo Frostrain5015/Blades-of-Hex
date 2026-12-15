@@ -2006,6 +2006,7 @@ export function spawnHeavyCannonShell(fromX, fromY, toX, toY, isCrit = false, on
         startTime, isCrit,
         dodged: opts.dodged === true,
         areaImpact: opts.areaImpact !== false,
+        still: opts.still === true,
         splash: opts.splash || [],
         chargeStarted: false,
         fired: false,
@@ -2018,6 +2019,7 @@ function spawnHeavyCannonMuzzleBlast(s, now) {
     const bx = s.muzzleX;
     const by = s.muzzleY;
     heavyCannonBursts.push({ x: bx, y: by, angle, startedAt: now, duration: 240, isCrit: s.isCrit });
+    if (s.still) return;
     triggerRecoil(s.fromX, s.fromY, s.toX, s.toY);
     triggerScreenShake(s.isCrit ? 4.5 : 3, 95);
     if (settings.reducedMotion) return;
@@ -2043,6 +2045,7 @@ function spawnHeavyCannonMuzzleBlast(s, now) {
 function spawnHeavyCannonImpactDebris(s, now) {
     heavyCannonBursts.push({ x: s.toX, y: s.toY, startedAt: now, duration: 680, areaImpact: s.areaImpact });
     triggerAttackFlash(s.toX, s.toY, true);
+    if (s.still) return;
     spawnRingWave(s.toX, s.toY, {
         color: '#ff9d3b',
         maxRadius: HEX_SIZE * (s.areaImpact ? 2.45 : 1.2),

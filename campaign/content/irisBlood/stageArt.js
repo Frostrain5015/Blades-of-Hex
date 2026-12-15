@@ -1,6 +1,9 @@
 // Static, local background plates. A scene loads only its own painting;
 // the two throne-room interludes share a single closer view.
 const plates = Object.freeze({
+    'griffin-gate': '天将亮，狮鹫门紧闭，边门里透出一线灯光',
+    'griffin-steps': '狮鹫门已经敞开，晨光落在门楼的石阶上',
+    'griffin-crossing': '拱门后的街道岔向两侧，左通内城岗哨，右下南港',
     palace: '拂晓前的王座厅，御座右侧摆着一把紫绒高背椅',
     throne: '紫色王旗下的御阶与空王座',
     dawn: '晨光穿过破损的彩窗，王座右侧已空无一物',

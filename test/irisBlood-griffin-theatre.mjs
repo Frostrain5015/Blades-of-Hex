@@ -1,0 +1,171 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'vite';
+import { launchBrowser } from './lib/helpers.mjs';
+
+const vite = await createServer({
+    mode:'iris14-review', cacheDir:'.tmp-iris/vite-griffin-theatre',
+    server:{ host:'127.0.0.1', port:0, hmr:false }, logLevel:'error'
+});
+let browser;
+try {
+    await vite.listen();
+    browser = await launchBrowser();
+    const base = vite.resolvedUrls.local[0];
+    const errors = [];
+
+    for (const reduced of [false, true]) {
+        const page = await browser.newPage({
+            viewport:reduced ? { width:844, height:390 } : { width:1440, height:900 },
+            reducedMotion:reduced ? 'reduce' : 'no-preference', hasTouch:reduced
+        });
+        page.on('pageerror', e=>errors.push(e.message));
+        page.on('response', r=>{if(r.status()>=400 && r.url().startsWith(base)) errors.push(r.url());});
+        const theatre = page.locator('.iris-theatre');
+        const ready = () => page.waitForFunction(()=>!host() && !state._campaignInputLock && !state._campaignSequence);
+        const scene = async name => {
+            await page.locator('.iris-theatre[data-scene="'+name+'"]').waitFor();
+            await page.waitForFunction(()=>!document.querySelector('.iris-theatre-curtain'));
+            const plate = await page.evaluate(async()=>{
+                const art=frame().querySelector('.stage-art');
+                if (!art) return null;
+                await art.decode();
+                return [art.src.split('/').pop(),art.naturalWidth>=1280 && art.naturalHeight>=720];
+            });
+            assert.deepEqual(plate,name==='battle'?null:[name+'.webp',true]);
+        };
+        const advance = async () => {
+            await page.keyboard.press('Control+Backquote');
+            const input=page.locator('#cheatInput');
+            await input.fill('/win');
+            await input.press('Enter');
+            await input.waitFor({state:'hidden'});
+        };
+        // Visit every line with the live reader, including the one deliberately
+        // held while the guard fades out. A skipped ending may not choose a road.
+        const read = async (key, bank = 'story') => {
+            assert.deepEqual(await page.evaluate(async ([key, bank])=>{
+                const entry=window[bank][key], script=Array.isArray(entry)?entry:entry.beats, root=frame(), errors=[];
+                await Promise.all([...root.querySelectorAll('.people img')].map(img=>img.decode()));
+                const next=root.querySelector('.next');
+                for(const [i,beat] of script.entries()) {
+                    if(i>0)next.click();
+                    const article=root.querySelector('article');
+                    const active=[...root.querySelectorAll('.people .active')].map(n=>n.dataset.name);
+                    const shaking=root.querySelector('main').getAnimations().length>0;
+                    if(host()?.dataset.cut!==beat.cut || active.join()!==(beat.name||'') ||
+                        article.querySelector('p').textContent!==beat.text ||
+                        article.scrollWidth>article.clientWidth || article.scrollHeight>article.clientHeight+1 ||
+                        (shaking && (beat.quiet || matchMedia('(prefers-reduced-motion: reduce)').matches)))
+                        errors.push([beat.cut,host()?.dataset.cut,active,article.scrollHeight-article.clientHeight]);
+                    if(beat.cut==='last') {
+                        next.click();
+                        if(host().dataset.cut!=='last')errors.push('missed pause');
+                        while(next.hasAttribute('aria-disabled'))await new Promise(r=>requestAnimationFrame(r));
+                        if(!root.querySelector('[data-name="瓦罗"].departed'))errors.push('guard stayed');
+                    }
+                }
+                return errors;
+            },[key, bank]),[],key+' reduced='+reduced);
+            await theatre.locator('.next').click();
+        };
+
+        await page.goto(base+'iris-blood?stage=iris-14');
+        await page.evaluate(async()=>{
+            window.state=(await import('/js/state.js')).gameState;
+            const scriptMod=await import('/campaign/content/irisBlood/griffinScript.js');
+            window.story=scriptMod.griffinScenes;
+            window.battleLines=scriptMod.griffinBattleLines;
+            window.host=()=>document.querySelector('.iris-theatre');
+            window.frame=()=>host()?.shadowRoot;
+        });
+        await scene('griffin-gate');
+        assert.equal(await theatre.locator('.skip').textContent(),'跳过');
+        if (reduced) {
+            await theatre.locator('.skip').click();
+        } else {
+            await read('opening');
+            await scene('battle');
+            await read('shieldUp', 'battleLines');
+        }
+        await ready();
+        await advance();
+        await scene('battle');
+        assert.deepEqual(await theatre.locator('.people img').evaluateAll(people=>
+            people.map(node=>[node.dataset.name,node.dataset.slot])),[['瓦罗','right'],['马库斯','left']]);
+        await read('breach');
+        await ready();
+        await advance();
+        await scene('griffin-steps');
+
+        await page.evaluate(()=>{
+            window.flashes=[];
+            const report=document.querySelector('#campaignResultOverlay');
+            const observer=new MutationObserver(()=>{
+                const curtain=document.querySelector('.iris-theatre-curtain');
+                if(report.classList.contains('show')) {
+                    if(!state._griffinGate.route || curtain?.style.opacity!=='1')flashes.push('early report');
+                    observer.disconnect();
+                } else if (!host() && curtain?.style.opacity!=='1')flashes.push('exposed board');
+            });
+            observer.observe(document.body,{childList:true});
+            observer.observe(report,{attributes:true,attributeFilter:['class']});
+        });
+        if(reduced)await theatre.locator('.skip').click(); else await read('closing');
+        await scene('griffin-crossing');
+        assert.equal(await theatre.locator('.skip,.next,.log').count(),0);
+        await page.keyboard.press('Enter');
+        await page.keyboard.press('Space');
+        await theatre.locator('article').click();
+        assert.equal(await page.locator('#campaignResultOverlay.show').count(),0);
+        for (const [width,height] of [[320,568],[390,844],[568,320],[844,390],[1440,900]]) {
+            await page.setViewportSize({width,height});
+            assert.deepEqual(await theatre.locator('[data-route]').evaluateAll(buttons=>buttons.map(button=>{
+                const b=button.getBoundingClientRect();
+                return [button.dataset.route,b.left>=0&&b.top>0&&b.bottom<=innerHeight&&b.right<=innerWidth&&button.scrollWidth<=button.clientWidth];
+            })),[['north',true],['south',true]],width+'×'+height);
+        }
+        if(reduced) {
+            await theatre.locator('[data-route="north"]').tap();
+        } else {
+            await page.keyboard.press('Tab');
+            await page.keyboard.press('ArrowRight');
+            assert.equal(await page.evaluate(()=>frame().activeElement.dataset.route),'south');
+            await page.keyboard.press('Enter');
+        }
+        await page.locator('#campaignResultOverlay.show').waitFor();
+        await ready();
+        assert.deepEqual(await page.evaluate(()=>[state._griffinGate.route,flashes,
+            document.querySelectorAll('.iris-theatre-curtain,.iris-sequence-lock').length]),
+            [reduced?'north':'south',[],0]);
+        if (reduced) {
+            // Isolate the optional board exchange (/win captures both cities
+            // together), then emulate a restart with a branch still pending.
+            await page.evaluate(async()=>{
+                window.sequence=await import('/campaign/content/irisBlood/griffinTheatre.js');
+                window.stopScene=new AbortController();
+                void sequence.playGriffinOuterTaken(stopScene.signal);
+            });
+            await scene('battle');
+            await read('outerTaken');
+            for (const lineKey of Object.keys(await page.evaluate(()=>window.battleLines))) {
+                await page.evaluate(k=>{ void sequence.playGriffinBattleLine(k, stopScene.signal); }, lineKey);
+                await scene('battle');
+                await read(lineKey, 'battleLines');
+            }
+            await page.evaluate(()=>{
+                window.chosen=[];
+                window.pending=sequence.playGriffinEnding(stopScene.signal,route=>chosen.push(route));
+            });
+            await scene('griffin-steps');
+            await theatre.locator('.skip').click();
+            await scene('griffin-crossing');
+            assert.deepEqual(await page.evaluate(async()=>{
+                stopScene.abort();
+                return [await pending,chosen,!!host(),!!document.querySelector('.iris-theatre-curtain')];
+            }),[null,[],false,false]);
+        }
+        await page.close();
+    }
+    assert.deepEqual(errors,[]);
+    console.log('✓ Griffin Gate: 3 paintings, full & skipped readings, continuous black, mandatory keyboard/touch route, responsive layout');
+} finally { await browser?.close(); await vite.close(); }

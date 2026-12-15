@@ -80,6 +80,23 @@ button:focus-visible { outline:1px solid currentColor }
 .dawn .stage-art,.investiture .stage-art { object-position:50% 42% }
 .tomb .stage-art { object-position:76% 48% }
 
+/* The two old friends face each other across the open centre of the gate.
+   Hold that same eyeline at the steps; only the king stays out of the shot. */
+.griffin-gate .people img[data-slot="ally"] { --x:28%; --size:min(42vw,72vh); z-index:2 }
+.griffin-gate .people img[data-slot="lead"] { --x:10%; --top:21%; --size:min(31vw,55vh); z-index:1 }
+.griffin-steps .people img[data-slot="ally"] { --x:23%; --size:min(48vw,82vh) }
+.people img[data-name="瓦罗"] { --flip:-1 }
+.griffin-steps .people img[data-name="瓦罗"] {
+    mask-image:linear-gradient(90deg,transparent,black 10% 90%,transparent),
+        linear-gradient(black 29%,#0009 47%,transparent 74%);
+}
+.griffin-steps .people img[data-name="瓦罗"].active {
+    filter:brightness(1.03) saturate(.5) sepia(.21) drop-shadow(0 0 9px #e4c6a459);
+}
+.wide .people,.griffin-steps .people img.departed { opacity:0 }
+main:not([data-quiet]):is(.griffin-gate,.griffin-steps) .people { transition:opacity .35s ease-out }
+.griffin-steps:not([data-quiet]) .people img.departed { transition:opacity .8s ease-in }
+
 .dialogue {
     position:absolute; z-index:4; left:var(--panel-edge); right:var(--panel-edge); bottom:var(--panel-bottom);
     height:clamp(187px,29vh,332px); display:flex; flex-direction:column;
@@ -93,6 +110,7 @@ button:focus-visible { outline:1px solid currentColor }
 }
 .dialogue::before { left:0 }
 .dialogue::after { right:0 }
+:is(.griffin-gate,.griffin-steps) .dialogue { height:clamp(162px,22vh,246px) }
 article {
     min-height:0; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin;
     scrollbar-color:#ab9060 transparent; padding-right:.3em; font-size:var(--text-size);
@@ -107,6 +125,25 @@ progress { appearance:none; width:clamp(54px,8vw,156px); height:2px; background:
 progress::-webkit-progress-bar { background:#504758 }
 progress::-webkit-progress-value { background:var(--accent) }
 progress::-moz-progress-bar { background:var(--accent) }
+
+.decision .dialogue {
+    height:auto; max-height:78%; cursor:default; overflow:auto;
+    margin-inline:auto; max-width:1140px; padding:clamp(16px,2.6vh,34px) 3vw;
+}
+.decision .dialogue::before,.decision .dialogue::after { content:none }
+.decision article { flex-shrink:0; outline:none; font-size:clamp(16px,1.25vw,22px) }
+.decision footer {
+    display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:stretch;
+    margin-top:clamp(14px,2vh,28px); gap:clamp(12px,1.6vw,32px);
+}
+.decision button {
+    display:grid; grid-template-columns:1fr auto; gap:.4em 1em; text-align:left;
+    border:1px solid #bc9860a1; padding:.85em 1.25em; letter-spacing:.06em;
+    font:500 clamp(16px,1.4vw,22px)/1.4 var(--font-cn-serif,"Noto Serif SC","Songti SC",SimSun,serif);
+}
+.decision button:is(:hover,:focus-visible) { border-color:var(--accent) }
+.decision button::after { grid-column:2; grid-row:1 / 3 }
+.decision button span { color:#e4dccb; font-size:max(.76em,13px); letter-spacing:.035em }
 
 .battle { background:transparent }
 .battle::before,.battle::after { content:none }
@@ -176,6 +213,19 @@ progress::-moz-progress-bar { background:var(--accent) }
     .battle .battle-ensemble img[data-slot="right"] { --x:91% }
     .battle:has(.battle-ensemble) footer { margin-inline:18vw; gap:.4em }
     .battle:has(.battle-ensemble) progress { width:min(11vw,46px) }
+    :is(.griffin-gate,.griffin-steps) { --type-height:clamp(183px,27vh,255px) }
+    :is(.griffin-gate,.griffin-steps) .dialogue { height:var(--type-height) }
+    :is(.griffin-gate,.griffin-steps) .stage-art { height:78% }
+    :is(.griffin-gate,.griffin-steps) .people img { top:auto; bottom:calc(var(--type-height) - 6vh) }
+    .griffin-gate .people img[data-slot="ally"] { --x:33%; --size:min(62vw,45vh) }
+    .griffin-gate .people img[data-slot="lead"] { --x:12%; --size:min(46vw,38vh); bottom:calc(var(--type-height) + 5vh) }
+    .griffin-steps .people img[data-slot="ally"] { --x:21%; --size:min(75vw,48vh) }
+    :is(.griffin-gate,.griffin-steps) .people img[data-slot="right"] { --size:min(76vw,48vh) }
+    .griffin-gate .stage-art { object-position:51% 50% }
+    .griffin-steps .stage-art { object-position:31% 50% }
+    .decision footer { grid-template-columns:1fr }
+    .decision .dialogue { padding:2.5vh 4.5vw }
+    .decision button { padding:.74em 1em; gap:.32em .5em }
 }
 @media (max-height:560px) and (orientation:landscape) {
     :host { --panel-edge:4%; --panel-bottom:2vh; --text-size:clamp(14px,1.85vw,17px) }
@@ -191,4 +241,10 @@ progress::-moz-progress-bar { background:var(--accent) }
     .people img[data-slot="lead"] { --top:20% }
     .people [data-slot="ally"] { --top:18% }
     .people [data-slot="right"] { --top:15% }
+    :is(.griffin-gate,.griffin-steps) .dialogue { height:36% }
+    .decision .dialogue { padding:1.8vh 2.5vw }
+    .decision article { font-size:14px }
+    .decision footer { margin-top:1.8vh }
+    .decision button { padding:.45em .8em; gap:.18em .35em; font-size:15px }
+    .decision button span { font-size:12px }
 }

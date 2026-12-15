@@ -1,3 +1,4 @@
+import { campaignProtected } from './campaignCombat.js';
 import { campToKey } from './camps.js';
 import { deepFreeze } from './freeze.js';
 import { getRoundIndex } from './turns.js';
@@ -435,7 +436,10 @@ export function getFireSeaState(unit) {
     return fire?.roundsRemaining > 0 ? fire : null;
 }
 
+
+
 export function applyFireSeaToUnit(unit, casterCamp, state) {
+    if (unit && campaignProtected(state,unit.tile,unit)) return false;
     if (!unit || unit.hp <= 0 || !isCampCulture(state, casterCamp, 'de')) return null;
     unit.fireSea = { roundsRemaining: FIRE_SEA_CONFIG.durationRounds, sourceCampKey: campToKey(casterCamp) };
     return unit.fireSea;

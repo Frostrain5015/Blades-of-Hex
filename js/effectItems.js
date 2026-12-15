@@ -282,6 +282,8 @@ export function buildUnitEffectItems(unit, gameState) {
     // 战役触发器施加的效果
     if (Array.isArray(unit._campaignEffects) && unit._campaignEffects.length) {
         for (const eff of unit._campaignEffects) {
+            // 勋章的永久数值修正只在被动栏展示。触发后产生的限时加护和王室光环仍是单位状态。
+            if (eff.irisMedalId) continue;
             items.push({
                 key: "campaign:" + eff.name + ":" + eff.id,
                 icon: eff.emoji || "✨",

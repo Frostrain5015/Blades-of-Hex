@@ -8,6 +8,9 @@ export const BOARD_LAYOUT = Object.freeze({
 });
 
 export const BOARD_LAYOUT_KEYS = Object.freeze(Object.values(BOARD_LAYOUT));
+export const BOARD_DIMENSIONS_MIN = 5;
+export const BOARD_DIMENSIONS_MAX = 31;
+export const DEFAULT_BORDERLESS_DIMENSIONS = Object.freeze({ columns: 19, rows: 13 });
 
 const SQRT3 = Math.sqrt(3);
 const EPSILON = 1e-7;
@@ -35,53 +38,95 @@ export function axialToBoardPixel(q, r, rules = BOARD_RULES) {
     };
 }
 
-export function isBoardHexFullyVisible(q, r, rules = BOARD_RULES) {
-    const { x, y } = axialToBoardPixel(q, r, rules);
-    const halfWidth = SQRT3 * rules.hexSize / 2;
-    return x - halfWidth >= -EPSILON
-        && x + halfWidth <= rules.logicalWidth + EPSILON
-        && y - rules.hexSize >= -EPSILON
-        && y + rules.hexSize <= rules.logicalHeight + EPSILON;
+export function getDefaultBoardPaintBounds(rules = BOARD_RULES) {
+    return { left: 0, top: 0, right: rules.logicalWidth, bottom: rules.logicalHeight };
 }
 
-export function doesBoardHexIntersectViewport(q, r, rules = BOARD_RULES) {
-    const { x, y } = axialToBoardPixel(q, r, rules);
-    const halfWidth = SQRT3 * rules.hexSize / 2;
-    return x + halfWidth > EPSILON
-        && x - halfWidth < rules.logicalWidth - EPSILON
-        && y + rules.hexSize > EPSILON
-        && y - rules.hexSize < rules.logicalHeight - EPSILON;
+export function getAuthoredBoard(state) {
+    return state?.campaignMode ? state._campaignFactionConfig?.board : state?.board;
 }
 
-function viewportCacheKey(rules, includePartial) {
-    return [rules.hexSize, rules.logicalWidth, rules.logicalHeight, includePartial ? 1 : 0].join(':');
+export function getBorderlessTrimRows(state) {
+    return getAuthoredBoard(state)?.trimVerticalFillerRows ?? 0;
+}
+
+/**
+ * The default paint rectangle contains every real hex and fits the viewport
+ * aspect ratio. An authored compact view can trim north/south filler rows,
+ * but its painted rectangle still includes all real hexes.
+ */
+export function getBorderlessPaintBounds(tiles, rules = BOARD_RULES, trimVerticalFillerRows = 0) {
+    let { left, top, right, bottom } = getDefaultBoardPaintBounds(rules);
+    const size = rules.hexSize, halfWidth = SQRT3 * size / 2;
+    let realTop = Infinity, realBottom = -Infinity;
+    for (const tile of tiles || []) {
+        const { x, y } = tile.center || (Number.isFinite(tile.x) && Number.isFinite(tile.y)
+            ? tile : axialToBoardPixel(tile.q, tile.r, rules));
+        if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+        left = Math.min(left, x - halfWidth); right = Math.max(right, x + halfWidth);
+        realTop = Math.min(realTop, y - size); realBottom = Math.max(realBottom, y + size);
+        top = Math.min(top, realTop); bottom = Math.max(bottom, realBottom);
+    }
+    const aspect = rules.logicalWidth / rules.logicalHeight;
+    const extraWidth = Math.max(0, (bottom - top) * aspect - (right - left));
+    const extraHeight = Math.max(0, (right - left) / aspect - (bottom - top));
+    const trim = Number.isInteger(trimVerticalFillerRows) && trimVerticalFillerRows > 0 && Number.isFinite(realTop)
+        ? trimVerticalFillerRows * size * 1.5 : 0;
+    return { left: left - extraWidth / 2, top: Math.min(realTop, top - extraHeight / 2 + trim),
+        right: right + extraWidth / 2, bottom: Math.max(realBottom, bottom + extraHeight / 2 - trim) };
+}
+
+export function isBoardHexFullyVisible(q, r, rules = BOARD_RULES, bounds = getDefaultBoardPaintBounds(rules)) {
+    const { x, y } = axialToBoardPixel(q, r, rules);
+    const halfWidth = SQRT3 * rules.hexSize / 2;
+    return x - halfWidth >= bounds.left - EPSILON
+        && x + halfWidth <= bounds.right + EPSILON
+        && y - rules.hexSize >= bounds.top - EPSILON
+        && y + rules.hexSize <= bounds.bottom + EPSILON;
+}
+
+export function doesBoardHexIntersectViewport(q, r, rules = BOARD_RULES, bounds = getDefaultBoardPaintBounds(rules)) {
+    const { x, y } = axialToBoardPixel(q, r, rules);
+    const halfWidth = SQRT3 * rules.hexSize / 2;
+    return x + halfWidth > bounds.left + EPSILON
+        && x - halfWidth < bounds.right - EPSILON
+        && y + rules.hexSize > bounds.top + EPSILON
+        && y - rules.hexSize < bounds.bottom - EPSILON;
+}
+
+function viewportCacheKey(rules, bounds, includePartial) {
+    return [rules.hexSize, rules.logicalWidth, rules.logicalHeight, bounds.left, bounds.top,
+        bounds.right, bounds.bottom, includePartial ? 1 : 0].join(':');
 }
 
 /** 返回按 r、q 排序的画布六角格。includePartial=false 时仅含完整可见真地块。 */
-export function getViewportHexCoordinates({ includePartial = false, rules = BOARD_RULES } = {}) {
-    const cacheKey = viewportCacheKey(rules, includePartial);
+export function getViewportHexCoordinates({ includePartial = false, rules = BOARD_RULES,
+    bounds = getDefaultBoardPaintBounds(rules) } = {}) {
+    const cacheKey = viewportCacheKey(rules, bounds, includePartial);
     if (viewportCoordinateCache.has(cacheKey)) return viewportCoordinateCache.get(cacheKey);
 
     const size = rules.hexSize;
     const halfWidth = SQRT3 * size / 2;
     const hexWidth = SQRT3 * size;
     const rowStep = 1.5 * size;
-    const minR = Math.floor((-size - rules.logicalHeight / 2) / rowStep) - 1;
-    const maxR = Math.ceil((rules.logicalHeight + size - rules.logicalHeight / 2) / rowStep) + 1;
+    const minR = Math.floor((bounds.top - size - rules.logicalHeight / 2) / rowStep) - 1;
+    const maxR = Math.ceil((bounds.bottom + size - rules.logicalHeight / 2) / rowStep) + 1;
     const coordinates = [];
 
     for (let r = minR; r <= maxR; r++) {
-        const minQ = Math.floor((-halfWidth - rules.logicalWidth / 2) / hexWidth - r * 0.5) - 1;
-        const maxQ = Math.ceil((rules.logicalWidth + halfWidth - rules.logicalWidth / 2) / hexWidth - r * 0.5) + 1;
+        const minQ = Math.floor((bounds.left - halfWidth - rules.logicalWidth / 2) / hexWidth - r * 0.5) - 1;
+        const maxQ = Math.ceil((bounds.right + halfWidth - rules.logicalWidth / 2) / hexWidth - r * 0.5) + 1;
         for (let q = minQ; q <= maxQ; q++) {
             const visible = includePartial
-                ? doesBoardHexIntersectViewport(q, r, rules)
-                : isBoardHexFullyVisible(q, r, rules);
+                ? doesBoardHexIntersectViewport(q, r, rules, bounds)
+                : isBoardHexFullyVisible(q, r, rules, bounds);
             if (visible) coordinates.push(Object.freeze({ q, r }));
         }
     }
 
     const frozen = Object.freeze(coordinates);
+    // Resizing in the live editor can visit many rectangles in one session.
+    if (viewportCoordinateCache.size >= 64) viewportCoordinateCache.delete(viewportCoordinateCache.keys().next().value);
     viewportCoordinateCache.set(cacheKey, frozen);
     return frozen;
 }
@@ -94,7 +139,24 @@ function hasAxialBounds(board) {
         && bounds.q > 0 && bounds.r > 0 && bounds.q <= 18 && bounds.r <= 18;
 }
 
+export function isValidBoardDimensions(dimensions) {
+    return ['columns', 'rows'].every(axis => Number.isInteger(dimensions?.[axis])
+        && dimensions[axis] >= BOARD_DIMENSIONS_MIN && dimensions[axis] <= BOARD_DIMENSIONS_MAX);
+}
+
+function getBorderlessDimensions(board) {
+    return normalizeBoardLayout(board?.layout) === BOARD_LAYOUT.BORDERLESS && isValidBoardDimensions(board.dimensions)
+        ? board.dimensions : null;
+}
+
+function inCenteredRange(value, size) {
+    return Number.isInteger(value) && value >= -Math.floor(size / 2) && value < Math.ceil(size / 2);
+}
+
 export function isBoardCoordinatePlayable(board, q, r, rules = BOARD_RULES) {
+    const dimensions = getBorderlessDimensions(board);
+    if (dimensions) return inCenteredRange(r, dimensions.rows)
+        && inCenteredRange(q + Math.floor(r / 2), dimensions.columns);
     if (hasAxialBounds(board)) return Math.abs(q) <= board.axialBounds.q && Math.abs(r) <= board.axialBounds.r;
     if (normalizeBoardLayout(board?.layout) === BOARD_LAYOUT.BORDERLESS) {
         return isBoardHexFullyVisible(q, r, rules);
@@ -104,6 +166,18 @@ export function isBoardCoordinatePlayable(board, q, r, rules = BOARD_RULES) {
 }
 
 export function getPlayableBoardCoordinates(board, rules = BOARD_RULES) {
+    const dimensions = getBorderlessDimensions(board);
+    if (dimensions) {
+        const positions = [];
+        // Odd-r horizontal offsets keep columns straight without changing
+        // the axial coordinate space used by gameplay, rivers and save data.
+        for (let r = -Math.floor(dimensions.rows / 2); r < Math.ceil(dimensions.rows / 2); r++) {
+            for (let col = -Math.floor(dimensions.columns / 2); col < Math.ceil(dimensions.columns / 2); col++) {
+                positions.push({ q: col - Math.floor(r / 2), r });
+            }
+        }
+        return positions;
+    }
     if (hasAxialBounds(board)) {
         const positions = [], extents = board.axialBounds;
         for (let q = -extents.q; q <= extents.q; q++) {

@@ -9,7 +9,8 @@ import { TACTICAL_CARD_CONFIG } from '../../rules/cards.js';
 import { MECHANIC_DEFINITIONS, MECHANIC_KEYS, createDefaultMechanics } from '../../rules/mechanics.js';
 import { FACTION_COLOR_KEYS, FACTION_PALETTE, getFlagColors, getPaletteEntry, getTileColor } from '../../rules/camps.js';
 import {
-    BOARD_LAYOUT, BOARD_LAYOUT_KEYS, normalizeBoardLayout, isBoardCoordinatePlayable
+    BOARD_LAYOUT, BOARD_LAYOUT_KEYS, BOARD_DIMENSIONS_MIN, BOARD_DIMENSIONS_MAX,
+    normalizeBoardLayout, isBoardCoordinatePlayable, isValidBoardDimensions
 } from '../../rules/boardLayout.js';
 import {
     SURFACE_KIND, SURFACE_KINDS, SURFACE_SPEC_KINDS,
@@ -299,7 +300,15 @@ export function validateLevel(config) {
     if (layout === BOARD_LAYOUT.HEX && (radius < BOARD_RADIUS_MIN || radius > BOARD_RADIUS_MAX)) {
         errors.push(`棋盘半径 ${radius} 超出允许范围 ${BOARD_RADIUS_MIN}~${BOARD_RADIUS_MAX}。`);
     }
-    const inBoard = (q, r) => isBoardCoordinatePlayable({ layout, radius, axialBounds: c.board?.axialBounds }, q, r);
+    if (c.board?.dimensions != null) {
+        if (layout !== BOARD_LAYOUT.BORDERLESS) errors.push('棋盘 dimensions 仅适用于无边框布局。');
+        if (!isValidBoardDimensions(c.board.dimensions)) {
+            errors.push(`棋盘 dimensions 的 columns 和 rows 必须是 ${BOARD_DIMENSIONS_MIN}~${BOARD_DIMENSIONS_MAX} 之间的整数。`);
+        }
+        if (c.board.axialBounds != null) errors.push('棋盘不能同时设置 dimensions 和 axialBounds。');
+    }
+    const boardMetrics = { ...c.board, layout, radius };
+    const inBoard = (q, r) => isBoardCoordinatePlayable(boardMetrics, q, r);
 
     // Surface is a sparse water-only table. It is resolved before every other
     // board feature so invalid ownership/urban overlays cannot leak onto water.

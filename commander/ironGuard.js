@@ -21,6 +21,9 @@ export default {
       if (!tile.unit) continue;
       const u = tile.unit;
       if (u.commander === 'ironGuard' && u.camp === camp) {
+        // A scenario can own its commander's recovery schedule without
+        // disabling the shared defence aura or native ally absorption.
+        if (u._campaignManualShieldRecharge) continue;
         if (u._shield < BALANCE.shieldMax) {
           const oldShield = u._shield;
           u._shield = Math.min(BALANCE.shieldMax, u._shield + BALANCE.shieldRestorePerRound);
@@ -56,6 +59,7 @@ export default {
     enqueueFloatText({
       kind: 'shield', sign: '-',
       x: ironGuardUnit.tile.x, y: ironGuardUnit.tile.y,
+      shieldImpact: helpers.gameState?._campaignCombat?.showProtectedAttackDodge,
       value: absorbed, timeLeft: 800, delayMs: shieldDelayMs
     }, { gs: helpers.gameState });
     ironGuardUnit._shieldPulseUntil = performance.now() + 800;

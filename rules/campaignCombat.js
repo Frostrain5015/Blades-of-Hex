@@ -1,0 +1,76 @@
+// Client-local scenario policy; ordinary matches never install one.
+const byMap = new WeakMap();
+const actions = new WeakMap();
+
+export function installCampaignCombat(state, policy) {
+    state._campaignCombat = policy;
+    const map=state.tileMap, record={state,policy};
+    if (map) byMap.set(map, record);
+    return () => {
+        if (state._campaignCombat === policy) delete state._campaignCombat;
+        if (byMap.get(map) === record) byMap.delete(map);
+    };
+}
+
+export function campaignProtected(state, tile, unit = null) {
+    if (!tile && !unit) return false;
+    const scope = actions.get(state);
+    const snapshot = scope?.protection;
+    if (snapshot) return unit ? snapshot.units.has(unit) : snapshot.tiles.has(tile);
+    return !!state?._campaignCombat?.protects?.(tile, unit);
+}
+
+// Opt-in for ordinary attacks: the protection still applies to damage,
+// capture and status effects. Let the native combat path present a miss.
+export function campaignDodgesAttack(state, tile, unit = null) {
+    return state?._campaignCombat?.showProtectedAttackDodge === true && campaignProtected(state, tile, unit);
+}
+
+export function campaignCityProtected(tileMap, tile) {
+    const scope=byMap.get(tileMap);
+    return !!(scope && scope.state._campaignCombat===scope.policy && campaignProtected(scope.state,tile));
+}
+
+export function withCampaignCombatAction(state, action, callback) {
+    const policy = state?._campaignCombat;
+    if (!policy || actions.has(state)) return callback();
+    const scope = {action, protection:null};
+    actions.set(state, scope);
+    try {
+        policy.beginAction?.(action);
+        return callback();
+    } finally {
+        actions.delete(state);
+        policy.endAction?.(action);
+    }
+}
+
+function sourceFor(state, kind, attacker, sourceCampKey) {
+    return {kind, attacker, sourceCampKey:sourceCampKey ?? attacker?.camp?.id ?? state.currentCamp?.id,
+        action:actions.get(state)?.action ?? null};
+}
+
+export function canTargetCampaignStructure(state, tile, attacker, kind='attack', sourceCampKey) {
+    const structure = tile?._campaignStructure;
+    return !!(structure?.hp > 0 && !campaignProtected(state, tile) &&
+        state?._campaignCombat?.canDamageStructure?.(structure, sourceFor(state,kind,attacker,sourceCampKey)));
+}
+
+export function damageCampaignStructure(state, tile, damage, {kind='attack',attacker=null,sourceCampKey}={}) {
+    const structure=tile?._campaignStructure, policy=state?._campaignCombat;
+    if (!(damage>0) || !(structure?.hp>0) || !policy || campaignProtected(state,tile)) return 0;
+    const source=sourceFor(state,kind,attacker,sourceCampKey);
+    if (!policy.canDamageStructure?.(structure,source)) return 0;
+    const scope=actions.get(state);
+    if (scope && !scope.protection) {
+        const tiles=new Set(),units=new Set();
+        for(const at of state.tiles) {
+            if(policy.protects?.(at,null))tiles.add(at);
+            if(at.unit && policy.protects?.(at,at.unit))units.add(at.unit);
+        }
+        scope.protection={tiles,units};
+    }
+    const before=structure.hp;
+    policy.damageStructure?.(structure,Math.max(1,Math.round(damage)),source);
+    return Math.max(0,before-structure.hp);
+}

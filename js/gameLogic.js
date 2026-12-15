@@ -1,3 +1,4 @@
+import { campaignDodgesAttack, campaignProtected, canTargetCampaignStructure, damageCampaignStructure, withCampaignCombatAction } from '../rules/campaignCombat.js';
 import { UNIT_CONFIG, hexDistance, invalidateBoard, HEX_NEIGHBORS, TERRAIN_CONFIG, calcIncome, WEATHER_CYCLE, TACTICAL_CARD_CONFIG, CARD_SYSTEM_CONFIG, DECK_COMPOSITION, SKIRMISH_EXTRAS, VILLAGE_GOLD, applyNeutralEconomyRate, VILLAGE_MIN_DIST, HEX_SIZE, COLONEL_CARDS, COLONEL_CARD_GOLD, COMMANDER_REROLL_COST, getRound, getRoundIndex, getFactionCount } from './config.js';
 import { allCommanders as COMMANDER_CONFIG } from '../commander/index.js';
 import { applyIrisSecondAction, getIrisArtillerySiegeBonus, getIrisDrawBaseCost, getIrisAirDamageBonus, getIrisNavalMedalBonus } from '../rules/irisBloodMedals.js';
@@ -52,6 +53,7 @@ import {
     spawnHeavyCannonShell, spawnKatyushaBarrage
 } from './effects.js';
 import { playSound } from './audio.js';
+import { presentCombatDodge } from './dodgePresentation.js';
 import {
     applyScoutReveal,
     beginFogPresentationHold,
@@ -124,7 +126,7 @@ import {
     resolveMovementStep
 } from '../rules/movement.js';
 import { isLandTile, isWaterTile } from '../rules/surfaces.js';
-import { qixueTargets } from '../rules/qixue.js';
+import { qixueFan, qixueTargets } from '../rules/qixue.js';
 import { canNeutralAttackTile, isNeutralAi } from '../rules/neutralDefense.js';
 import { applyHistoricalNeutralAppearance } from '../rules/historicalNeutral.js';
 import { getActivePlayerKeys, getSurvivingPlayerKeys, hasFactionSurrendered } from '../rules/matchOutcome.js';
@@ -218,7 +220,7 @@ const isVisibleForAction = (tile, camp, state) =>
     canUseFullAiTargeting(state, camp) || isTileVisible(tile, camp, state);
 
 // ===== 联机广播 =====================
-function broadcastAction(actionType, effectData = null) {
+function broadcastAction(actionType, effectData = null, actorCampKey = null) {
     const historicalFx = gameState._pendingHistoricalFx?.splice(0);
     if (historicalFx?.length) effectData = { ...effectData, historicalFx };
     const freeResistanceFx = gameState._pendingFreeResistanceFx?.splice(0);
@@ -229,6 +231,7 @@ function broadcastAction(actionType, effectData = null) {
     const recordedAction = recordCommittedAction(gameState, {
         actionType,
         payload: effectData,
+        actorCampKey,
         origin: 'local',
         originRole: isNetworkGame() ? getMyRole() : null,
         accepted: isNetworkGame() ? null : true
@@ -561,7 +564,7 @@ export function recalcAllFlankingMorale() {
 
         const courageProtected = hasCourageAura(u);
         // 勇气灵光保护下免疫夹击/包围士气压制
-        if (!courageProtected) {
+        if (!courageProtected && !campaignProtected(gameState,tile,u)) {
             applyPositionalMoralePenalty(u, getFlankingPenalty(u));
 
         } else {
@@ -1011,6 +1014,11 @@ export function _resolveRainLightning() {
         const unit = tile.unit;
         const dmg = Math.max(1, Math.round(gameState.rng.range(cardBalance.minDamage, cardBalance.maxDamage) * cfg.damageMultiplier));
         // 环境伤害：无攻击方，不给击杀经验/击杀士气/击杀计数
+        if (campaignDodgesAttack(gameState, tile, unit)) {
+            unit._triggerDodge(gameState);
+            strikes.push({ q: tile.q, r: tile.r, x: tile.x, y: tile.y, dmg: 0, killed: false });
+            continue;
+        }
         const killed = unit.applyDamage(dmg, { source: 'true', attacker: null });
         strikes.push({ q: tile.q, r: tile.r, x: tile.x, y: tile.y, dmg, killed });
         enqueueFloatText({ x: tile.x, y: tile.y, q: tile.q, r: tile.r, value: dmg, isTrueDmg: true, timeLeft: 1000 });
@@ -1162,7 +1170,7 @@ function _expireTimedEffects() {
             const nextSpeed = u.getEffectiveSpeed?.() ?? previousSpeed;
             u.remainingMP = Math.max(0, u.remainingMP + nextSpeed - previousSpeed);
         }
-        if (u._rankRegenPct > 0 && u.hp < u.maxHp) {
+        if (!u._campaignNoPassiveRegen && u._rankRegenPct > 0 && u.hp < u.maxHp) {
             u.heal(Math.round(u.maxHp * u._rankRegenPct));
         }
     });
@@ -1303,6 +1311,12 @@ export function resolvePoisonAtTurnStart(camp) {
         const poison = unit._poison;
         poison.lastResolvedTurnCounter = gameState.turnCounter;
         const originTile = unit.tile;
+        if (campaignDodgesAttack(gameState, originTile, unit)) {
+            // A pre-existing infection ages normally, but cannot tick or spread through the ward.
+            unit._triggerDodge(gameState);
+            if (--poison.remainingTicks <= 0) unit._poison = null;
+            continue;
+        }
         const damage = Math.max(1, Math.round(unit.maxHp * poisonBalance.damageMaxHpPct));
         const killed = unit.applyDamage(damage, { source: 'true', effect: 'poison', sourceCampKey: poison.sourceCampKey });
         enqueueFloatText({
@@ -1314,7 +1328,7 @@ export function resolvePoisonAtTurnStart(camp) {
         if (!killed && originTile.unit === unit) {
             for (const [dq, dr] of HEX_NEIGHBORS) {
                 const target = gameState.tileMap.get(`${originTile.q + dq},${originTile.r + dr}`)?.unit;
-                if (!target || target.hp <= 0) continue;
+                if (!target || target.hp <= 0 || campaignProtected(gameState,target.tile,target)) continue;
                 // 不分阵营传播给相邻的未中毒单位，且同一回合不会二次感染
                 if (target._poison) continue;
                 target._poison = {
@@ -1407,6 +1421,9 @@ function _resolveSingleHeavyCannonVolley(tile, unit, impactAt, { markAutoFired =
                 }
             }
         }
+    } else if (campaignDodgesAttack(gameState, targetTile)) {
+        dodged = true;
+        _showWardCityDodge(targetTile, Math.max(0, impactAt - performance.now()));
     } else {
         const cityRes = _resolveGroundNavalSiegeDamage(unit, targetTile);
         dmg = cityRes.damage;
@@ -1425,6 +1442,7 @@ function _resolveSingleHeavyCannonVolley(tile, unit, impactAt, { markAutoFired =
         if (!defender || defender.hp <= 0 || !canAttack(gameState, unit.camp, defender.camp)
             || !canNeutralAttackTile(gameState, unit, neighbor)) continue;
         const delayMs = Math.max(0, impactAt - performance.now());
+        if (campaignProtected(gameState,neighbor,defender) && !campaignDodgesAttack(gameState,neighbor,defender)) continue;
         if (defender.rollDodge(gameState)) {
             defender._triggerDodge(gameState, delayMs);
             continue;
@@ -1607,7 +1625,7 @@ function resolveEndTurnPhase() {
     for (const tile of gameState.tiles) {
         const unit = tile.unit;
         // 固守回复覆盖整个城郭（中心格与城内格都算驻守城市）
-        if (!unit || unit.camp !== gameState.currentCamp || (!tile.isCity && !tile.isUrban) || unit.hp >= unit.maxHp) continue;
+        if (!unit || unit._campaignNoPassiveRegen || unit.camp !== gameState.currentCamp || (!tile.isCity && !tile.isUrban) || unit.hp >= unit.maxHp) continue;
         const cityRegen = unit.getSpecializationAbility?.('cityRegen') || 0;
         if (cityRegen <= 0) continue;
         const amount = unit.heal(Math.round(unit.maxHp * cityRegen));
@@ -1664,7 +1682,7 @@ function resolveEndTurnPhase() {
         // 城市脱战自动回复：上一整轮没有挨攻城伤害才回复，HP=0的城市也会慢慢回满。
         for (const tile of gameState.tiles) {
             if (!tile.isCity || tile.hp >= tile.maxHp) continue;
-            if (tile._citySiegeDamageRound === roundIndexBeforeAdvance) continue;
+            if (tile._campaignNoAutoRegen || tile._citySiegeDamageRound === roundIndexBeforeAdvance) continue;
             const cityHpBefore = tile.hp;
             tile.hp = Math.min(tile.maxHp, tile.hp + getCityRegenAmount(tile));
             const cityRegenAmount = tile.hp - cityHpBefore;
@@ -2424,12 +2442,12 @@ if (unit._specializationAttackSpent) return [];
         const distance = hexDistance(tile, startTile);
         return distance >= minimumRange && distance <= range
             && (isRanged || (!isBoardWallBetween(gameState,startTile,tile) && !resolveRiverMovement(startTile, tile, gameState).blocked)) && (
-            (tile.unit
+            (tile.unit && (!campaignProtected(gameState,tile,tile.unit) || campaignDodgesAttack(gameState,tile,tile.unit))
                 && canAttack(gameState, unit.camp, tile.unit.camp)
                 && tile.unit._campaignTargetable !== false
                 && canUnitTargetUnit(unit, tile.unit, gameState)
                 && (isRanged || canUnitAssaultOccupiedTile(unit, tile, gameState)))
-            || isSiegeableCityTile(unit, tile, gameState)
+            || (isSiegeableCityTile(unit, tile, gameState) && (!tile._campaignStructure || isRanged || isLandTile(tile)))
         ) && canNeutralAttackTile(gameState, unit, tile);
     }) : [];
     // 遭遇战迷雾：只能攻击视野内的敌方单位
@@ -2818,7 +2836,9 @@ function resolveKatyushaSplash(attacker, center, startedAt, isCounter = false) {
     for (const [dq, dr] of HEX_NEIGHBORS) {
         const tile = gameState.tileMap.get(`${center.q + dq},${center.r + dr}`);
         const target = tile?.unit;
+        if (!isCounter && tile?._campaignStructure) { damageCampaignStructure(gameState,tile,attacker.getEffectiveAttack()*attacker.config.splashPct,{kind:'area',attacker}); continue; }
         if (!target || target.hp <= 0 || !canAttack(gameState, attacker.camp, target.camp)
+            || (campaignProtected(gameState,tile,target) && !campaignDodgesAttack(gameState,tile,target))
             || (!isCounter && !canNeutralAttackTile(gameState, attacker, tile))) continue;
         if (target.rollDodge(gameState)) {
             target._triggerDodge(gameState, KATYUSHA_IMPACT_MS);
@@ -2839,6 +2859,8 @@ function resolveKatyushaSplash(attacker, center, startedAt, isCounter = false) {
 function _attackUnit(attackerUnit, targetUnit, options) {
     if (gameState.gameOver) return;
     if (attackerUnit.camp !== gameState.currentCamp) return;
+    const wardDodge = campaignDodgesAttack(gameState, targetUnit?.tile, targetUnit);
+    if (targetUnit && !wardDodge && campaignProtected(gameState, targetUnit.tile, targetUnit)) return false;
     if (attackerUnit._campaignCanAttack === false || targetUnit._campaignTargetable === false) {
         notifyRule('当前剧情状态不允许攻击该目标', 'error');
         return;
@@ -2888,7 +2910,7 @@ function _attackUnit(attackerUnit, targetUnit, options) {
     gameState._pendingAureliaOathEvents = [];
     gameState._pendingEagleSynergyEvents = [];
 
-    const _executeAttack = () => withMatchAction('attack', () => {
+    const _executeAttack = () => withMatchAction('attack', () => withCampaignCombatAction(gameState,'attack',() => {
     const isCarrierStrafe = attackerUnit.type === 'carrier';
 
     // 包装 spawnFx 引用以捕获将领特效的 glyph/label
@@ -2929,7 +2951,8 @@ function _attackUnit(attackerUnit, targetUnit, options) {
     // 飞行类攻击的击杀伴随特效（士气上升/斩将全军鼓舞等）统一延迟到弹着爆炸时刻
     const _deferImpactFx = (fn) => _impactVisualMs > 0 ? setTimeout(fn, _impactVisualMs) : fn();
     const ambush = isStealthGuerrilla(attackerUnit);
-    const attackResult = attackerUnit.calculateDamage(targetUnit, _impactVisualMs, {
+    const dodgeTiming = wardDodge ? _wardDodgeImpactDelay(attackerUnit, primaryTargetTile, attackPresentation) : _impactVisualMs;
+    const attackResult = attackerUnit.calculateDamage(targetUnit, dodgeTiming, {
         showDamageText: false,
         damageMultiplier: ambush ? 1 + GUERRILLA_CONCEALMENT_CONFIG.ambushDamagePct : 1
     });
@@ -3080,7 +3103,12 @@ function _attackUnit(attackerUnit, targetUnit, options) {
                 if (remainingSplashDamage <= 0) break;
                 const splashTile = gameState.tileMap.get(`${primaryTargetTile.q + dq},${primaryTargetTile.r + dr}`);
                 const splashUnit = splashTile?.unit;
+                if (splashTile?._campaignStructure) {
+                    remainingSplashDamage-=damageCampaignStructure(gameState,splashTile,Math.min(remainingSplashDamage,attackerUnit.getEffectiveAttack()*splashMultiplier),{kind:'area',attacker:attackerUnit});
+                    continue;
+                }
                 if (!splashUnit || !canAttack(gameState, attackerUnit.camp, splashUnit.camp) || splashUnit.hp <= 0
+                    || (campaignProtected(gameState,splashTile,splashUnit) && !campaignDodgesAttack(gameState,splashTile,splashUnit))
                     || !canNeutralAttackTile(gameState, attackerUnit, splashTile)) continue;
                 if (splashUnit.rollDodge(gameState)) {
                     splashUnit._triggerDodge(gameState, culturalImpactMs);
@@ -3114,8 +3142,17 @@ function _attackUnit(attackerUnit, targetUnit, options) {
         }
         if (qixueActive) {
             qixueImpactMs = strongholdImpactMs;
+            if (gameState._campaignCombat) for (const {q,r,multiplier} of qixueFan(attackerStartTile,primaryTargetTile)) {
+                const hitTile=gameState.tileMap.get(q+','+r);
+                if (hitTile?._campaignStructure && (isRangedCombatAttack(attackerUnit)||!isBoardWallBetween(gameState,primaryTargetTile,hitTile)))
+                    damageCampaignStructure(gameState,hitTile,attackerUnit.getEffectiveAttack()*multiplier,{kind:'area',attacker:attackerUnit});
+            }
             for (const { tile: splashTile, unit: splashUnit, multiplier } of
                 qixueTargets(gameState, attackerUnit, attackerStartTile, primaryTargetTile, qixueAttackCamp)) {
+                if (campaignProtected(gameState,splashTile,splashUnit)) {
+                    if (campaignDodgesAttack(gameState,splashTile,splashUnit)) splashUnit._triggerDodge(gameState, qixueImpactMs);
+                    continue;
+                }
                 const splashResult = attackerUnit._resolveDamage(attackerUnit, splashUnit, multiplier);
                 const splashDmg = Math.round(splashResult.dmg);
                 if (splashDmg <= 0) continue;
@@ -3157,7 +3194,7 @@ function _attackUnit(attackerUnit, targetUnit, options) {
         if (attackPresentation === ATTACK_PRESENTATION.FIRE_TORPEDO) {
             spawnTorpedo(fromX, fromY, toX, toY, isCrit);
         } else if (attackPresentation === ATTACK_PRESENTATION.FIRE_AIR_STRAFE) {
-            const carrierAntiAir = Math.min(COMBAT_BALANCE.defense.maximumReduction, attackResult.antiAir || 0);
+            const carrierAntiAir = wardDodge ? 1 : Math.min(COMBAT_BALANCE.defense.maximumReduction, attackResult.antiAir || 0);
             spawnAirstrikeEffect(toX, toY, [{ q: targetUnit.tile.q, r: targetUnit.tile.r, dmg: attackResult.dmg }], 'diveStrafe', targetUnit.tile.q, targetUnit.tile.r, null, null, attackerUnit.camp, performance.now(), { antiAir: carrierAntiAir });
             setTimeout(() => {
                 playSound('machinegun');
@@ -3292,9 +3329,11 @@ function _attackUnit(attackerUnit, targetUnit, options) {
         const ambushBlockedCounter = ambush && GUERRILLA_CONCEALMENT_CONFIG.ambushNoCounter === true;
         if (!isTargetDead && !targetConverted && !ambushBlockedCounter) {
             // 连续承受攻击经验：第x次受击奖励(x-1)点经验
-            targetUnit._timesAttackedThisTurn = (targetUnit._timesAttackedThisTurn || 0) + 1;
-            const enduranceXp = targetUnit._timesAttackedThisTurn - 1;
-            if (enduranceXp > 0) targetUnit.addXP(enduranceXp);
+            if (!wardDodge) {
+                targetUnit._timesAttackedThisTurn = (targetUnit._timesAttackedThisTurn || 0) + 1;
+                const enduranceXp = targetUnit._timesAttackedThisTurn - 1;
+                if (enduranceXp > 0) targetUnit.addXP(enduranceXp);
+            }
 
             const counterPresentation = classifyAttackPresentation(targetUnit);
             const isKatyushaCounter = targetUnit.type === 'ru_katyusha';
@@ -3599,7 +3638,7 @@ function _attackUnit(attackerUnit, targetUnit, options) {
         _attackDmg = 0; _attackIsCrit = false;
         _counterDmg = 0; _counterIsRanged = false; _counterIsCrit = false; _healAmtRemote = 0; _smiteDmgRemote = 0;
     }
-    });
+    }));
 
     if (_hasSmite) {
         spawnCommanderSkillEffect(fromX, fromY, '✝️', _smiteLabel);
@@ -3628,6 +3667,7 @@ export function forceDistrictFade(cityTile, camp) {
 export function updateDistrictColor(cityTile, camp, attackerUnit = null) {
     if (!cityTile.isCity) return;
     if (cityTile.camp === camp) return;
+    if (campaignProtected(gameState,cityTile)) return;
 
     const oldCamp = cityTile.camp;
 
@@ -4407,6 +4447,9 @@ function _getAirfieldStatsAttacker(launcherTile, airCampKey, colonel = getAirfie
 function _resolveAirCommandDamage(basePower, multiplier, target, launcherTile, {
     missingHpBonus = false, allowAntiAirPierce = true, estimate = false, airDefenseTiles = gameState.tileMap, kind
 } = {}) {
+    if (campaignDodgesAttack(gameState, target?.tile, target)) {
+        return { damage: 0, isCrit: false, antiAir: 1, dodged: true };
+    }
     if (!estimate && target?.rollDodge?.(gameState)) {
         return { damage: 0, isCrit: false, antiAir: 0, dodged: true };
     }
@@ -4550,11 +4593,18 @@ function _resolveCarrierCityStrafeDamage(carrierUnit, targetTile) {
     };
 }
 
+function _creditCarrierStrafeStack(attacker) {
+    if (attacker.commander !== 'colonel' || areCommanderMechanicsSuppressed(attacker)) return;
+    const key = _campKey(attacker.camp);
+    gameState._colonelAirStacks ||= {};
+    gameState._colonelAirStacks[key] = Math.min(COLONEL_AIR_MAX_STACKS, (gameState._colonelAirStacks[key] || 0) + 1);
+}
+
 /** 攻城：对无驻军的敌方/中立城市地块扣HP；近战单位在磨到0后就地跟进占领。 */
 export function attackCityTile(attackerUnit, targetTile, options) {
-    return withMatchAction('attack', () => perfEnabled()
+    return withMatchAction('attack', () => withCampaignCombatAction(gameState,'attack',() => perfEnabled()
         ? measure('attackCityTile', () => _attackCityTile(attackerUnit, targetTile, options))
-        : _attackCityTile(attackerUnit, targetTile, options));
+        : _attackCityTile(attackerUnit, targetTile, options)));
 }
 function _attackCityTile(attackerUnit, targetTile, options) {
     if (attackerUnit._campaignCanAttack === false) return false;
@@ -4567,21 +4617,65 @@ function _attackCityTile(attackerUnit, targetTile, options) {
     const fromX = attackerUnit.tile.x, fromY = attackerUnit.tile.y;
     attackerUnit._banzaiFollowupTurn = null;
     const toX = targetTile.x, toY = targetTile.y;
+    if (targetTile._campaignStructure) {
+        // Snapshot the tower's own flak before a lethal strike removes it.
+        const carrierHit = attackerUnit.type === 'carrier' ? _resolveCarrierCityStrafeDamage(attackerUnit, targetTile) : null;
+        const aaSources = carrierHit ? _collectAirStrikeAaSources([targetTile], attackerUnit.camp) : null;
+        const power = carrierHit?.damage ?? attackerUnit.getEffectiveAttack();
+        const dealt = damageCampaignStructure(gameState,targetTile,power,{attacker:attackerUnit,kind:carrierHit?'air':'attack'});
+        if (!dealt) return false;
+        if (carrierHit) _creditCarrierStrafeStack(attackerUnit);
+        const barrageStartedAt = performance.now();
+        const isKatyusha = attackerUnit.type === 'ru_katyusha';
+        const katyushaSplash = isKatyusha ? resolveKatyushaSplash(attackerUnit, targetTile, barrageStartedAt) : null;
+        let qixueSplash = null;
+        if (attackerUnit.commander === 'berserker' && attackerUnit._berserkerQixue && !areCommanderMechanicsSuppressed(attackerUnit)) {
+            qixueSplash = [];
+            const from = attackerUnit.tile;
+            for (const { q, r, multiplier } of qixueFan(from, targetTile)) {
+                const tile = gameState.tileMap.get(q + ',' + r);
+                if (!tile?._campaignStructure || (!isRangedCombatAttack(attackerUnit) && isBoardWallBetween(gameState, targetTile, tile))) continue;
+                const splash = damageCampaignStructure(gameState, tile, power * multiplier, { kind: 'area', attacker: attackerUnit });
+                if (splash) qixueSplash.push({ x: tile.x, y: tile.y });
+            }
+            for (const { tile, unit, multiplier } of qixueTargets(gameState, attackerUnit, from, targetTile)) {
+                if (campaignProtected(gameState, tile, unit)) {
+                    if (campaignDodgesAttack(gameState,tile,unit)) unit._triggerDodge(gameState, _wardDodgeImpactDelay(attackerUnit, targetTile));
+                    continue;
+                }
+                const hit = attackerUnit._resolveDamage(attackerUnit, unit, multiplier);
+                if (hit.dmg <= 0) continue;
+                const before = unit.hp;
+                unit.applyDamage(hit.dmg, { source: 'ranged', attacker: attackerUnit });
+                if (unit.hp < before) qixueSplash.push({ x: tile.x, y: tile.y, isCrit: hit.isCrit });
+            }
+        }
+        attackerUnit.canAct = false;
+        attackerUnit.addXP(1);
+        enqueueAttackDamageText({
+            x: toX, y: toY, q: targetTile.q, r: targetTile.r,
+            value: dealt, isCrit: carrierHit?.isCrit ?? false, isCityDamage: true, timeLeft: 900,
+            delayMs: _siegeImpactDelay(attackerUnit)
+        }, isKatyusha);
+        _presentSiegeAttack(attackerUnit, targetTile, {
+            ...carrierHit, aaSources, structure: true, damage: dealt, barrageStartedAt, katyushaSplash, qixueSplash
+        });
+        updateUI();
+        return true;
+    }
+    if (campaignDodgesAttack(gameState, targetTile)) {
+        _presentWardSiegeDodge(attackerUnit, targetTile, _wardDodgeImpactDelay(attackerUnit, targetTile));
+        attackerUnit.canAct = false;
+        updateUI();
+        return true;
+    }
     // 航母舰载机走独立的空军式伤害管线（挂载将领/上校/誓约加成 + 防空减免），
     // 与地面/海军攻城的结构伤害公式分开。
     const isCarrierStrafe = attackerUnit.type === 'carrier';
     const result = isCarrierStrafe
         ? _resolveCarrierCityStrafeDamage(attackerUnit, targetTile)
         : _resolveGroundNavalSiegeDamage(attackerUnit, targetTile);
-    if (isCarrierStrafe && attackerUnit.commander === 'colonel' && !areCommanderMechanicsSuppressed(attackerUnit)) {
-        // 与扫射单位一致：结算后累积上校航空叠层
-        const carrierCampKey = _campKey(attackerUnit.camp);
-        gameState._colonelAirStacks ||= {};
-        gameState._colonelAirStacks[carrierCampKey] = Math.min(
-            COLONEL_AIR_MAX_STACKS,
-            (gameState._colonelAirStacks[carrierCampKey] || 0) + 1
-        );
-    }
+    if (isCarrierStrafe) _creditCarrierStrafeStack(attackerUnit);
     // 共享血池：攻击城内任意地块都扣同一池HP，并把脱战计时记在血池宿主（中心格）上。
     const poolTile = getCityPoolTile(targetTile, gameState.tileMap) || targetTile;
     const poolHpBeforeSiege = Math.max(0, poolTile.hp || 0);
@@ -4599,70 +4693,13 @@ function _attackCityTile(attackerUnit, targetTile, options) {
         creditEagleSynergyDamage(_campKey(attackerUnit.camp), Math.min(result.damage, poolHpBeforeSiege));
     }
 
-    const impactDelay = isCarrierStrafe ? CARRIER_STRAFE_IMPACT_MS
-        : attackerUnit.type === 'fr_heavy_cannon' ? HEAVY_CANNON_IMPACT_MS
-        : attackerUnit.type === 'ru_katyusha' ? KATYUSHA_IMPACT_MS
-        : attackerUnit.type === 'us_marine' ? DRONE_PROJECTILE_IMPACT_MS
-        : 0;
+    const impactDelay = _siegeImpactDelay(attackerUnit);
     enqueueAttackDamageText({
         x: toX, y: toY, q: targetTile.q, r: targetTile.r,
         value: poolHpBeforeSiege - poolTile.hp, isCrit: result.isCrit, isCityDamage: true,
         timeLeft: 900, delayMs: impactDelay
-    }, attackerUnit.type === 'ru_katyusha');
-
-    // 攻城攻击表现——复用标准兵种开火动画（鱼雷/炮击/曳光/近战），航母为俯冲扫射
-    const attackPresentation = classifyAttackPresentation(attackerUnit);
-    const isCrit = result.isCrit;
-    if (attackPresentation === ATTACK_PRESENTATION.FIRE_AIR_STRAFE) {
-        const siegeAaSources = _collectAirStrikeAaSources([targetTile], attackerUnit.camp);
-        playSound('airstrike');
-        spawnAirstrikeEffect(toX, toY, [{ q: targetTile.q, r: targetTile.r, dmg: result.damage }], 'diveStrafe', targetTile.q, targetTile.r, null, null, attackerUnit.camp, performance.now(), { antiAir: result.antiAir, aaSources: siegeAaSources });
-        setTimeout(() => {
-            playSound('machinegun');
-            for (let i = 0; i < 12; i++) {
-                setTimeout(() => {
-                    const muzzle = getDiveStrafeMuzzlePosition(toX, toY, 500 + i * 24);
-                    spawnStrafeTracer(muzzle.x, muzzle.y, toX, toY);
-                }, i * 24);
-            }
-        }, 500);
-        setTimeout(() => triggerScreenShake(isCrit ? 6 : 3, isCrit ? 200 : 120), CARRIER_STRAFE_IMPACT_MS);
-    } else {
-    if (attackPresentation !== ATTACK_PRESENTATION.FIRE_TORPEDO
-        && attackerUnit.type !== 'fr_heavy_cannon' && attackerUnit.type !== 'ru_katyusha'
-        && attackerUnit.type !== 'cpc_guerrilla') {
-        playSound(attackPresentation === ATTACK_PRESENTATION.FIRE_TRACER
-            ? 'machinegun'
-            : attackPresentation === ATTACK_PRESENTATION.FIRE_CANNON
-                ? 'cannon'
-                : (isCrit ? 'crit' : 'attack'));
-    }
-    if (attackPresentation === ATTACK_PRESENTATION.FIRE_TORPEDO) {
-        spawnTorpedo(fromX, fromY, toX, toY, isCrit);
-    } else if (attackPresentation === ATTACK_PRESENTATION.FIRE_CANNON) {
-        const impact = () => {
-            triggerAttackFlash(toX, toY, isCrit);
-            triggerRecoil(fromX, fromY, toX, toY);
-            spawnDirectionalParticles(fromX, fromY, toX, toY, '#ff8844', isCrit ? 8 : 4);
-            triggerScreenShake(isCrit ? 6 : 3, isCrit ? 200 : 120);
-        };
-        if (attackerUnit.type === 'fr_heavy_cannon') spawnHeavyCannonShell(fromX, fromY, toX, toY, isCrit);
-        else if (isKatyusha) spawnKatyushaBarrage(fromX, fromY, toX, toY, isCrit, impact, { startedAt: barrageStartedAt, splash: katyushaSplash });
-        else spawnProjectile(fromX, fromY, toX, toY, isCrit, impact);
-    } else if (attackPresentation === ATTACK_PRESENTATION.FIRE_TRACER) {
-        if (attackerUnit.type === 'cpc_guerrilla' && attackerUnit.isEmbarked) playSound('guerrillaShot');
-        (attackerUnit.type === 'cpc_guerrilla' && !attackerUnit.isEmbarked ? spawnGuerrillaBullet : spawnDroneProjectile)(fromX, fromY, toX, toY, isCrit, () => {
-            triggerAttackFlash(toX, toY, isCrit);
-            spawnDirectionalParticles(fromX, fromY, toX, toY, '#ff8844', isCrit ? 4 : 2);
-        });
-    } else {
-        // 近战（步兵/骑兵）
-        triggerAttackFlash(toX, toY, isCrit);
-        spawnMeleeSlash(toX, toY, fromX, fromY, isCrit);
-        triggerScreenShake(isCrit ? 6 : 3, isCrit ? 200 : 120);
-        if (targetTile.hp > 0) triggerCharge(attackerUnit.id, fromX, fromY, toX, toY);
-    }
-    }
+    }, isKatyusha);
+    _presentSiegeAttack(attackerUnit, targetTile, { ...result, barrageStartedAt, katyushaSplash });
 
     let cityCaptured = false;
     const isAssault = !isRangedCombatAttack(attackerUnit);
@@ -4703,6 +4740,105 @@ function _attackCityTile(attackerUnit, targetTile, options) {
         antiAir: isCarrierStrafe ? (result.antiAir || 0) : null
     });
     return true;
+}
+
+function _siegeImpactDelay(attackerUnit) {
+    return attackerUnit.type === 'carrier' ? CARRIER_STRAFE_IMPACT_MS
+        : attackerUnit.type === 'fr_heavy_cannon' ? HEAVY_CANNON_IMPACT_MS
+        : attackerUnit.type === 'ru_katyusha' ? KATYUSHA_IMPACT_MS
+        : attackerUnit.type === 'us_marine' ? DRONE_PROJECTILE_IMPACT_MS
+        : 0;
+}
+
+// Contact time for the same native attack presentation, even on a miss.
+function _wardDodgeImpactDelay(unit, target, presentation = classifyAttackPresentation(unit)) {
+    const special = _siegeImpactDelay(unit);
+    if (special) return special;
+    const { x, y } = unit.tile;
+    if (presentation === ATTACK_PRESENTATION.FIRE_CANNON) return getProjectileFlightMs(x, y, target.x, target.y);
+    if (presentation === ATTACK_PRESENTATION.FIRE_TORPEDO) return getTorpedoFlightMs(x, y, target.x, target.y);
+    if (presentation === ATTACK_PRESENTATION.FIRE_TRACER) return unit.type === 'cpc_guerrilla' && !unit.isEmbarked
+        ? CULTURE_STRIKE_TIMING.normalBullet : DRONE_PROJECTILE_IMPACT_MS;
+    return 35; // native lunge reaches its apex at .22 × 160 ms
+}
+
+function _showWardCityDodge(targetTile, delayMs) {
+    presentCombatDodge(gameState, targetTile, delayMs, undefined, true);
+    logMessage('护盾使城防闪避了本次攻击。');
+}
+
+function _presentWardSiegeDodge(unit, targetTile, delayMs) {
+    _presentSiegeAttack(unit, targetTile, { damage: 0, dodged: true, antiAir: 1 });
+    _showWardCityDodge(targetTile, delayMs);
+}
+
+// Only presentation is shared. A tower is never occupied, so even its
+// last hit must lunge and return; a fallen city instead uses the capture path.
+function _presentSiegeAttack(attackerUnit, targetTile, {
+    damage, isCrit = false, antiAir, aaSources, barrageStartedAt, katyushaSplash, structure = false, qixueSplash = null, dodged = false
+}) {
+    const { x: fromX, y: fromY, q: fromQ, r: fromR } = attackerUnit.tile;
+    const { x: toX, y: toY, q, r } = targetTile;
+    const attackPresentation = classifyAttackPresentation(attackerUnit);
+    const isKatyusha = attackerUnit.type === 'ru_katyusha';
+    if (attackPresentation === ATTACK_PRESENTATION.FIRE_AIR_STRAFE) {
+        const siegeAaSources = aaSources ?? _collectAirStrikeAaSources([targetTile], attackerUnit.camp);
+        playSound('airstrike');
+        spawnAirstrikeEffect(toX, toY, [{ q: targetTile.q, r: targetTile.r, dmg: damage, ...(dodged && { dodged }) }], 'diveStrafe', targetTile.q, targetTile.r, null, null, attackerUnit.camp, performance.now(), { antiAir, aaSources: siegeAaSources });
+        setTimeout(() => {
+            playSound('machinegun');
+            for (let i = 0; i < 12; i++) {
+                setTimeout(() => {
+                    const muzzle = getDiveStrafeMuzzlePosition(toX, toY, 500 + i * 24);
+                    spawnStrafeTracer(muzzle.x, muzzle.y, toX, toY);
+                }, i * 24);
+            }
+        }, 500);
+        if (!dodged) setTimeout(() => triggerScreenShake(isCrit ? 6 : 3, isCrit ? 200 : 120), CARRIER_STRAFE_IMPACT_MS);
+        return;
+    }
+    if (attackPresentation !== ATTACK_PRESENTATION.FIRE_TORPEDO
+        && attackerUnit.type !== 'fr_heavy_cannon' && attackerUnit.type !== 'ru_katyusha'
+        && attackerUnit.type !== 'cpc_guerrilla') {
+        playSound(attackPresentation === ATTACK_PRESENTATION.FIRE_TRACER
+            ? 'machinegun'
+            : attackPresentation === ATTACK_PRESENTATION.FIRE_CANNON
+                ? 'cannon'
+                : (isCrit ? 'crit' : 'attack'));
+    }
+    if (attackPresentation === ATTACK_PRESENTATION.FIRE_TORPEDO) {
+        spawnTorpedo(fromX, fromY, toX, toY, isCrit);
+    } else if (attackPresentation === ATTACK_PRESENTATION.FIRE_CANNON) {
+        const impact = dodged ? null : () => {
+            triggerAttackFlash(toX, toY, isCrit);
+            triggerRecoil(fromX, fromY, toX, toY);
+            spawnDirectionalParticles(fromX, fromY, toX, toY, '#ff8844', isCrit ? 8 : 4);
+            triggerScreenShake(isCrit ? 6 : 3, isCrit ? 200 : 120);
+        };
+        if (attackerUnit.type === 'fr_heavy_cannon') spawnHeavyCannonShell(fromX, fromY, toX, toY, isCrit, null, { dodged });
+        else if (isKatyusha) spawnKatyushaBarrage(fromX, fromY, toX, toY, isCrit, impact, { startedAt: barrageStartedAt, splash: katyushaSplash, dodged });
+        else spawnProjectile(fromX, fromY, toX, toY, isCrit, impact);
+    } else if (attackPresentation === ATTACK_PRESENTATION.FIRE_TRACER) {
+        if (attackerUnit.type === 'cpc_guerrilla' && attackerUnit.isEmbarked) playSound('guerrillaShot');
+        (attackerUnit.type === 'cpc_guerrilla' && !attackerUnit.isEmbarked ? spawnGuerrillaBullet : spawnDroneProjectile)(fromX, fromY, toX, toY, isCrit, dodged ? null : () => {
+            triggerAttackFlash(toX, toY, isCrit);
+            spawnDirectionalParticles(fromX, fromY, toX, toY, '#ff8844', isCrit ? 4 : 2);
+        });
+    } else {
+        // A missed melee assault lunges and returns but never draws the strike.
+        if (!dodged) {
+            triggerAttackFlash(toX, toY, isCrit);
+            if (!qixueSplash) {
+                spawnMeleeSlash(toX, toY, fromX, fromY, isCrit);
+                triggerScreenShake(isCrit ? 6 : 3, isCrit ? 200 : 120);
+            }
+        }
+        if (dodged || structure || targetTile.hp > 0) triggerCharge(attackerUnit.id, fromX, fromY, toX, toY);
+    }
+    if (qixueSplash) emit('fx:qixueSlash', {
+        fromX, fromY, fromQ, fromR, x: toX, y: toY, q, r, isCrit,
+        berserkerSplash: qixueSplash, qixueImpactMs: 0
+    });
 }
 
 function _collectAirStrikeAaSources(tiles, attackingCamp, { airspace = false } = {}) {
@@ -4748,34 +4884,70 @@ export function startAirdropPresentation(tile, { delayMs = 0, onLand, aaSources 
 }
 
 export function executeAirCommand(kind, launcherTile, targetTile, { aiPhase = null } = {}) {
-    return withMatchAction('airCommand', () => perfEnabled()
+    return withMatchAction('airCommand', () => withCampaignCombatAction(gameState,'air',() => perfEnabled()
         ? measure('executeAirCommand', () => _executeAirCommand(kind, launcherTile, targetTile, aiPhase))
-        : _executeAirCommand(kind, launcherTile, targetTile, aiPhase));
+        : _executeAirCommand(kind, launcherTile, targetTile, aiPhase)));
 }
-function _executeAirCommand(kind, launcherTile, targetTile, aiPhase) {
+/** An authored one-shot sortie may arrive out of turn and from off-map.
+ *  It uses native payloads/AA, but cannot spend a real airport's cooldown or gold. */
+export function executeCampaignBombardment(launcherTile, targetTiles) {
+    if (!gameState.campaignMode || gameState.gameOver || gameState._replayMode
+        || !isMechanicEnabled(gameState, 'airCommands')
+        || launcherTile?.installation?.type !== 'airfield'
+        || launcherTile.installation.status !== 'ready'
+        || !gameState._campaignCombat?.authorizeBombardment?.(launcherTile)) return 0;
+    const at = performance.now();
+    return withCampaignCombatAction(gameState,'air',() =>
+        targetTiles.filter(Boolean).slice(0,2).filter(targetTile =>
+            withMatchAction('airCommand',() => _executeAirCommand('bombing',launcherTile,targetTile,null,at))
+        ).length);
+}
+
+function _executeAirCommand(kind, launcherTile, targetTile, aiPhase, campaignStartedAt = null) {
     if (gameState._replayMode) return false;
+    const scripted = campaignStartedAt !== null;
     const config = AIR_COMMAND_CONFIG[kind];
-    const availability = getAirCommandAvailability(kind, launcherTile, gameState);
+    const availability = scripted ? {available:true} : getAirCommandAvailability(kind, launcherTile, gameState);
     if (gameState.gameOver || !config || !availability.available || !isPlayableBoardTile(launcherTile) || !isPlayableBoardTile(targetTile)
         || gameState.tileMap.get(`${launcherTile.q},${launcherTile.r}`) !== launcherTile
         || gameState.tileMap.get(`${targetTile.q},${targetTile.r}`) !== targetTile
-        || hexDistance(launcherTile, targetTile) > getAirCommandRange(launcherTile)
-        || (kind !== 'recon' && !isVisibleForAction(targetTile, launcherTile.camp, gameState))) {
+        || (!scripted && (hexDistance(launcherTile, targetTile) > getAirCommandRange(launcherTile)
+            || (kind !== 'recon' && !isVisibleForAction(targetTile, launcherTile.camp, gameState))))) {
         notifyRule(availability.reason || '空军指令不可用', 'error');
         return false;
     }
 
     const results = [];
-    const commandCost = getAirCommandCost(kind, launcherTile, gameState);
+    const commandCost = scripted ? 0 : getAirCommandCost(kind, launcherTile, gameState);
     let destroyedFortification = null;
     let strikeAntiAir = 0;
     let aaSources = [];
+    const towerCamp = _campKey(launcherTile.camp);
+    const canStrikeStructure = tile=>canTargetCampaignStructure(gameState,tile,null,'air',towerCamp);
+    // Unoccupied structures use the same anti-air and commander modifiers as
+    // unoccupied cities, including the half-strength outer bombing ring.
+    const addStructureHit = (tile, multiplier) => {
+        const hit = _resolveCityBombingSiegeDamage(AIRFIELD_BASE_POWER, multiplier, tile, launcherTile,
+            { kind, allowAntiAirPierce: kind !== 'stukaDiveBomb' });
+        results.push({ q: tile.q, r: tile.r, damage: hit.damage, isCrit: hit.isCrit, isCampaignStructure: true });
+        return hit.antiAir;
+    };
+    const wardDodge = tile => campaignDodgesAttack(gameState, tile, tile.unit)
+        && canAttack(gameState, launcherTile.camp, tile.unit?.camp || tile.camp)
+        && tile.unit?._campaignTargetable !== false;
+    const addWardDodge = tile => {
+        strikeAntiAir = 1;
+        results.push({ q:tile.q, r:tile.r, unitId:tile.unit?.id,
+            damage:0, isCrit:false, dodged:true, wardDodge:true });
+    };
     if ((kind === 'strafe' || kind === 'stukaDiveBomb')
-        && !canTargetWithSingleAirCommand(targetTile, launcherTile.camp, gameState)) return false;
+        && !canStrikeStructure(targetTile) && !canTargetWithSingleAirCommand(targetTile, launcherTile.camp, gameState)) return false;
     if (kind === 'strafe') {
         aaSources = _collectAirStrikeAaSources([targetTile], launcherTile.camp);
         const target = targetTile.unit;
-        if (target) {
+        if (canStrikeStructure(targetTile)) strikeAntiAir = addStructureHit(targetTile, 1);
+        else if (wardDodge(targetTile)) addWardDodge(targetTile);
+        else if (target) {
             const result = _resolveAirCommandDamage(AIRFIELD_BASE_POWER, 1, target, launcherTile, { missingHpBonus: true, kind });
             strikeAntiAir = Math.min(COMBAT_BALANCE.defense.maximumReduction, result.antiAir || 0);
             results.push({ q: targetTile.q, r: targetTile.r, unitId: target.id, damage: result.damage, killed: false, isCrit: result.isCrit, dodged: !!result.dodged });
@@ -4813,7 +4985,10 @@ function _executeAirCommand(kind, launcherTile, targetTile, aiPhase) {
         for (let index = 0; index < affected.length; index++) {
             const tile = affected[index];
             const target = tile.unit;
-            if (target) {
+            if (canStrikeStructure(tile)) maxRawAntiAir = Math.max(maxRawAntiAir, addStructureHit(tile, index === 0 ? 1 : .5));
+            else if (wardDodge(tile)) addWardDodge(tile);
+            else if (campaignProtected(gameState,tile,target)) continue;
+            else if (target) {
                 if (!canAttack(gameState, launcherTile.camp, target.camp) || target._campaignTargetable === false) continue;
                 const result = _resolveAirCommandDamage(AIRFIELD_BASE_POWER, index === 0 ? 1 : 0.5, target, launcherTile, { kind });
                 maxRawAntiAir = Math.max(maxRawAntiAir, result.antiAir || 0);
@@ -4827,24 +5002,26 @@ function _executeAirCommand(kind, launcherTile, targetTile, aiPhase) {
         if (results.length === 0) {
             results.push({ q: targetTile.q, r: targetTile.r, damage: 0, killed: false, isCrit: false, isEmptyStrike: true });
         }
-        strikeAntiAir = Math.min(COMBAT_BALANCE.defense.maximumReduction, maxRawAntiAir);
+        strikeAntiAir = Math.max(strikeAntiAir, Math.min(COMBAT_BALANCE.defense.maximumReduction, maxRawAntiAir));
         const engineerProtectedAirfield = targetTile.isCity
             && targetTile.installation?.type === 'airfield'
             && targetTile.installation.status === 'ready'
             && targetTile.unit?.commander === 'engineer'
             && targetTile.unit.camp === targetTile.camp;
-        if (!engineerProtectedAirfield && targetTile.fortification && gameState.rng.chance(0.30)) {
+        if (!engineerProtectedAirfield && !campaignProtected(gameState,targetTile) && targetTile.fortification && gameState.rng.chance(0.30)) {
             destroyedFortification = targetTile.fieldFortification?.type || targetTile.fortification;
             targetTile.fortification = null;
             targetTile.fieldFortification = null;
             invalidateBoard();
         }
-        spawnAirstrikeEffect(targetTile.x, targetTile.y, results, 'carpetBomb', targetTile.q, targetTile.r, null, null, launcherTile.camp, performance.now(), { antiAir: strikeAntiAir, aaSources });
+        spawnAirstrikeEffect(targetTile.x, targetTile.y, results, 'carpetBomb', targetTile.q, targetTile.r, null, null, launcherTile.camp, campaignStartedAt ?? performance.now(), { antiAir: strikeAntiAir, aaSources });
         playSound('airstrike');
     } else if (kind === 'stukaDiveBomb') {
         aaSources = _collectAirStrikeAaSources([targetTile], launcherTile.camp);
         const target = targetTile.unit;
-        if (target) {
+        if (canStrikeStructure(targetTile)) strikeAntiAir = addStructureHit(targetTile, config.multiplier);
+        else if (wardDodge(targetTile)) addWardDodge(targetTile);
+        else if (target) {
             const result = _resolveAirCommandDamage(AIRFIELD_BASE_POWER, config.multiplier, target, launcherTile, { allowAntiAirPierce: false });
             strikeAntiAir = Math.min(COMBAT_BALANCE.defense.maximumReduction, result.antiAir || 0);
             results.push({ q: targetTile.q, r: targetTile.r, unitId: target.id, damage: result.damage, killed: false, isCrit: result.isCrit, dodged: !!result.dodged });
@@ -4902,14 +5079,22 @@ function _executeAirCommand(kind, launcherTile, targetTile, aiPhase) {
     const impactDelay = AIR_COMMAND_IMPACT_DELAY_MS[kind];
     const fireSeaCoords = [];
     const detonatedMines = [];
-    const startedAt = performance.now();
+    const startedAt = campaignStartedAt ?? performance.now();
     const impactAt = startedAt + (impactDelay || 0);
     if (Number.isFinite(impactDelay)) {
         gameState._pendingEagleSynergyEvents = [];
         withFloatTextImpactTiming(startedAt, impactDelay, () => {
             for (const hit of results) {
                 const tile = gameState.tileMap.get(`${hit.q},${hit.r}`);
-                if (hit.dodged) {
+                if (hit.isCampaignStructure) {
+                    hit.hpDamage=damageCampaignStructure(gameState,tile,hit.damage,{kind:'air',sourceCampKey:airCampKey});
+                } else if (hit.wardDodge) {
+                    if (tile.unit) tile.unit._triggerDodge(gameState, impactDelay);
+                    else _showWardCityDodge(tile, impactDelay);
+                    hit.hpDamage=0;
+                } else if (campaignProtected(gameState,tile,tile.unit)) {
+                    hit.hpDamage=0;
+                } else if (hit.dodged) {
                     tile.unit?._triggerDodge?.(gameState, impactDelay);
                 } else if (hit.isCitySiege) {
                     const pool = getCityPoolTile(tile, gameState.tileMap) || tile;
@@ -4958,12 +5143,13 @@ function _executeAirCommand(kind, launcherTile, targetTile, aiPhase) {
             const texts = buildAirCommandDamageTexts(results, gameState.tileMap, startedAt);
             for (const entry of texts) enqueueFloatText(entry);
         });
-        playAirCommandImpact(kind, results, gameState.tileMap, impactDelay, { detonatedMines });
+        const untilImpact = scripted ? Math.max(0, impactAt - performance.now()) : impactDelay;
+        playAirCommandImpact(kind, results, gameState.tileMap, untilImpact, { detonatedMines });
         if (gameState.skirmishFog) _updateSkirmishFogAll();
     }
 
-    markAirCommandUsed(kind, launcherTile, gameState);
-    if (colonel) {
+    if (!scripted) markAirCommandUsed(kind, launcherTile, gameState);
+    if (colonel && !scripted) {
         gameState._colonelAirStacks ||= {};
         gameState._colonelAirStacks[airCampKey] = Math.min(COLONEL_AIR_MAX_STACKS, (gameState._colonelAirStacks[airCampKey] || 0) + 1);
     }
@@ -4979,6 +5165,7 @@ function _executeAirCommand(kind, launcherTile, targetTile, aiPhase) {
     broadcastAction('airCommand', {
         kind,
         ...(aiPhase ? { aiPhase } : {}),
+        ...(scripted ? { scripted: true } : {}),
         launcherQ: launcherTile.q,
         launcherR: launcherTile.r,
         targetQ: targetTile.q,
@@ -4995,7 +5182,9 @@ function _executeAirCommand(kind, launcherTile, targetTile, aiPhase) {
         antiAir: strikeAntiAir,
         aaSources,
         results
-    });
+    }, airCampKey);
+    emit('match:airCommandResolved',{kind,camp:launcherTile.camp,launcherTile,targetTile,scripted,startedAt,
+        cost:commandCost,strikeAntiAir,aaSources,results});
     return true;
 }
 
@@ -5027,6 +5216,13 @@ function _executeDroneSuicide(droneUnit, targetTile) {
     const dCampKey = _campKey(droneUnit.camp);
     const applySuicideDamage = (tile, multiplier) => {
         if (!canNeutralAttackTile(gameState, droneUnit, tile)) return null;
+        if (campaignDodgesAttack(gameState,tile,tile.unit)
+            && canAttack(gameState, droneUnit.camp, tile.unit?.camp || tile.camp)) {
+            const duration = Math.min(400, 180 + Math.hypot(targetTile.x-fromTile.x, targetTile.y-fromTile.y) * .35);
+            if (tile.unit) tile.unit._triggerDodge(gameState,duration);
+            else _showWardCityDodge(tile,duration);
+            return null;
+        }
         if (tile.unit && tile.unit.camp !== droneUnit.camp) {
             const baseResult = droneUnit._resolveDamage(droneUnit, tile.unit, 1, 0, false, false, true);
             const dmg = Math.round(baseResult.dmg * multiplier);
@@ -5417,7 +5613,7 @@ function _executeTacticalCard(cardId, targetTile, _fromX = 0, _fromY = 0) {
             }
             const _stacks = gameState._colonelAirStacks?.[campKey] || 0;
             const airBonus = COLONEL_CARD_DATA.airDamagePerStack * Math.min(_stacks, COLONEL_CARD_DATA.maxAirDamageStacks);
-            if (cardId === 'diveStrafe' && targetTile && targetTile.unit) {
+            if (cardId === 'diveStrafe' && targetTile && targetTile.unit && !result.wardDodge) {
                 // 扫射·弱点打击：目标已损生命值的10%转化为攻击力，封顶+15，并在后续乘区前计入。
                 const balance = COLONEL_CARD_DATA.diveStrafe.balance;
                 const _missingHpBonus = Math.min(balance.maxMissingHpAttack, Math.floor((targetTile.unit.maxHp - targetTile.unit.hp) * balance.missingHpToAttackPct));
@@ -5572,6 +5768,15 @@ function _executeTacticalCard(cardId, targetTile, _fromX = 0, _fromY = 0) {
     const x = targetTile.x, y = targetTile.y;
     let forceMarchVolleys = null;
 
+    // Area cards omit warded targets from damage results. Still present their impacts.
+    if (gameState._campaignCombat && (cardId === 'orbitalStrike' || cardId === 'carpetBomb')) {
+        const delay = BURN_MS + (cardId === 'carpetBomb' ? 1400 : ORBITAL_STRIKE_TICK_DELAYS_MS[0]);
+        for (const tile of getTargetingAreaTiles(gameState, targetTile)) {
+            if (!campaignDodgesAttack(gameState, tile, tile.unit)) continue;
+            if (tile.unit) tile.unit._triggerDodge(gameState, delay);
+            else if (cardId === 'orbitalStrike' && (tile.isCity || tile.isUrban)) _showWardCityDodge(tile, delay);
+        }
+    }
     // VFX + 视觉反馈延迟至烧牌动画结束后播放（与远端同步）
     switch (cardId) {
         case 'heal': {
@@ -5589,6 +5794,15 @@ function _executeTacticalCard(cardId, targetTile, _fromX = 0, _fromY = 0) {
         }
         case 'lightning': {
             const dmg = result.dmg;
+            if (result.wardDodge) {
+                targetTile.unit._triggerDodge(gameState, BURN_MS);
+                setTimeout(() => {
+                    spawnLightningStrike(x, y);
+                    triggerScreenShake(10, 350);
+                    playSound('lightning');
+                }, BURN_MS);
+                break;
+            }
             logMessage(`⚡【雷击】对${targetTile.unit.camp.name}${targetTile.unit.config.name}造成${dmg}真实伤害`);
             // 伤害数字同步登记（含烧牌动画延迟），广播快照可捕获
             enqueueFloatText({
@@ -5731,12 +5945,14 @@ function _executeTacticalCard(cardId, targetTile, _fromX = 0, _fromY = 0) {
         }
         case 'diveStrafe': {
             // 俯冲扫射：单发伤害
-            logMessage(`💥【扫射】对${targetTile.camp?.name}${targetTile.unit?.config?.name}造成${result.dmg}伤害`);
-            // 伤害数字同步登记（含烧牌+弹流抵达延迟），广播快照可捕获
-            enqueueFloatText({
-                x, y, q: targetTile.q, r: targetTile.r,
-                value: result.dmg, timeLeft: 900, delayMs: BURN_MS + 1000
-            });
+            if (result.wardDodge) targetTile.unit._triggerDodge(gameState, BURN_MS + 1000);
+            else {
+                logMessage(`💥【扫射】对${targetTile.camp?.name}${targetTile.unit?.config?.name}造成${result.dmg}伤害`);
+                enqueueFloatText({
+                    x, y, q: targetTile.q, r: targetTile.r,
+                    value: result.dmg, timeLeft: 900, delayMs: BURN_MS + 1000
+                });
+            }
             const aaSources = _collectAirStrikeAaSources([targetTile], myCamp);
             setTimeout(() => {
                 spawnAirstrikeEffect(x, y, [{ q: targetTile.q, r: targetTile.r, dmg: result.dmg }], 'diveStrafe', targetTile.q, targetTile.r, null, null, myCamp, performance.now(), { antiAir: result.antiAir, aaSources });
@@ -5756,7 +5972,7 @@ function _executeTacticalCard(cardId, targetTile, _fromX = 0, _fromY = 0) {
                     // 捕获抑制：弹着时刻产生的跳字（护盾吸收/灵光/临终迸发）由远端重放自行推导
                     setFloatTextCaptureSuppressed(true);
                     try {
-                    if (targetTile.unit) {
+                    if (targetTile.unit && !result.wardDodge && !campaignProtected(gameState, targetTile, targetTile.unit)) {
                         // result.dmg 已在 execute() 走完标准管线（含防御），此处直接结算；source 'air' 不触发铁卫转移
                         const colonel = gameState.tiles.reduce((f, t) => f || (t.unit && t.unit.commander === 'colonel' && t.unit.camp === myCamp && t.unit.hp > 0 ? t.unit : null), null);
                         const targetUnit = targetTile.unit;
@@ -5823,7 +6039,7 @@ function _executeTacticalCard(cardId, targetTile, _fromX = 0, _fromY = 0) {
                             spawnExplosionParticles(tile.x, tile.y, '#886644', 5);
                         }
                         // 仅对有单位的地块结算伤害并显示伤害数字（空地不显示）；dmg 已走完管线
-                        if (tile.unit) {
+                        if (tile.unit && !campaignProtected(gameState, tile, tile.unit)) {
                             const _target = tile.unit;
                             const _killed = _target.applyDamage(r.dmg, { source: 'air', attacker: colonel, sourceCampKey: campKey, eagleAirForceCampKey: campKey });
                             if (colonel) {
@@ -5894,6 +6110,10 @@ function _executeTacticalCard(cardId, targetTile, _fromX = 0, _fromY = 0) {
             break;
         }
         case 'poison': {
+            if (result.wardDodge) {
+                targetTile.unit._triggerDodge(gameState, BURN_MS);
+                break;
+            }
             logMessage(`☣️【投毒】${targetTile.unit.camp.name}${targetTile.unit.config.name}已中毒`);
             setTimeout(() => spawnCommanderSkillEffect(x, y, '☣️', '中毒'), BURN_MS);
             break;

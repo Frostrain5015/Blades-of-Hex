@@ -4,6 +4,7 @@ import { HEX_SIZE, canvas, cardCanvas, settings, saveSettings, MORALE_CONFIG, TE
 import { allCommanders as COMMANDER_CONFIG } from '../commander/index.js';
 import { getCommander, getCommanderDefenseBonus, getCommanderAuraDefenseBonus, getEffectiveWeather } from './commanderInterface.js';
 import { buildUnitEffectItems } from './effectItems.js';
+import { buildIrisMedalPassives, createIrisMedalIcon } from './irisMedalPassives.js';
 import { gameState, clearselection, deselectUnit, updateRecruitButtonStates, updateRecruitCostDisplay, updateButtonColors, notify, notifyRule, logMessage, serializeState, showTargetingBanner, hideTargetingBanner, getViewingCamp, getLocalPlayerCamp, updateUI, setInspectionTarget, refreshInspectionSelection } from './state.js';
 import { on, emit } from './eventBus.js';
 import { withMatchAction } from './matchRecorder.js';
@@ -45,7 +46,7 @@ import { isCoastalLandTile, canRepairShipAtPort } from '../rules/naval.js';
 import { canReinforceAtTile, computeHealGoldCost } from '../rules/healing.js';
 import { canSwitchRiverGate, getRiverGate, getRiverGateOpenLane } from '../rules/riverGate.js';
 import { getSpecialization, getSpecializationOptions, getUnitBaseType, getUnitDisplayName, getAttackRangeCap, getMinimumAttackRange, resolveUnitRankProfile, UNBRANCHED_UNIT_REWARDS } from '../rules/units.js';
-import { getAntiAirReduction } from '../rules/antiAir.js';
+import { getAntiAirReduction, getFieldFortification } from '../rules/antiAir.js';
 import { CONSTRUCTION_CONFIG, canBuildAirfieldAt, canFieldRepair, constructionCost, findConstructionEngineer, isFieldRepairTarget } from '../rules/construction.js';
 import { measure, perfEnabled } from './perf.js';
 import { AIR_COMMAND_CONFIG, getAirCommandAvailability, getAirCommandCost, getAirCommandRange, getAirfieldColonel, getVisibleAirCommandKinds } from '../rules/airCommands.js';
@@ -529,6 +530,8 @@ function _collectBoardActions(unit, tile = null) {
     }
     if (!unit) return [...actions, ...persistentActions];
 
+    const campaignAction = gameState._campaignCombat?.skill?.action(unit);
+    if (campaignAction) actions.push(campaignAction);
     const isControllable = _isLocalActionCamp(unit.camp);
     const unavailableReason = _sameCampInput(unit.camp, _getMyCampInput())
         ? '当前不是你的行动回合'
@@ -848,6 +851,10 @@ function _syncBoardActionBar() {
 
 function _activateBoardAction(action) {
     if (action.kind !== 'toggleAirView' && !_isLocalActionTurn()) return;
+    if (action.kind === 'campaignSkill') {
+        gameState._campaignCombat?.skill?.begin(action.unitId);
+        return;
+    }
     if (action.kind === 'toggleAirView') {
         if (gameState.gameOver) return;
         gameState.airViewActive = !gameState.airViewActive;
@@ -1635,13 +1642,15 @@ function _buildEffectItems(tile, unit) {
             kind: 'effect'
         });
     }
-    const fortification = tile.fortification ? FORTIFICATION_CONFIG[tile.fortification] : null;
+    const fortType = getFieldFortification(tile)?.type;
+    const fortification = FORTIFICATION_CONFIG[fortType];
     if (fortification) {
         items.push({
-            key: 'fortification:' + tile.fortification,
+            key: 'fortification:' + fortType,
             icon: EFFECT_ICONS[fortification.name] || '🛡️',
             label: fortification.name,
-            desc: fortification.desc,
+            desc: tile._campaignStructure && fortType === 'flak'
+                ? `为本塔提供${Math.round(fortification.antiAirReduction * 100)}%防空火力。` : fortification.desc,
             color: '#e8c477',
             status: '当前生效',
             kind: 'effect'
@@ -1680,6 +1689,7 @@ function _buildPassiveItems(unit) {
         active: true,
         kind: 'passive'
     });
+    if (gameState._irisMedals?.length) items.push(...buildIrisMedalPassives(unit, gameState));
     if (unit._isDrone) {
         items.push({
             key: 'unit:' + unit.id + ':drone',
@@ -2039,6 +2049,13 @@ function _buildPassiveItems(unit) {
 }
 
 function _describeBoardAction(action) {
+    if (action.kind === 'campaignSkill') {
+        return {
+            key: action.key, icon: action.icon, label: action.label, desc: action.desc,
+            color: BOARD_ACTION_THEMES.specialization.border, status: action.canUse ? '可用' : action.reason,
+            kicker: action.kicker, kind: 'action', action
+        };
+    }
     if (action.kind === 'riverGate') {
         return {
             key: action.key, icon: action.icon, label: action.label,
@@ -2165,6 +2182,7 @@ function _describeBoardAction(action) {
 }
 
 function _createAbilityIcon(item, iconClass) {
+    if (item.medalId) return createIrisMedalIcon(item.medalId, iconClass);
     if (!item.flagBadge) {
         const icon = document.createElement('span');
         icon.className = iconClass;
@@ -2213,7 +2231,7 @@ function _renderIconQueue(container, queue, items, className, iconClass, signatu
         button.classList.toggle('is-active', item.active === true);
         button.classList.toggle('has-flag-badge', Boolean(item.flagBadge));
         button.removeAttribute('title');
-        button.setAttribute('aria-label', item.label + (item.status ? '，' + item.status : ''));
+        button.setAttribute('aria-label', item.label + (item.medalId ? '：' + item.desc : '') + (item.status ? '，' + item.status : ''));
         button.replaceChildren(_createAbilityIcon(item, iconClass));
         if (item._isShielded) {
             const starOverlay = document.createElement('span');
@@ -2904,6 +2922,10 @@ export function initInput() {
             const ct = gameState.cardTargeting;
             const myCamp = _getMyCampInput();
             const targetingPreview = _getInputTargetingPreview(ct, myCamp);
+            if (ct.cardId === 'campaign_skill') {
+                if (isResolvedTargetingCandidate(targetingPreview, clickedTile)) gameState._campaignCombat?.skill?.cast(clickedTile);
+                return;
+            }
             // E4 空运第二段：直接执行空运（不取消，_executeAirliftDest 内部会清理）
             if (ct.cardId === 'airlift_dest') {
                 if (!isResolvedTargetingCandidate(targetingPreview, clickedTile)) return;
@@ -3167,7 +3189,8 @@ export function initInput() {
                 && (!hovered.unit || !isUnitVisibleToCamp(hovered.unit, gameState.selectedUnit.camp, gameState));
             const isAttackable = gameState.selectedUnit
                 && (gameState.attackableTiles.includes(hovered) || gameState.chainAttackTiles?.includes(hovered))
-                && (visibleHoveredUnit || (gameState._campaignCamera && isSiegeableCityTile(gameState.selectedUnit, hovered, gameState)));
+                && (visibleHoveredUnit || ((hovered._campaignStructure || gameState._campaignCamera)
+                    && isSiegeableCityTile(gameState.selectedUnit, hovered, gameState)));
             if (isOwnUnit || isOwnCity) canvas.style.cursor = 'pointer';
             else if (isMovable) canvas.style.cursor = 'move';
             else if (isAttackable) canvas.style.cursor = 'crosshair';

@@ -1,6 +1,6 @@
 import { campToKey } from '../rules/camps.js';
 import { COMMANDER_CONFIG } from '../rules/commanders.js';
-import { areCommanderMechanicsSuppressed } from '../rules/movement.js';
+import { areCommanderMechanicsSuppressed, isLandDeploymentTile } from '../rules/movement.js';
 import { hasSameTypeBuildingWithin } from '../rules/construction.js';
 
 const { definition: DEFINITION, balance: BALANCE } = COMMANDER_CONFIG.engineer;
@@ -48,7 +48,7 @@ function canActAsEngineer(unit, gameState) {
 }
 
 export function canBuildEngineerBunkerAt(tile, gameState = null) {
-    return !!tile && !tile.unit && !tile.isCity && !tile.isVillage
+    return isLandDeploymentTile(tile) && !tile.unit && !tile.isCity && !tile.isVillage
         && !(gameState && hasSameTypeBuildingWithin(gameState, tile, 'mgNest'));
 }
 

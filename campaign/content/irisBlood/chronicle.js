@@ -17,7 +17,7 @@ const main = [
     ['霜原举火', 4, '卡森堡', '28–35', 1],
     ['旧酒新血', 4, '罗萨酒庄', '30–36', 2],
     ['紫旌沉海', 4, '圣埃拉港', '32–40', 1],
-    ['铁花不开', 5, '狮鹫门', '32–38', 1],
+    ['铁花不开', 5, '狮鹫门', '24–32', 2],
     ['窗前鸢尾', 5, '染坊街', '26–32', 2],
     ['王冠之重', 5, '阿克罗斯宫', '30–38', 3]
 ];
@@ -29,7 +29,11 @@ const exercises = [
     ['苍穹落羽', '里瓦港', 11]
 ];
 
+export const IRIS14_REVIEW = import.meta.env?.MODE === 'iris14-review';
+
 const ready = {
+    'iris-14': { available: true, previewUnlocked: true,
+        trialMedals: IRIS14_REVIEW, reviewOnly: IRIS14_REVIEW, load: () => import('./iris-14.js') },
     'iris-16': { available: true, previewUnlocked: true, trialMedals: true, load: () => import('./iris-16.js') }
 };
 

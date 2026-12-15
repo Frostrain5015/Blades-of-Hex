@@ -1,3 +1,4 @@
+import { campaignDodgesAttack, campaignProtected } from './campaignCombat.js';
 // rules/targeting.js — 对策卡与主动技能选点的唯一纯规则入口。
 //
 // 该模块只派生本地预览 DTO，不修改对局状态、不访问 DOM，也不发送协议动作。
@@ -13,7 +14,7 @@ import { isSubmarineTargetableBy } from './naval.js';
 import { isUnitVisibleToCamp } from './visibility.js';
 import { BANZAI_CHARGE_CONFIG, hasNegativeWeatherImmunity } from './cultures.js';
 import { COMMANDER_CONFIG } from './commanders.js';
-import { areCommanderMechanicsSuppressed, getUnitMovementDomain, isLandDeploymentTile, MOVEMENT_DOMAIN, resolveMovementStep, resolveRiverMovement } from './movement.js';
+import { areCommanderMechanicsSuppressed, canUnitOccupyTile, getUnitMovementDomain, isLandDeploymentTile, MOVEMENT_DOMAIN, resolveMovementStep, resolveRiverMovement } from './movement.js';
 import { isLandTile } from './surfaces.js';
 import { isBuildingUnit } from './units.js';
 import {
@@ -94,7 +95,7 @@ function resolveIntent(cardTargeting) {
         return { intent: TARGET_INTENTS.AREA, shape: TARGET_SHAPES.AREA_CENTER };
     }
     if (cardId === 'air_command_airdrop') return { intent: TARGET_INTENTS.TRANSPORT, shape: TARGET_SHAPES.TILE };
-    if (cardId === 'carpetBomb' || cardId === 'scout') {
+    if (cardId === 'carpetBomb' || cardId === 'scout' || cardId === 'campaign_skill') {
         return { intent: TARGET_INTENTS.AREA, shape: TARGET_SHAPES.AREA_CENTER };
     }
     if (cardId === 'heal') return { intent: TARGET_INTENTS.HEAL, shape: TARGET_SHAPES.UNIT };
@@ -146,6 +147,8 @@ export function getBanzaiChargePath(unit, targetTile, state) {
 function isBaseTargetingCandidate(gameState, cardTargeting, tile, myCamp, sources) {
     const { cardId, targeting } = cardTargeting;
     const unit = tile.unit;
+    if (campaignProtected(gameState,tile,unit) && (cardId === 'imprison'
+        || (['lightning','poison','diveStrafe'].includes(cardId) && !campaignDodgesAttack(gameState,tile,unit)))) return false;
     if (cardId === 'heal' && unit && !unit._poison && isHealingBlocked(unit, gameState)) return false;
 
     if (cardId?.startsWith('air_command_')) {
@@ -172,6 +175,7 @@ function isBaseTargetingCandidate(gameState, cardTargeting, tile, myCamp, source
     if (cardId === 'drone_deploy') {
         const source = sources.sourceUnit;
         return !!source?.tile
+            && canUnitOccupyTile('drone',tile,gameState)
             && !unit
             && !tile.isCity
             && tile.terrain !== 'mountain'
@@ -261,7 +265,7 @@ function isBaseTargetingCandidate(gameState, cardTargeting, tile, myCamp, source
         return !unit && isLandDeploymentTile(tile) && !tile.isCity && tile.terrain !== 'mountain' && sameCamp(tile.camp, myCamp);
     }
     if (targeting === 'emptyFriendlyLandmine') {
-        if (unit || tile._minePlanted || tile.isCity) return false;
+        if (unit || tile._minePlanted || tile.isCity || tile._campaignStructure || tile._campaignReservedForTower) return false;
         if (isLandDeploymentTile(tile)) return sameCamp(tile.camp, myCamp);
         const adjacentFriendlyShip = HEX_NEIGHBORS.some(([dq, dr]) => {
             const support = gameState.tileMap?.get(`${tile.q + dq},${tile.r + dr}`)?.unit;
@@ -280,6 +284,7 @@ function isBaseTargetingCandidate(gameState, cardTargeting, tile, myCamp, source
         return !!unit;
     }
     if (targeting === 'shieldTarget') return !!unit;
+    if (cardId === 'campaign_skill') return !!gameState._campaignCombat?.skill?.canTarget(tile);
     if (targeting === 'anyTileGlobal') return true;
     return false;
 }
@@ -424,7 +429,10 @@ export function resolveTargetingPreview(gameState, cardTargeting, options = {}) 
     }
 
     const hoveredKey = targetingTileKey(hoveredTile);
-    if (hoveredKey && candidateTileKeys.has(hoveredKey) && AREA_TARGETING_CARD_IDS.has(cardTargeting.cardId)) {
+    if (hoveredKey && candidateTileKeys.has(hoveredKey) && cardTargeting.cardId === 'campaign_skill') {
+        const area = gameState._campaignCombat?.skill?.area(hoveredTile) || [];
+        for (const tile of area) affectedTileKeys.add(targetingTileKey(tile));
+    } else if (hoveredKey && candidateTileKeys.has(hoveredKey) && AREA_TARGETING_CARD_IDS.has(cardTargeting.cardId)) {
         for (const tile of getTargetingAreaTiles(gameState, hoveredTile)) affectedTileKeys.add(targetingTileKey(tile));
     }
 

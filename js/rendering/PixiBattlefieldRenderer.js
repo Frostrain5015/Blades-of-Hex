@@ -468,7 +468,7 @@ export class PixiBattlefieldRenderer {
      * source canvas is produced by the exact same Canvas2D terrain code, so
      * the two backends stay pixel-identical while Pixi handles compositing.
      */
-    syncTerrainTexture(source, scale = 1) {
+    syncTerrainTexture(source, scale = 1, bounds) {
         assertReady(this);
         const { Texture, Sprite } = this._pixi;
         if (typeof Texture?.from !== 'function' || typeof Sprite !== 'function') return false;
@@ -487,6 +487,7 @@ export class PixiBattlefieldRenderer {
             this._terrainTexture?.source?.update?.();
         }
         this._terrainSprite.scale.set(scale);
+        this._terrainSprite.position.set(bounds?.left ?? 0, bounds?.top ?? 0);
         this._sceneDirty = true;
         return true;
     }
@@ -502,12 +503,12 @@ export class PixiBattlefieldRenderer {
      * 要求 source 与当前基底贴图使用不同的画布（调用方双缓冲）；没有
      * 基底、时长非法或画布相同时退化为瞬时同步。
      */
-    beginTerrainCrossfade(source, scale = 1, durationMs = 1500, nowMs = this._now()) {
+    beginTerrainCrossfade(source, scale = 1, durationMs = 1500, nowMs = this._now(), bounds) {
         assertReady(this);
         const { Texture, Sprite } = this._pixi;
         if (typeof Texture?.from !== 'function' || typeof Sprite !== 'function') return false;
         if (!this._terrainSprite || !(durationMs > 0) || this._terrainSource === source) {
-            return this.syncTerrainTexture(source, scale);
+            return this.syncTerrainTexture(source, scale, bounds);
         }
         // 渐变期间又来一次占领：直接把上一次推到终态，再叠加新渐变。
         this._finishTerrainFade();
@@ -516,6 +517,7 @@ export class PixiBattlefieldRenderer {
         sprite.label = 'battlefield-terrain-fade';
         sprite.alpha = 0;
         sprite.scale.set(scale);
+        sprite.position.set(bounds?.left ?? 0, bounds?.top ?? 0);
         const surfaceLayer = this._layers.surface;
         surfaceLayer.addChildAt(sprite, surfaceLayer.getChildIndex(this._terrainSprite) + 1);
         this._terrainFade = { sprite, texture, source, scale, startedAtMs: nowMs, durationMs };

@@ -25,7 +25,7 @@ export function setEquippedIrisMedals(ids) {
     return equipped;
 }
 
-// Only the online finale preview loans medals. Neither the cabinet nor an
+// Only explicit preview stages loan medals. Neither the cabinet nor an
 // exported game should treat a loan as an award or a completed prerequisite.
 export function canTrialMedals(stageId) {
     return !runtimeConfig.isItch && IRIS_BLOOD_SCENARIOS.some(stage =>

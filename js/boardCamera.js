@@ -1,5 +1,5 @@
 import { BOARD_RULES } from '../rules/constants.js';
-import { BOARD_LAYOUT, normalizeBoardLayout } from '../rules/boardLayout.js';
+import { BOARD_LAYOUT, axialToBoardPixel, getAuthoredBoard, getBorderlessPaintBounds, getBorderlessTrimRows, normalizeBoardLayout } from '../rules/boardLayout.js';
 
 const {logicalWidth: W, logicalHeight: H, hexSize: HEX} = BOARD_RULES;
 const clamp=(value,low,high)=>Math.max(low,Math.min(high,value));
@@ -104,8 +104,6 @@ function describeBoard(tiles,layout) {
         minX=Math.min(minX,tile.x);minY=Math.min(minY,tile.y);
         maxX=Math.max(maxX,tile.x);maxY=Math.max(maxY,tile.y);
     }
-    // Only the original viewport is fully covered by borderless render-only
-    // hexes. Tile centres/AABBs outside it do not imply their union is painted.
     // In framed maps keep the centre near actual play once zoomed in, while
     // retaining the entire original home view and clipping outside the tray.
     const focusBounds=layout===BOARD_LAYOUT.HEX && Number.isFinite(minX+minY+maxX+maxY)
@@ -113,6 +111,15 @@ function describeBoard(tiles,layout) {
             top:clamp(minY-HEX*2,0,H),bottom:clamp(maxY+HEX*2,0,H)}
         : undefined;
     return {key:[tiles.length,topology,minX,minY,maxX,maxY].join(':'),focusBounds};
+}
+
+function createMapCamera(tiles,layout,focusBounds,trimRows,authoredHome) {
+    if (layout !== BOARD_LAYOUT.BORDERLESS) return createBoardCamera({focusBounds});
+    const bounds = getBorderlessPaintBounds(tiles,BOARD_RULES,trimRows);
+    const minZoom = Math.max(W/(bounds.right-bounds.left), H/(bounds.bottom-bounds.top));
+    const home = authoredHome ? {...authoredHome,zoom:minZoom}
+        : {x:(bounds.left+bounds.right)/2,y:(bounds.top+bounds.bottom)/2,zoom:minZoom};
+    return createBoardCamera({bounds,home,minZoom});
 }
 
 /** Content-authored cameras take priority; ordinary cameras are client-only. */
@@ -124,14 +131,17 @@ export function getBoardCamera(state) {
         boardCameras.delete(state);
         return null;
     }
-    const layout=normalizeBoardLayout(state.boardLayout);
+    const layout=normalizeBoardLayout(state.boardLayout),trimRows=getBorderlessTrimRows(state);
+    const homeCell=getAuthoredBoard(state)?.cameraHome;
+    const homeKey=Number.isInteger(homeCell?.q)&&Number.isInteger(homeCell.r)
+        ? `${homeCell.q},${homeCell.r}` : '';
     const previous=boardCameras.get(state);
-    if (previous?.tiles===tiles && previous.tileMap===tileMap && previous.layout===layout) return previous.camera;
+    if (previous?.tiles===tiles && previous.tileMap===tileMap && previous.layout===layout && previous.trimRows===trimRows && previous.homeKey===homeKey) return previous.camera;
     const {key,focusBounds}=describeBoard(tiles,layout);
     const mode=[state.gameMode,state.campaignId,state.scenarioId,state.standardMapId,!!state._replayMode].join(':');
-    const camera=previous?.key===key && previous.layout===layout && previous.mode===mode
-        ? previous.camera : createBoardCamera({focusBounds});
-    boardCameras.set(state,{tiles,tileMap,layout,key,mode,camera});
+    const camera=previous?.key===key && previous.layout===layout && previous.mode===mode && previous.trimRows===trimRows && previous.homeKey===homeKey
+        ? previous.camera : createMapCamera(tiles,layout,focusBounds,trimRows,homeKey ? axialToBoardPixel(homeCell.q,homeCell.r) : null);
+    boardCameras.set(state,{tiles,tileMap,layout,key,mode,trimRows,homeKey,camera});
     return camera;
 }
 

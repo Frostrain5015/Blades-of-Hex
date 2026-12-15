@@ -1,3 +1,4 @@
+import { campaignDodgesAttack, campaignProtected, canTargetCampaignStructure } from './campaignCombat.js';
 import { campToKey } from './camps.js';
 import { getRoundIndex } from './turns.js';
 import { isMechanicEnabled } from './mechanics.js';
@@ -108,9 +109,13 @@ export function isAirfieldGrounded(cityTile, state) {
         && !astrologerDef.isInWeatherShield(cityTile, null, state.tileMap);
 }
 
+
+
 export function canTargetWithSingleAirCommand(tile, camp, state, unitOnly = false) {
     if (!isPlayableBoardTile(tile)) return false;
     const target = tile.unit;
+    if (tile._campaignStructure) return !unitOnly && canTargetCampaignStructure(state,tile,null,'air',campToKey(camp));
+    if (campaignProtected(state,tile,target) && !campaignDodgesAttack(state,tile,target)) return false;
     if (target) return target._campaignTargetable !== false && canAttack(state, camp, target.camp)
         && isUnitVisibleToCamp(target, camp, state);
     if (unitOnly) return false;

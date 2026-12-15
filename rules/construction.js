@@ -2,7 +2,7 @@ import { getIrisAirfieldBaseCost } from './irisBloodMedals.js';
 import { campToKey } from './camps.js';
 import { hexDistance } from './hex.js';
 import { isBuildingUnit, DEFENSE_BUILDING_MIN_DISTANCE } from './units.js';
-import { isLandTile } from './surfaces.js';
+import { isLandDeploymentTile } from './movement.js';
 import { getRoundIndex } from './turns.js';
 import { isMechanicEnabled } from './mechanics.js';
 import { canBuildShoreBattery, isCoastalLandTile } from './naval.js';
@@ -87,8 +87,7 @@ export function canBuildFieldFortificationAt(targetTile, kind, camp, state, occu
     if (!isMechanicEnabled(state, 'fortifications')
         || (kind !== 'trench' && kind !== 'flak')
         || !isCurrentConstructionCamp(camp, state)
-        || !targetTile || targetTile.renderOnly === true || targetTile.playable === false
-        || !isLandTile(targetTile)
+        || !isLandDeploymentTile(targetTile)
         || targetTile.fieldFortification || targetTile.fortification) return false;
     const campKey = campToKey(camp);
     return campToKey(targetTile.camp) === campKey
@@ -99,8 +98,7 @@ export function canBuildFieldFortificationAt(targetTile, kind, camp, state, occu
 export function canBuildDefenseBuildingAt(targetTile, camp, state) {
     if (!isMechanicEnabled(state, 'fortifications')
         || !isCurrentConstructionCamp(camp, state)
-        || !targetTile || targetTile.renderOnly === true || targetTile.playable === false
-        || !isLandTile(targetTile)
+        || !isLandDeploymentTile(targetTile)
         || targetTile.unit || targetTile.isCity || targetTile.isVillage || targetTile.isPort
         || targetTile.fieldFortification || targetTile.fortification) return false;
     return campToKey(targetTile.camp) === campToKey(camp)

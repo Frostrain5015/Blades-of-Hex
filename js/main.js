@@ -7,7 +7,7 @@ import { setGameStateRef as setHexTileGameStateRef } from './HexTile.js';
 import { setLogMessageRef, setGameStateRef, setIsNetworkGameRef } from './Unit.js';
 import { setLogMessageRef as setCiLogRef, setGameStateRef as setCiGameRef, setSpawnFxRef, setSpawnGoldenBeamRef, setSpawnOrbitBeamsRef, setClearOrbitBeamsRef, setSpawnBeamProjectilesRef, setSpawnHealingChainRef, setSpawnBloodDrainRef, setSpawnGongxinRippleRef, getCommander } from './commanderInterface.js';
 import { initMap, grantTurnStartIncome, triggerVictoryEffect, showInfo, updateDistrictColor, forceDistrictFade, resetConfirmActive, rebindGameEvents, setOnFogUpdated, reapColonelKill, reconcilePendingSurrender, startAirdropPresentation, getRiverGateSwitchMessage, setReplayEndTurnHandler, BURN_MS } from './gameLogic.js';
-import { renderGame, drawCardCanvas, isHumanTurnForInteractionHints, renderTerrainSnapshot } from './renderer.js';
+import { renderGame, drawCardCanvas, isHumanTurnForInteractionHints, getTerrainPaintBounds, renderTerrainSnapshot } from './renderer.js';
 import { initInput, initKeyboard, initSettingsPanel, rebindInputEvents, rebindKeyboardEvents, syncBoardActionBar } from './input.js';
 import { connectToServer, setNetworkCallbacks, getMyRole, getMatchSeed, sendMessage, isNetworkGame, syncCommanderState, createRoom, joinRoom, listRooms, leaveRoom, sendReady, sendUnready, sendAddAi, sendRemoveAi, manualReconnect, sendChatMessage, roleToCamp } from './network.js';
 import { COMMANDER_REROLL_COST } from './config.js';
@@ -179,7 +179,7 @@ function _applyFactionRuleDefaults({ randomizeAi = false, includeAi = true } = {
 }
 
 const irisStageId = requestedIrisStage(new URL(location.href));
-if (irisStageId === 'iris-16') document.documentElement.dataset.irisStage = irisStageId;
+if (irisStageId === 'iris-16' || irisStageId === 'iris-14') document.documentElement.dataset.irisStage = irisStageId;
 await ensurePlayerProfileReady();
 loadSettings();
 initCanvas();
@@ -210,8 +210,9 @@ let _battlefieldLastFrameAt = performance.now();
 // Pixi 地形贴图：Canvas 用同一套地形代码画进离屏画布，Pixi 仅作为纹理显示。
 // 双缓冲：占领渐变把终态画进背面画布并一次性上传，随后由 GPU 对两张静态
 // 纹理做 alpha 交叉淡化——渐变期间零全图重画、零纹理上传。
-let _terrainCanvases = [null, null];
-let _terrainCanvasRatios = [1, 1];
+const _terrainCanvases = [null, null];
+let _terrainGeometry = null;
+const MAX_EXTENDED_TERRAIN_TEXTURE_EDGE = 4096;
 let _terrainFrontIndex = 0;
 let _terrainTextureDirty = true;
 // 非空时：下一次贴图同步渲染渐变终态并启动 GPU 交叉淡化，而非全量重画。
@@ -231,10 +232,10 @@ const BATTLEFIELD_BACKEND_INTEGRATIONS = new Map([
             showGrid: context.showGrid,
             performanceProfile: context.performanceProfile
         }),
-        syncTerrain: (renderer, source, scale) => renderer.syncTerrainTexture(source, scale),
-        crossfadeTerrain: (renderer, source, scale, durationMs, now) => (
+        syncTerrain: (renderer, source, scale, bounds) => renderer.syncTerrainTexture(source, scale, bounds),
+        crossfadeTerrain: (renderer, source, scale, durationMs, now, bounds) => (
             typeof renderer.beginTerrainCrossfade === 'function'
-                ? renderer.beginTerrainCrossfade(source, scale, durationMs, now)
+                ? renderer.beginTerrainCrossfade(source, scale, durationMs, now, bounds)
                 : false
         )
     })]
@@ -376,15 +377,14 @@ function _maxSurfaceTransitionRemainingMs(tiles, now) {
     return max;
 }
 
-function _ensureTerrainCanvas(index, ratio) {
-    if (!_terrainCanvases[index] || _terrainCanvasRatios[index] !== ratio) {
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.round(LOGICAL_W * ratio);
-        canvas.height = Math.round(LOGICAL_H * ratio);
-        _terrainCanvases[index] = canvas;
-        _terrainCanvasRatios[index] = ratio;
-    }
-    return _terrainCanvases[index];
+function _ensureTerrainCanvas(index, width, height) {
+    const previous = _terrainCanvases[index];
+    if (previous?.width === width && previous.height === height) return previous;
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    _terrainCanvases[index] = canvas;
+    return canvas;
 }
 
 // 地形贴图同步：委托生效时把 Canvas 地形画进离屏画布，交给注册后端显示。
@@ -395,23 +395,36 @@ function _syncBackendTerrainTexture(now) {
     if (!integration?.syncTerrain || !battlefieldDelegation.terrain || !renderer) return;
     const pendingFade = _terrainPendingFade;
     _terrainPendingFade = null;
-    const redraw = _terrainTextureDirty;
-    if (!redraw && !pendingFade) return;
-    _terrainTextureDirty = false;
+    if (!_terrainTextureDirty && !pendingFade) return;
     try {
-        const ratio = getCanvasPixelRatio();
+        const bounds = getTerrainPaintBounds();
+        const worldWidth = bounds.right - bounds.left, worldHeight = bounds.bottom - bounds.top;
+        const extended = worldWidth > LOGICAL_W || worldHeight > LOGICAL_H;
+        // Keep an oversized board within a practical texture budget, even
+        // on high-DPR desktops. The visible Canvas/Pixi viewport still uses
+        // the device's normal resolution.
+        const ratio = extended
+            ? Math.min(getCanvasPixelRatio(), MAX_EXTENDED_TERRAIN_TEXTURE_EDGE / Math.max(worldWidth, worldHeight))
+            : getCanvasPixelRatio();
+        const size = extended ? value => Math.min(MAX_EXTENDED_TERRAIN_TEXTURE_EDGE, Math.ceil(value)) : Math.round;
+        const width = size(worldWidth * ratio), height = size(worldHeight * ratio);
+        const geometry = [bounds.left, bounds.top, width, height, ratio].join(':');
+        const redraw = _terrainTextureDirty || geometry !== _terrainGeometry;
+        _terrainTextureDirty = false;
+        _terrainGeometry = geometry;
+        const options = { finalizeFades: true, bounds };
         if (!redraw && pendingFade && integration.crossfadeTerrain) {
             // 渐变终态画进背面画布 → 一次上传 → GPU alpha 淡入。正面画布
             // 支撑的旧纹理在渐变期间原样保留，淡化结束后由渲染器接管为新基底。
             const backIndex = 1 - _terrainFrontIndex;
-            const back = _ensureTerrainCanvas(backIndex, ratio);
-            renderTerrainSnapshot(back.getContext('2d'), now, ratio, { finalizeFades: true });
-            integration.crossfadeTerrain(renderer, back, 1 / ratio, pendingFade.durationMs, now);
+            const back = _ensureTerrainCanvas(backIndex, width, height);
+            renderTerrainSnapshot(back.getContext('2d'), now, ratio, options);
+            integration.crossfadeTerrain(renderer, back, 1 / ratio, pendingFade.durationMs, now, bounds);
             _terrainFrontIndex = backIndex;
         } else {
-            const front = _ensureTerrainCanvas(_terrainFrontIndex, ratio);
-            renderTerrainSnapshot(front.getContext('2d'), now, ratio, { finalizeFades: true });
-            integration.syncTerrain(renderer, front, 1 / ratio);
+            const front = _ensureTerrainCanvas(_terrainFrontIndex, width, height);
+            renderTerrainSnapshot(front.getContext('2d'), now, ratio, options);
+            integration.syncTerrain(renderer, front, 1 / ratio, bounds);
         }
     } catch (error) {
         console.error('[渲染] 后端地形贴图同步失败:', error);
@@ -1315,12 +1328,15 @@ export async function startScenario(chronicleId, scenarioId) {
     const { ids: medals, borrowed } = chronicleId === 'iris-blood'
         ? (await import('../campaign/content/irisBlood/medals.js')).readIrisSortie(scenarioId)
         : { ids: [], borrowed: false };
+    // Share the atlas artwork without loading the atlas or its SVGs for other modes.
+    if (medals.length) (await import('../campaign/irisMedalArt.js')).mountIrisMedalArt();
     _currentChronicleId = chronicleId;
     _currentScenarioId = scenarioId;
     _playtestConfig = null;
     // Trial medals use the usual rules, but a trial cannot record a campaign clear.
     // Do not mutate the cached scenario: a later normal run must still be saveable.
-    _launchScenario(borrowed ? { ...scenario, storageKey: '' } : scenario, medals);
+    const reviewOnly = chronicle.scenarios.find(meta => meta.id === scenarioId)?.reviewOnly === true;
+    _launchScenario(borrowed || reviewOnly ? { ...scenario, storageKey: '' } : scenario, medals, borrowed || reviewOnly);
     return true;
 }
 
@@ -1350,7 +1366,7 @@ function returnToEditorFromPlaytest() {
 	import('../campaign/editor/editor.js').then(m => m.reopenEditorAfterPlaytest());
 }
 
-function _launchScenario(scenario, medals = []) {
+function _launchScenario(scenario, medals = [], irisTrial = false) {
 	_campaignController.stop();
 	_stopHeroCarousel();
 	_deploymentStarted = true;
@@ -1359,6 +1375,7 @@ function _launchScenario(scenario, medals = []) {
 	gameState.campaignMode = true;
 	gameState.campaignId = _playtestConfig ? '__editor__' : _currentChronicleId;
 	gameState.scenarioId = scenario.id;
+	gameState._irisTrial = irisTrial;
 	gameState.scenarioDisplayId = scenario.displayId || (scenario.id || '').toUpperCase();
 	gameState.scenarioTitle = scenario.title || '';
 	gameState.campaignPhase = scenario.initialStep;

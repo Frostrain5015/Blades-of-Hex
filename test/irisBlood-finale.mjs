@@ -77,7 +77,14 @@ try {
         }
         await art.waitFor({state:'detached'});
         await p.waitForURL(url=>url.pathname==='/iris-blood' && !url.search,{waitUntil:'domcontentloaded'});
-        await p.locator('html.iris-return.iris-reveal').waitFor({state:'attached'});
+        if (reduced) {
+            // The deliberate #epilogue-still path removes its initial mask
+            // without ever adding the animated reveal class.
+            await p.locator('#enter').waitFor();
+            assert.equal(await p.locator('html.iris-reveal').count(),0);
+        } else {
+            await p.locator('html.iris-return.iris-reveal').waitFor({state:'attached'});
+        }
         await p.locator('html.iris-return').waitFor({state:'detached'});
         await p.locator('#enter').waitFor();
         assert.equal(new URL(p.url()).hash,'');
@@ -484,9 +491,21 @@ try {
             assert.equal(await line.locator('[data-name="塞维鲁"]').getAttribute('aria-hidden'),'true');
             assert.equal(await line.locator('.next').getAttribute('aria-disabled'),'true');
             assert.ok(await p.evaluate(()=>s._campaignCamera.dawn<1));
+            await p.evaluate(()=>{
+                window.codaApproached=false;
+                function sampleApproach() {
+                    const scene=document.querySelector('.iris-theatre[data-scene="battle"]');
+                    const camera=s._campaignCamera;
+                    window.codaApproached ||= camera.view.zoom>camera.home.zoom*1.08;
+                    if (scene?.dataset.cut==='regent-death') requestAnimationFrame(sampleApproach);
+                }
+                sampleApproach();
+            });
         }
-        if(cut==='271') assert.ok(await p.evaluate(()=>s._campaignCamera.view.zoom>s._campaignCamera.home.zoom),
-            'camera has approached the vacant throne before easing back');
+        // Cut 271 begins the easing back immediately; a loaded browser may
+        // observe it after the camera has already reached home.
+        if(cut==='271') assert.ok(await p.evaluate(()=>window.codaApproached),
+            'camera approached the vacant throne during the silent beat');
         if(cut==='276') {
             assert.equal(await line.locator('article p').innerText(),'……他毕竟是我的叔父。');
             assert.equal(await p.evaluate(()=>s._campaignCamera.dawn),1);
