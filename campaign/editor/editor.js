@@ -11,6 +11,8 @@ import {
     drawAllBorders, drawCampBorders, drawDistrictBorders
 } from '../../js/HexTile.js';
 import { getBorderlessVisualGrid, drawVisualFillerTiles } from '../../js/militaryMap.js';
+import { getBoardCamera, resetBoardCamera } from '../../js/boardCamera.js';
+import { isPointInBoardHex } from '../../rules/boardLayout.js';
 import { CanvasBattlefieldLayers } from '../../js/canvasBattlefieldLayers.js';
 import {
     createDefaultLevel, normalizeLevel, validateLevel,
@@ -47,7 +49,7 @@ import {
 
 // ── 模块状态 ─────────────────────────────────────────────────
 let config = createDefaultLevel();
-let preview = { tiles: [], tileMap: new Map(), villageTiles: new Map(), campBorderEdges: [], districtBorderEdges: [] };
+const preview = { tiles: [], tileMap: new Map(), villageTiles: new Map(), campBorderEdges: [], districtBorderEdges: [] };
 let canvas = null, ctx = null;
 const EDITOR_LOGICAL_W = 1000;
 const EDITOR_LOGICAL_H = 750;
@@ -62,6 +64,10 @@ let activeTab = 'board';
 let selection = null;              // {kind:'tile',q,r} | {kind:'unit',index} | {kind:'storyCommander',index} | {kind:'trigger',index} | {kind:'objective',id}
 let hoverTile = null;
 let painting = false;
+let editorCamera = null;
+let cameraDrag = null;
+let spaceHeld = false;
+let riverClick = false;
 let lastPaintKey = '';
 let unitSeq = 1;
 let callbacks = { onPlaytest: null, onBack: null };
@@ -303,8 +309,14 @@ function mutate(fn, { snapshot = true, rebuildPanels = true } = {}) {
 
 // ── 预览棋盘 ─────────────────────────────────────────────────
 function rebuildPreview() {
-    preview = { tiles: [], tileMap: new Map(), villageTiles: new Map(), campBorderEdges: [], districtBorderEdges: [] };
+    // 只替换预览的地块数据，保持宿主不变。普通落笔与撤销沿用视野，布局变化才复位。
     buildBoardFromConfig(config, preview);
+    const nextCamera = getBoardCamera(preview);
+    if (nextCamera !== editorCamera) {
+        cancelGesture();
+        clearHover();
+        editorCamera = nextCamera;
+    }
 }
 
 function unitsByCoord() {
@@ -403,7 +415,16 @@ function drawHydrographyAuthoring() {
 function render() {
     if (!ctx) return;
     ctx.clearRect(0, 0, EDITOR_LOGICAL_W, EDITOR_LOGICAL_H);
+    ctx.save();
+    try {
+        editorCamera?.transform(ctx);
+        drawPreview();
+    } finally {
+        ctx.restore();
+    }
+}
 
+function drawPreview() {
     const visualGrid = preview.boardLayout === BOARD_LAYOUT.BORDERLESS
         ? getBorderlessVisualGrid(preview.tiles, preview.tileMap)
         : null;
@@ -607,22 +628,33 @@ function drawUnitMarker(tile, unit, index) {
 }
 
 // ── 命中测试 ─────────────────────────────────────────────────
-function eventToCanvasPoint(e) {
+function eventToScreenPoint(e) {
+    // 逻辑像素不含经典布局的边框；DPR 仅由画布基准变换处理一次。
     const rect = canvas.getBoundingClientRect();
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const px = (e.clientX - rect.left) * (canvas.width / rect.width) / dpr;
-    const py = (e.clientY - rect.top) * (canvas.height / rect.height) / dpr;
-    return { x: px, y: py };
+    return {
+        x: (e.clientX - rect.left - canvas.clientLeft) * EDITOR_LOGICAL_W / (rect.width - 2 * canvas.clientLeft),
+        y: (e.clientY - rect.top - canvas.clientTop) * EDITOR_LOGICAL_H / (rect.height - 2 * canvas.clientTop)
+    };
 }
 
-function eventToTile(e) {
-    const { x: px, y: py } = eventToCanvasPoint(e);
+function eventToCanvasPoint(e) {
+    const { x, y } = eventToScreenPoint(e);
+    return editorCamera.unproject(x, y);
+}
+
+function eventToTile(e, { x: px, y: py } = eventToCanvasPoint(e)) {
+    // 捕获中的画笔离开画布时，不应在缩放后看不见的格子上继续落笔。
+    const rect = canvas.getBoundingClientRect();
+    if (e.clientX < rect.left || e.clientX >= rect.right || e.clientY < rect.top || e.clientY >= rect.bottom) return null;
     let best = null, bestDist = Infinity;
     for (const tile of preview.tiles) {
         const d = (tile.x - px) ** 2 + (tile.y - py) ** 2;
         if (d < bestDist) { bestDist = d; best = tile; }
     }
-    return best && bestDist <= (HEX_SIZE * 1.05) ** 2 ? best : null;
+    if (!best || bestDist > (HEX_SIZE * 1.05) ** 2) return null;
+    // 只有河流允许吸附边界顶点，其他笔刷不能把残缺假格当成邻近真格。
+    if (!pendingPick && activeTab === 'board' && boardTool.mode === 'river') return best;
+    return isPointInBoardHex(px, py, best) ? best : null;
 }
 
 // ── 棋盘画笔 ─────────────────────────────────────────────────
@@ -834,7 +866,45 @@ function selectPlaceName({ q, r }) {
     $id('editorPlaceName')?.select();
 }
 
+function updateCursor() {
+    canvas.style.cursor = cameraDrag ? 'grabbing' : spaceHeld ? 'grab' : '';
+}
+
+function clearHover() {
+    hoverTile = hoverRiverVertex = hoverRiverSegment = null;
+    updateHint(null);
+}
+
+function cancelGesture() {
+    spaceHeld = false;
+    cameraDrag = null;
+    painting = false;
+    updateCursor();
+}
+
+function onWheel(e) {
+    if (!editorCamera || e.ctrlKey || e.metaKey || !e.deltaY) return;
+    e.preventDefault();
+    if (painting || cameraDrag) return;
+    const { x, y } = eventToScreenPoint(e);
+    const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? canvas.clientHeight : 1;
+    const factor = Math.exp(Math.max(-3, Math.min(3, -e.deltaY * unit * 0.0016)));
+    if (editorCamera.zoomAt(x, y, factor)) updateHover(e);
+}
+
 function onPointerDown(e) {
+    if (!editorCamera || !e.isPrimary || cameraDrag || painting) return;
+    riverClick = false;
+    if (e.button === 1 || (e.button === 0 && spaceHeld)) {
+        e.preventDefault();
+        canvas.setPointerCapture?.(e.pointerId);
+        cameraDrag = { id: e.pointerId, last: eventToScreenPoint(e) };
+        updateCursor();
+        clearHover();
+        render();
+        return;
+    }
+    if (e.button !== 0) return;
     const tile = eventToTile(e);
     if (!tile) return;
     canvas.setPointerCapture?.(e.pointerId);
@@ -857,7 +927,7 @@ function onPointerDown(e) {
     }
 
     if (activeTab === 'board') {
-        if (boardTool.mode === 'river') { handleRiverPointer(e); return; }
+        if (boardTool.mode === 'river') { riverClick = true; handleRiverPointer(e); return; }
         if (boardTool.mode === 'crossing') { handleCrossingPointer(e); return; }
         if (boardTool.mode === 'port') { handlePortPointer(tile); return; }
         if (boardTool.mode === 'placeName') { selectPlaceName(tile); return; }
@@ -914,8 +984,20 @@ function paintAt(tile) {
 }
 
 function onPointerMove(e) {
-    const tile = eventToTile(e);
+    if (!e.isPrimary || !editorCamera) return;
+    if (cameraDrag) {
+        if (e.pointerId !== cameraDrag.id) return;
+        const point = eventToScreenPoint(e);
+        if (editorCamera.dragBy(point.x - cameraDrag.last.x, point.y - cameraDrag.last.y)) render();
+        cameraDrag.last = point;
+        return;
+    }
+    updateHover(e);
+}
+
+function updateHover(e) {
     const point = eventToCanvasPoint(e);
+    const tile = eventToTile(e, point);
     hoverTile = tile;
     hoverRiverVertex = activeTab === 'board' && boardTool.mode === 'river'
         ? snapRiverVertex(preview.tiles, point.x, point.y)
@@ -928,11 +1010,18 @@ function onPointerMove(e) {
     else render();
 }
 
-function onPointerUp() {
+function onPointerUp(e) {
+    if (!e.isPrimary) return;
+    if (cameraDrag?.id === e.pointerId) {
+        cameraDrag = null;
+        updateCursor();
+        if (e.type === 'pointerup') updateHover(e);
+    }
     if (painting) { painting = false; renderInspector(); }
 }
 
 function onDoubleClick(e) {
+    if (!riverClick || e.button !== 0 || spaceHeld || cameraDrag) return;
     if (activeTab !== 'board' || boardTool.mode !== 'river') return;
     e.preventDefault();
     completeRiverDraft();
@@ -2767,6 +2856,7 @@ function importLevel(file) {
             const raw = JSON.parse(reader.result);
             pushUndo();
             config = normalizeLevel(raw);
+            resetBoardCamera(preview);
             riverDraft = null;
             selection = null;
             unitSeq = 1;
@@ -2782,6 +2872,7 @@ function importLevel(file) {
 function newLevel() {
     if (!confirm('新建空白关卡？当前未导出的修改将丢失。')) return;
     config = createDefaultLevel();
+    resetBoardCamera(preview);
     riverDraft = null;
     selection = null;
     undoStack.length = 0;
@@ -2814,7 +2905,22 @@ function syncTitleInput() {
 function onKeyDown(e) {
     if ($id('editorOverlay')?.style.display === 'none') return;
     // 输入框聚焦时不劫持快捷键
-    const tag = document.activeElement?.tagName;
+    const focus = document.activeElement;
+    const tag = focus?.tagName;
+    if (e.isComposing || focus?.isContentEditable) return;
+    if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.code === 'Space' || e.key === 'Home')) {
+        if (tag === 'TEXTAREA' || tag === 'SELECT' || (tag === 'INPUT' && focus.type !== 'checkbox')) return;
+        if ((tag === 'BUTTON' || tag === 'INPUT') && !canvas.matches(':hover')) return;
+        e.preventDefault();
+        if (e.code === 'Space') {
+            spaceHeld = true;
+            updateCursor();
+        } else if (!cameraDrag && !painting && editorCamera?.reset()) {
+            clearHover();
+            render();
+        }
+        return;
+    }
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
     if (activeTab === 'board' && boardTool.mode === 'river' && riverDraft && e.key === 'Backspace') {
         e.preventDefault();
@@ -2841,19 +2947,22 @@ export function initEditor(cbs = {}) {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     canvas.width = EDITOR_LOGICAL_W * dpr;
     canvas.height = EDITOR_LOGICAL_H * dpr;
-    canvas.style.width = EDITOR_LOGICAL_W + 'px';
-    canvas.style.height = EDITOR_LOGICAL_H + 'px';
+    // 避免两轴分别被工具栏挤压；交给画布固有的 4:3 比例等比缩小。
+    canvas.style.maxWidth = 'min(100%, ' + EDITOR_LOGICAL_W + 'px)';
+    canvas.style.maxHeight = 'min(100%, ' + EDITOR_LOGICAL_H + 'px)';
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
+    canvas.addEventListener('wheel', onWheel, { passive: false });
     canvas.addEventListener('pointerdown', onPointerDown);
     canvas.addEventListener('pointermove', onPointerMove);
     canvas.addEventListener('pointerup', onPointerUp);
+    canvas.addEventListener('pointercancel', onPointerUp);
+    canvas.addEventListener('lostpointercapture', onPointerUp);
     canvas.addEventListener('dblclick', onDoubleClick);
-    canvas.addEventListener('pointerleave', () => {
-        hoverTile = null;
-        hoverRiverVertex = null;
-        hoverRiverSegment = null;
-        onPointerUp();
+    canvas.addEventListener('pointerleave', e => {
+        if (!e.isPrimary || canvas.hasPointerCapture?.(e.pointerId)) return;
+        clearHover();
+        onPointerUp(e);
         render();
     });
 
@@ -2885,14 +2994,21 @@ export function initEditor(cbs = {}) {
     $id('editorBackBtn').addEventListener('click', () => { closeEditor(); callbacks.onBack?.(); });
 
     document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('keyup', e => {
+        if (e.code !== 'Space' || !spaceHeld) return;
+        spaceHeld = false;
+        updateCursor();
+    });
+    window.addEventListener('blur', cancelGesture);
 }
 
 export function openEditor() {
     $id('editorOverlay').style.display = '';
-    refreshAll('就绪 按下 Ctrl+Z 撤销上一个操作');
+    refreshAll('滚轮缩放 · 中键或空格＋左键拖动 · Home 复位 · Ctrl+Z 撤销');
 }
 
 export function closeEditor() {
+    cancelGesture();
     $id('editorOverlay').style.display = 'none';
 }
 

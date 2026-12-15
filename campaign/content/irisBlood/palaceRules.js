@@ -1,5 +1,6 @@
 import { hexDistance } from '../../../rules/hex.js';
 import { getRound, getRoundIndex } from '../../../rules/turns.js';
+import { getBaseMorale, lowerBaseMorale } from '../../../rules/morale.js';
 import { palaceWalkDistances } from './palaceWalls.js';
 import { UNIT_CONFIG } from '../../../rules/units.js';
 
@@ -33,16 +34,17 @@ export function setPhase(boss,number,{refill=true}={}) {
 }
 
 const PRESSURE = 'regent-pressure';
+const isTroop=unit=>unit?.hp>0 && !unit._constructionScaffold && !unit._engineerScaffold;
 function canBeTurned(state,unit) {
-    return unit?.hp>0 && (unit.camp===state.factions.crown || unit.camp===state.factions.petra)
-        && unit.id!=='adrian' && unit.id!=='cato' && !unit._constructionScaffold && !unit._engineerScaffold;
+    return isTroop(unit) && (unit.camp===state.factions.crown || unit.camp===state.factions.petra)
+        && unit.id!=='adrian' && unit.id!=='cato';
 }
 
 export function selectTargets(state,boss) {
     const {crown,petra}=state.factions;
     const opponents=alive(state).filter(u=>u.camp===crown || u.camp===petra);
     if (boss._regentPhase === 1) {
-        return drawTargets(opponents.filter(u=>u.morale>=2),3,state.rng);
+        return drawTargets(opponents.filter(isTroop),3,state.rng);
     }
     if (boss._regentPhase === 2) {
         const mobile=opponents.filter(u=>['agrius','marcus'].includes(u.id) && !u._irisLock);
@@ -81,14 +83,26 @@ export function clearRegentPressure(unit) {
     }
 }
 
-export function lowerMorale(state,target,value) {
-    target.morale = value;
-    target.moraleBoostUntil = 0;
-    // Penalties expire at the beginning of a round. A cast on the enemy's
-    // turn must still affect two future player turns, not just the first.
-    target.moralePenaltyUntil = getRoundIndex(state)+2+(state.currentCamp===target.camp ? 0 : 1);
-    if (value === 1) target._irisWhisperUntil = target.moralePenaltyUntil;
-    if (value === 0) target.canAct = false;
+export function applyWhisperHits(state,targets) {
+    const affected=[];
+    for (const unit of targets) {
+        if (!isTroop(unit) || (unit.camp!==state.factions.crown && unit.camp!==state.factions.petra)) continue;
+        // A Guard-turn cast precedes two full turns for the affected factions.
+        const expiry=getRoundIndex(state)+2+(state.currentCamp===unit.camp ? 0 : 1);
+        const morale=lowerBaseMorale(unit,expiry);
+        if (morale===1) unit._irisWhisperUntil=unit.moralePenaltyUntil;
+        else delete unit._irisWhisperUntil;
+        affected.push(unit);
+    }
+    return affected;
+}
+
+export function resetPalaceMorale(unit) {
+    // Only reset the underlying demoralization; positional pressure is
+    // recomputed from the live units by the caller.
+    if (getBaseMorale(unit)<2) unit.morale=2;
+    unit.moralePenaltyUntil=0;
+    delete unit._irisWhisperUntil;
 }
 
 export function emptyNear(state,center,maxDistance,preferred=[],exclude=null) {

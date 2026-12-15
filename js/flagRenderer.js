@@ -345,11 +345,12 @@ export class BatchedFlagRenderer {
         this._gravitySag = value;
     }
 
-    setPixelRatio(pixelRatio, logicalWidth = this.logicalWidth) {
+    setPixelRatio(pixelRatio, logicalWidth = this.logicalWidth, logicalHeight = this.logicalHeight) {
         const ratio = Math.max(1, pixelRatio || 1);
-        if (ratio === this.pixelRatio && logicalWidth === this.logicalWidth) return;
+        if (ratio === this.pixelRatio && logicalWidth === this.logicalWidth && logicalHeight === this.logicalHeight) return;
         this.pixelRatio = ratio;
         this.logicalWidth = logicalWidth;
+        this.logicalHeight = logicalHeight;
         if (resizeCanvasBackingStore(this.canvas, this.logicalWidth, this.logicalHeight, ratio)) {
             this.gl.viewport(0, 0, this.gl.drawingBufferWidth, this.gl.drawingBufferHeight);
         }
@@ -413,27 +414,28 @@ export function collectBattlefieldFlags(gameState, now) {
     return flags;
 }
 
-function flagCompositeBounds(flags, surface, logicalWidth) {
-    let left = logicalWidth;
-    let top = LOGICAL_H;
+function flagBleed(width, height) {
+    // The fabric can sag, twist and overhang under the strongest wind.
+    return 0.4 * Math.max(width, height) + 2;
+}
+
+function flagCompositeBounds(flags, surface) {
+    let left = surface.width;
+    let top = surface.height;
     let right = 0;
     let bottom = 0;
     for (const { x, y, width, height } of flags) {
-        // The cloth bends and overhangs its anchor. Keep transparent padding
-        // around the mesh, including antialiasing and the strongest wind.
-        const pad = 0.4 * Math.max(width, height) + 2;
+        const pad = flagBleed(width, height);
         left = Math.min(left, x - pad);
         top = Math.min(top, y - pad);
         right = Math.max(right, x + width + pad);
         bottom = Math.max(bottom, y + height + pad);
     }
-    const scaleX = surface.width / logicalWidth;
-    const scaleY = surface.height / LOGICAL_H;
-    const x = Math.max(0, Math.floor(left * scaleX));
-    const y = Math.max(0, Math.floor(top * scaleY));
-    const width = Math.min(surface.width, Math.ceil(right * scaleX)) - x;
-    const height = Math.min(surface.height, Math.ceil(bottom * scaleY)) - y;
-    return { x, y, width, height, scaleX, scaleY };
+    const x = Math.max(0, Math.floor(left));
+    const y = Math.max(0, Math.floor(top));
+    const width = Math.min(surface.width, Math.ceil(right)) - x;
+    const height = Math.min(surface.height, Math.ceil(bottom)) - y;
+    return { x, y, width, height };
 }
 
 export function drawBattlefieldFlags(ctx, gameState, now) {
@@ -441,23 +443,37 @@ export function drawBattlefieldFlags(ctx, gameState, now) {
     try {
         const flags = collectBattlefieldFlags(gameState, now);
         if (!flags.length) return;
-        // Render both flanks of a wide campaign board before applying its camera.
-        // Shift only the batch descriptors, never the source tiles or units.
-        const inset = gameState._campaignCamera?.horizontalBleed || 0;
-        const logicalWidth = LOGICAL_W + inset * 2;
-        if (inset) for (const flag of flags) flag.x += inset;
-        const pixelRatio = getCanvasPixelRatio();
+        // The board camera, shake and browser DPR already live in the Canvas
+        // matrix. Move the cloth meshes (not an already rasterized bitmap)
+        // into that view, so the WebGL target never grows with board zoom.
+        const { a, d, e, f } = ctx.getTransform();
+        const viewportW = ctx.canvas.width, viewportH = ctx.canvas.height;
+        let visible = 0;
+        for (const flag of flags) {
+            flag.x = flag.x * a + e; flag.y = flag.y * d + f;
+            flag.width *= a; flag.height *= d;
+            const pad = flagBleed(flag.width, flag.height);
+            if (flag.x + flag.width + pad <= 0 || flag.y + flag.height + pad <= 0
+                || flag.x - pad >= viewportW || flag.y - pad >= viewportH) continue;
+            flags[visible++] = flag;
+        }
+        if (!visible) return;
+        flags.length = visible;
         if (!battlefieldRenderer) {
-            battlefieldRenderer = new BatchedFlagRenderer(logicalWidth, LOGICAL_H, null, pixelRatio);
+            battlefieldRenderer = new BatchedFlagRenderer(viewportW, viewportH);
         } else {
-            battlefieldRenderer.setPixelRatio(pixelRatio, logicalWidth);
+            battlefieldRenderer.setPixelRatio(1, viewportW, viewportH);
         }
         const surface = battlefieldRenderer.canvas;
-        const { x, y, width, height, scaleX, scaleY } = flagCompositeBounds(flags, surface, logicalWidth);
+        const { x, y, width, height } = flagCompositeBounds(flags, surface);
         if (width <= 0 || height <= 0) return;
         battlefieldRenderer.setInstances(flags);
         battlefieldRenderer.render(now / 1000, getFlagWindStrength(gameState.weather));
-        ctx.drawImage(surface, x, y, width, height, x / scaleX - inset, y / scaleY, width / scaleX, height / scaleY);
+        ctx.save();
+        try {
+            ctx.resetTransform();
+            ctx.drawImage(surface, x, y, width, height, x, y, width, height);
+        } finally { ctx.restore(); }
     } catch (error) {
         battlefieldFailed = true;
         console.warn('[flagRenderer] WebGL2 旗帜渲染不可用:', error);

@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getChronicle } from '../campaign/catalog.js';
 import { PHASES, reinforceWings, springPalaceAmbushes, selectTargets, setPhase,
-    markRegentPressure, turnToRegent, clearRegentPressure } from '../campaign/content/irisBlood/palaceRules.js';
+    applyWhisperHits, resetPalaceMorale, markRegentPressure, turnToRegent, clearRegentPressure
+} from '../campaign/content/irisBlood/palaceRules.js';
 import { createRng } from '../core/rng.js';
 import { getIrisOathBudget, canTriggerAureliaRescue } from '../rules/aurelia.js';
 import { getActiveFactionSynergies } from '../rules/factionSynergies.js';
@@ -115,6 +116,41 @@ test('medal modifiers and one-round second action are scoped by camp, class and 
     assert.equal(getIrisAirDamageBonus(gs, mine, 'bombing'), .15);
     assert.equal(getIrisAirDamageBonus(gs, mine, 'airdrop'), 0);
     assert.equal(hasIrisMedal({ ...gs, campaignId: 'blood-iris' }, 20, mine), false);
+});
+
+test('P1 draws any three genuine living enemies, and lowers the existing morale by one step per hit',()=>{
+    const crown={id:'crown'},petra={id:'petra'},guard={id:'guard'};
+    const gs={...state(),factions:{crown,petra,guard},currentCamp:guard,rng:createRng(3)};
+    const make=(id,camp,morale,extra={})=>{
+        const unit={id,camp,morale,hp:100,canAct:true,moralePenaltyUntil:0,...extra};
+        gs.tiles.push({unit});return unit;
+    };
+    const boss=make('severus',guard,2), adrian=make('adrian',crown,3), cato=make('cato',petra,2);
+    const agrius=make('agrius',crown,1), confused=make('legion',petra,0,{moralePenaltyUntil:11});
+    make('dead',crown,2,{hp:0});make('scaffold',petra,2,{_engineerScaffold:true});
+    setPhase(boss,1);
+    const all=new Set();
+    for (let i=0;i<48;i++) {
+        const selected=selectTargets(gs,boss);
+        assert.equal(new Set(selected).size,3);
+        for (const u of selected) all.add(u);
+    }
+    assert.deepEqual(all,new Set([adrian,cato,agrius,confused]));
+    assert.deepEqual(applyWhisperHits(gs,[adrian,confused]),[adrian,confused]);
+    assert.deepEqual([adrian.morale,adrian.canAct,confused.morale,confused.moralePenaltyUntil],[2,true,0,11]);
+    applyWhisperHits(gs,[adrian]);
+    assert.equal(adrian.morale,1);
+    applyWhisperHits(gs,[cato]); // a missed cast does not erase existing low morale
+    assert.equal(cato.morale,1);
+    assert.deepEqual(applyWhisperHits(gs,[adrian,agrius]),[adrian,agrius]);
+    assert.equal(agrius.morale,0); // already low before the spell ever hit
+    assert.deepEqual([adrian.morale,adrian.canAct,adrian._irisWhisperUntil],[0,false,undefined]);
+    resetPalaceMorale(adrian);
+    assert.deepEqual([adrian.morale,adrian.moralePenaltyUntil,adrian.canAct],[2,0,false]);
+    const healthy={morale:3,moraleBoostUntil:9,_shield:30,_imprisoned:true,remainingMP:2,canAct:false};
+    resetPalaceMorale(healthy);
+    assert.deepEqual(healthy,{morale:3,moraleBoostUntil:9,_shield:30,_imprisoned:true,
+        remainingMP:2,canAct:false,moralePenaltyUntil:0});
 });
 
 test('regent pressure draws distinct troops and generals from both allies without changing their city or granting the regent an oath',()=>{

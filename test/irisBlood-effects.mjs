@@ -84,11 +84,14 @@ try {
         const {getUnitStatusIcons}=await import('/js/unitStatusIcons.js');
         const {createFinaleFx}=await import('/campaign/content/irisBlood/finaleFx.js');
         const {planEdict}=await import('/campaign/content/irisBlood/edictFx.js');
-        const {PILLAR_RELEASE,PILLAR_IMPACT,SMOKE_START,SMOKE_CLEAR,PILLAR_DURATION}=
+        const {PILLAR_RELEASE,PILLAR_IMPACT,PILLAR_END,SMOKE_END,PILLAR_DURATION}=
             await import('/campaign/content/irisBlood/regencyPillarFx.js');
         const {settings}=await import('/js/settingsRuntime.js');
         const {bindGeneral,releaseOrder}=await import('/campaign/content/irisBlood/royal.js');
-        const {relocate,setPhase}=await import('/campaign/content/irisBlood/palaceRules.js');
+        const {relocate,setPhase,markRegentPressure,turnToRegent,clearRegentPressure}=
+            await import('/campaign/content/irisBlood/palaceRules.js');
+        const {collectBattlefieldFlags}=await import('/js/flagRenderer.js');
+        const {UNIT_FLAG_LAYOUT}=await import('/js/flagLayout.js');
         const unit=id=>s.tiles.find(t=>t.unit?.id===id).unit;
         const boss=unit('severus'), target=unit('agrius'), king=unit('adrian');
         const initialTile=boss.tile;
@@ -122,6 +125,7 @@ try {
                 if(tr<34 && r===0)smoke.push(point(0,0));
                 return gradient(x,y,r,tx,ty,tr);
             };
+            drawFxLayer('underUnits',c,now);
             drawFxLayer('aboveUnits',c,now);
             const lock=getUnitStatusIcons(target,s,1).find(icon=>icon.glyph==='🔒');
             const {x,y}=camera.project(target.tile.x,target.tile.y+1);
@@ -191,11 +195,27 @@ try {
             setPhase(boss,3);
             const sent=[target,unit('petra-chapel-horse')];
             const events=[];
-            const pillars=fx.defect(sent,()=>events.push('flip'),()=>events.push('mark'));
+            const openCampaign=events=>fx.defect(sent,()=>{
+                events.push('impact');
+                for (const unit of sent) {
+                    markRegentPressure(s,unit);
+                    turnToRegent(s,unit);
+                }
+            });
+            const pillars=openCampaign(events);
             const castAt=performance.now();
+            const allegiance=()=>{
+                const flags=collectBattlefieldFlags(s,performance.now());
+                return sent.map(u=>{
+                    const {x,y}=u.getVisualPos();
+                    const cloth=flags.find(f=>f.x===x+UNIT_FLAG_LAYOUT.poleX+UNIT_FLAG_LAYOUT.clothOffsetX &&
+                        f.y===y+UNIT_FLAG_LAYOUT.poleTop+UNIT_FLAG_LAYOUT.clothOffsetY);
+                    return [u.camp.id,cloth?.flagUrl,u._campaignEffects.some(e=>e.name==='摄政威压')];
+                });
+            };
             const castAtMs=ms=>{
                 frame(castAt+ms);
-                return {...observe(ms),events:events.slice()};
+                return {...observe(ms),events:events.slice(),units:allegiance()};
             };
             // Sample real pixels above each projected badge. The first
             // frame enters from the sky without touching the targets yet;
@@ -205,13 +225,13 @@ try {
                 canvas.width=1000; canvas.height=750;
                 const c=canvas.getContext('2d',{willReadFrequently:true});
                 camera.transform(c);
-                drawFxLayer('aboveUnits',c,performance.now());
+                drawFxLayer('underUnits',c,performance.now());
                 return units.map(u=>{
                     const {x,y}=camera.project(u.tile.x,u.tile.y+1);
                     const pixel=(dx,py)=>c.getImageData(Math.round(x+dx*camera.view.zoom),Math.round(py),1,1).data;
                     const [r,g,b,alpha]=pixel(0,22);
                     const rim=Array.from({length:11},(_,i)=>pixel(i+11,22));
-                    return {sky:alpha>160,foot:pixel(0,y)[3]>120,
+                    return {sky:alpha>160,foot:pixel(0,y)[3]>60,
                         dark:r<110&&g<52&&b<168&&b>r,
                         violet:rim.some(([r,g,b,a])=>b>175&&b>g+44&&r>g+20&&a>140)};
                 });
@@ -222,27 +242,44 @@ try {
                 const {x,y}=camera.project(u.tile.x,u.tile.y+1);
                 return x>0&&x<1000&&y>0&&y<750;
             });
-            const landed=castAtMs(PILLAR_IMPACT+175);
+            const beforeFlip=castAtMs(PILLAR_IMPACT-21);
+            const landed=castAtMs(PILLAR_IMPACT+8);
             const strikes=crossSection(sent);
-            const mist=castAtMs(SMOKE_START+275);
-            const marked=sent.every(u=>{
-                const {x,y}=camera.project(u.tile.x,u.tile.y+1);
-                return mist.smoke.some(([px,py])=>px===Math.round(x)&&py===Math.round(y));
-            });
-            const beforeFlip=castAtMs(SMOKE_CLEAR-65);
-            const clear=castAtMs(SMOKE_CLEAR+5);
+            const mist=castAtMs(PILLAR_IMPACT+180);
+            const overlap=crossSection(sent);
+            const stillHeld=castAtMs(PILLAR_IMPACT+400);
+            const laterOverlap=crossSection(sent);
+            const shaftGone=castAtMs(PILLAR_END+24);
+            const onlySmoke=crossSection(sent);
+            const clear=castAtMs(SMOKE_END+5);
             frame(castAt+PILLAR_DURATION+10); await pillars;
             const pillarRestored=restored();
+            for (const unit of sent) clearRegentPressure(unit);
+            const missedEvents=[];
+            const missed=openCampaign(missedEvents);
+            const missedAt=performance.now();
+            frame(missedAt+PILLAR_END+70);
+            const recreated=crossSection(sent);
+            const recreatedUnits=allegiance();
+            frame(missedAt+PILLAR_DURATION+10);await missed;
+            for (const unit of sent) clearRegentPressure(unit);
+            const jumpedEvents=[];
+            const jumped=openCampaign(jumpedEvents);
+            const jumpedAt=performance.now();
+            frame(jumpedAt+PILLAR_DURATION+50);await jumped;
+            for (const unit of sent) clearRegentPressure(unit);
             settings.reducedMotion=true;
             const quietEvents=[];
-            const quiet=fx.defect([target],()=>quietEvents.push('flip'),()=>quietEvents.push('mark'));
+            const quiet=openCampaign(quietEvents);
             const quietAt=performance.now();
-            frame(quietAt+645); const still=observe(),noPan=restored();
+            frame(quietAt+PILLAR_IMPACT+22); const still=observe(),noPan=restored(),quietUnits=allegiance();
             const [stationary]=crossSection([target]);
             frame(quietAt+PILLAR_DURATION+40); await quiet;
+            for (const unit of sent) clearRegentPressure(unit);
             return {whisper,charge,framed,edictQA,hits,held,freed,chainRestored,
-                early,descent,landed,strikes,framedCast,mist,marked,beforeFlip,clear,events,pillarRestored,
-                still,stationary,noPan,quietEvents};
+                early,descent,landed,strikes,framedCast,beforeFlip,mist,overlap,stillHeld,laterOverlap,shaftGone,onlySmoke,
+                clear,events,pillarRestored,still,stationary,noPan,quietEvents,quietUnits,missedEvents,recreated,
+                recreatedUnits,jumpedEvents,overlapDuration:PILLAR_END-PILLAR_IMPACT};
         } finally {
             settings.reducedMotion=reduced;
             window.requestAnimationFrame=originalRAF;
@@ -270,17 +307,30 @@ try {
     console.log('✓ P2: instantaneous 70/180 ms bolt, single recoil, two weaker echoes, low-motion and dropped-frame handling; cleanse ends current');
     assert.ok(cast.framedCast && cast.descent.every(v=>v.sky&&!v.foot),JSON.stringify(cast.descent));
     assert.ok(cast.strikes.every(v=>v.sky&&v.foot&&v.dark&&v.violet),JSON.stringify(cast.strikes));
+    const purple=[['guard','img/flags/aurelia-regency.svg',true],['guard','img/flags/aurelia-regency.svg',true]];
     assert.deepEqual(cast.early.events,[]);
-    assert.deepEqual(cast.landed.events,[]);
-    assert.deepEqual(cast.mist.events,['mark']);
-    assert.deepEqual(cast.beforeFlip.events,['mark']);
-    assert.deepEqual(cast.clear.events,['mark','flip']);
+    assert.deepEqual(cast.beforeFlip.events,[]);
+    assert.deepEqual(cast.beforeFlip.units,[['crown','img/flags/aurelia-kingdom.svg',false],
+        ['petra','img/flags/petra-autonomy.svg',false]]);
+    assert.deepEqual(cast.landed.events,['impact']);
+    assert.deepEqual(cast.landed.units,purple,'both faction badges/flags must change at the first contact');
+    assert.deepEqual(cast.mist.events,['impact']);
+    assert.deepEqual(cast.mist.units,purple);
+    assert.deepEqual(cast.stillHeld.units,purple);
+    assert.ok(cast.overlapDuration>=250 && cast.overlap.every(v=>v.sky&&!v.foot) &&
+        cast.laterOverlap.every(v=>v.sky&&!v.foot),JSON.stringify([cast.overlap,cast.laterOverlap]));
+    assert.ok(cast.onlySmoke.every(v=>!v.sky&&!v.foot));
+    assert.ok(cast.shaftGone.smoke.length && !cast.clear.smoke.length);
     assert.deepEqual(cast.events,cast.clear.events);
-    assert.equal(cast.clear.smoke.length,0);
-    assert.ok(cast.marked && cast.pillarRestored && cast.noPan && !cast.stationary.sky && cast.stationary.foot);
+    assert.ok(cast.pillarRestored && cast.noPan && !cast.stationary.sky && cast.stationary.foot);
     assert.ok([cast.early,cast.landed,cast.mist,cast.clear,cast.still].every(v=>!v.arcs&&!v.rings.length));
-    assert.deepEqual(cast.quietEvents,['mark','flip']);
-    console.log('✓ P3: two dark violet columns descend to the badges; no wave or lightning; smoke, delayed flip and reduced motion');
+    assert.deepEqual(cast.quietEvents,['impact']);
+    assert.deepEqual(cast.quietUnits,purple);
+    assert.deepEqual(cast.missedEvents,['impact']);
+    assert.ok(cast.recreated.every(v=>v.sky&&!v.foot));
+    assert.deepEqual(cast.recreatedUnits,purple);
+    assert.deepEqual(cast.jumpedEvents,['impact']);
+    console.log('✓ P3: pressure, camps and original faction flags change on first contact; live shafts, residual smoke, quiet and dropped-frame handling');
     // The trigger owns the gameplay effect, not the next RAF. Check during
     // the same JS stack, including a re-entrant attempt in the heal callback.
     const castNow=await p.evaluate(async()=>{
@@ -378,33 +428,44 @@ try {
     assert.deepEqual(errors,[]);
     console.log('✓ Adrian: no flight, current breaks into 18 motes, one white pulse, full action ring, oath and reduced motion');
 
-    // Exercise both real lethal hits, including P2 -> P3 when the boss is
-    // already on the throne. A fresh top pass with the depleted boss and his escorts must be
-    // shown on the board before the full-screen novel may cover it.
+    // Exercise both real lethal hits. The regent returns alone before the
+    // interlude; the escort and one local particle burst per unit wait for
+    // the last line (or skip), never appearing behind the theatre or curtain.
     for (const phase of [2,3]) {
         const transition=await p.evaluate(async phase=>{
             const {gameState:s}=await import('/js/state.js');
             const {registerFxLayer}=await import('/js/fxRegistry.js');
-            const {PHASES}=await import('/campaign/content/irisBlood/palaceRules.js');
+            const {particles}=await import('/js/effects.js');
             const find=id=>s.tiles.find(t=>t.unit?.id===id).unit;
             const boss=find('severus'),throne=s.tileMap.get('6,0');
             const start=performance.now(),initial=boss.tile.q;
-            let hidden=false,clear=false,unlocked=false;
+            const audit=window.irisEscortAudit={early:false,arrival:null};
+            const escorts=()=>s.tiles.filter(t=>t.unit?.id?.startsWith('bodyguard-'+phase+'-'));
+            window.irisEscortCount=()=>escorts().length;
+            let hidden=false,clear=false,unlocked=false,mounted=false;
             const off=registerFxLayer('top',()=>{
-                if (document.querySelector('.iris-theatre')) return;
+                const guards=escorts();
+                const obscured=!!document.querySelector('.iris-theatre[data-scene="throne"], .iris-theatre-curtain');
+                if (guards.length && obscured) audit.early=true;
+                if (guards.length && !obscured) {
+                    audit.arrival=guards.map(t=>[t.q,t.r,t.unit._rank,
+                        particles.some(p=>p.gravity===60 && Math.hypot(p.x-t.x,p.y-t.y)<32)]);
+                    audit.refilling=!!boss._campaignRefilling;
+                    off();
+                }
+                if (obscured || mounted) return;
                 hidden ||= !!boss._campaignHidden;
                 unlocked ||= !s._campaignInputLock;
                 if (boss._regentPhase===phase && !boss._campaignHidden && boss.tile===throne &&
-                    boss.hp===1 && boss._campaignTargetable===false &&
-                    s.tiles.filter(t=>t.unit?.id?.startsWith('bodyguard-'+phase+'-')).length===PHASES[phase].guards.length) {
+                    boss.hp===1 && boss._campaignTargetable===false && !guards.length) {
                     clear=true;
                 }
             },1100);
             const scene=new Promise(resolve=>{
                 const observer=new MutationObserver(()=>{
                     if (!document.querySelector('.iris-theatre[data-scene="throne"]')) return;
-                    observer.disconnect(); off();
-                    resolve({initial,hidden,clear,unlocked,ms:performance.now()-start});
+                    observer.disconnect(); mounted=true;
+                    resolve({initial,hidden,clear,unlocked,guards:escorts().length,ms:performance.now()-start});
                 });
                 observer.observe(document.body,{childList:true});
             });
@@ -412,15 +473,65 @@ try {
             return scene;
         },phase);
         assert.equal(transition.initial,phase===2?0:6);
-        assert.ok(transition.hidden && transition.clear && !transition.unlocked && transition.ms>=1240,
+        assert.ok(transition.hidden && transition.clear && !transition.unlocked && !transition.guards && transition.ms>=1240,
             'complete transfer before the novel '+JSON.stringify(transition));
-        console.log('✓ P'+phase+' throne return: restored board painted before theatre at '+Math.round(transition.ms)+' ms');
+        const film=p.locator('.iris-theatre[data-scene="throne"]');
         if (phase===2) {
-            await p.locator('.iris-theatre .skip').click();
-            for(let i=0;i<2;i++) await p.locator('.iris-theatre .next').click();
+            await film.locator('.skip').click();
+        } else {
+            const {count,blocked}=await p.evaluate(async()=>{
+                const {gameState:s}=await import('/js/state.js');
+                const {Unit}=await import('/js/Unit.js');
+                const {scenes}=await import('/campaign/content/irisBlood/finaleScript.js');
+                const {planBodyguard}=await import('/campaign/content/irisBlood/palaceRules.js');
+                const {tile}=planBodyguard(s,3)[0];
+                new Unit('infantry',s.factions.neutral,tile,false,'escort-tile-probe');
+                return {count:scenes.letter.beats.length,blocked:[tile.q,tile.r]};
+            });
+            for(let i=0;i<count;i++) {
+                assert.equal(await p.evaluate(()=>irisEscortCount()),0,'no escort anywhere during the dialogue');
+                await film.locator('.next').click();
+            }
+            await p.waitForFunction(()=>irisEscortAudit.arrival);
+            assert.ok(await p.evaluate(([q,r])=>!irisEscortAudit.arrival.some(([a,b])=>a===q&&b===r),blocked));
+        }
+        const seen=await p.waitForFunction(()=>irisEscortAudit.arrival && irisEscortAudit);
+        const audit=await seen.jsonValue();
+        assert.equal(audit.early,false);
+        assert.equal(audit.refilling,true);
+        assert.equal(audit.arrival.length,2);
+        assert.ok(audit.arrival.every((row)=>row.at(-1)),'each escort has its own recruitment particles');
+        if (phase===2) {
+            for(let i=0;i<2;i++) await p.locator('.iris-theatre[data-scene="battle"] .next').click();
             await p.waitForFunction(()=>!document.querySelector('.iris-sequence-lock'));
         }
+        console.log('✓ P'+phase+' throne return: regent arrives alone, two escorts appear with particles after '+(phase===2?'skip':'last line'));
     }
+    // Aborting a mounted interlude (not skipping it) must never reinstate
+    // a board whose required commander is already dead.
+    const aborted=await browser.newPage({reducedMotion:'reduce'});
+    aborted.on('pageerror',e=>errors.push(e.message));
+    await aborted.goto(vite.resolvedUrls.local[0]+'iris-blood?stage=iris-16',{waitUntil:'domcontentloaded'});
+    await aborted.locator('.iris-theatre[data-scene="palace"] .skip').click();
+    for(let i=0;i<3;i++)await aborted.locator('.iris-theatre[data-scene="battle"] .next').click();
+    await aborted.waitForFunction(()=>!document.querySelector('.iris-sequence-lock'));
+    await aborted.evaluate(async()=>{
+        window.escortState=(await import('/js/state.js')).gameState;
+        window.escortUnit=id=>escortState.tiles.find(t=>t.unit?.id===id)?.unit;
+        escortUnit('severus').applyDamage(2000,{source:'true',attacker:escortUnit('marcus')});
+    });
+    await aborted.locator('.iris-theatre[data-scene="throne"][data-cut]').waitFor();
+    await aborted.evaluate(()=>{
+        escortState._aureliaOathUsed={crown:99};
+        escortUnit('adrian').applyDamage(2000,{source:'true',attacker:escortUnit('severus')});
+    });
+    await aborted.locator('#campaignResultOverlay.show').waitFor();
+    assert.deepEqual(await aborted.evaluate(()=>[
+        escortState.tiles.filter(t=>t.unit?.id?.startsWith('bodyguard-2-')).length,
+        escortUnit('severus').hp,!!escortState._campaignSequence
+    ]),[0,1,false]);
+    await aborted.close();
+    console.log('✓ aborting in the interlude does not spawn the escort or refill the regent');
     assert.deepEqual(errors,[]);
 } finally {
     await browser?.close();

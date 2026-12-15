@@ -610,6 +610,13 @@ export class PixiBattlefieldRenderer {
         return this._viewport;
     }
 
+    setBoardView(zoom, x, y) {
+        const previous = this._boardView;
+        if (previous?.zoom === zoom && previous.x === x && previous.y === y) return;
+        this._boardView = { zoom, x, y };
+        this._viewDirty = true;
+    }
+
     render(frame = {}) {
         assertReady(this);
         const normalizedFrame = normalizeRenderFrame(frame, this._policy);
@@ -633,7 +640,7 @@ export class PixiBattlefieldRenderer {
         // 地形交叉淡化不受 motionEnabled/节流约束：只改一个 sprite 的
         // alpha，跳帧反而会让渐变卡在半途。
         if (this._terrainFade) this._advanceTerrainFade(normalizedFrame.nowMs);
-        if (!this._sceneDirty && this._events.length === 0 && !this._terrainFade) {
+        if (!this._sceneDirty && !this._viewDirty && this._events.length === 0 && !this._terrainFade) {
             if (!hasAnimatedInteraction) {
                 return Object.freeze({
                     backend: this.backend,
@@ -654,7 +661,14 @@ export class PixiBattlefieldRenderer {
         }
 
         if (this._sceneDirty) this._drawStaticScene();
+        if (this._boardView && (this._sceneDirty || this._viewDirty)) {
+            // A snapshot refresh must not move the live camera back home.
+            const { zoom, x, y } = this._boardView;
+            this._root.scale.set(zoom);
+            this._root.position.set(x, y);
+        }
         this._drawInteractionLayers(normalizedFrame);
+        this._viewDirty = false;
         this._sceneDirty = false;
 
         if (typeof this._app.render === 'function') {

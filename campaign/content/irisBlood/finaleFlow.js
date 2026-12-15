@@ -15,10 +15,10 @@ import { IRIS_FINALE_REQUIRED_LEADERS, CATO_FALLEN, CHAPEL_LOST, FINISHED_IN_TIM
 import { playTheatre } from './theatre.js';
 import { animate, createSequence, delay } from './sequence.js';
 import { settings } from '../../../js/settingsRuntime.js';
-import { enableRoyal, bindGeneral, tickPalaceLocks, refreshRoyalAura } from './royal.js';
+import { enableRoyal, bindGeneral, clearPalaceLock, tickPalaceLocks, refreshRoyalAura } from './royal.js';
 import { createFinaleFx } from './finaleFx.js';
 import { palaceWalkDistances } from './palaceWalls.js';
-import { at, alive, PHASES, TREASURY_REWARD, selectTargets, lowerMorale, planBodyguard,
+import { at, alive, PHASES, TREASURY_REWARD, selectTargets, applyWhisperHits, resetPalaceMorale, planBodyguard,
     markRegentPressure, turnToRegent, clearRegentPressure,
     relocate, setPhase, takeTreasury, reinforceWings, springPalaceAmbushes } from './palaceRules.js';
 
@@ -62,6 +62,26 @@ export function createFinaleFlow(state,api) {
         if (state.objectiveStates[id]!==value) api.setObjectiveStatus(id,value);
     };
 
+    function refreshPhaseBoard() {
+        // Reapply live flanking and aura rules without handing back actions
+        // spent or skipped earlier in this turn.
+        const unavailable=alive(state).filter(unit=>!unit.canAct);
+        recalcAllFlankingMorale();
+        refreshRoyalAura(state);
+        for (const unit of unavailable) unit.canAct=false;
+    }
+
+    function clearPhaseControls() {
+        delete boss._irisPreviousLock;
+        for (const unit of alive(state)) {
+            clearPalaceLock(unit);
+            if (unit._irisRegencyCamp) unit.canAct=false;
+            clearRegentPressure(unit);
+            resetPalaceMorale(unit);
+        }
+        refreshPhaseBoard();
+    }
+
     async function opening() {
         await theatre(scenes.opening);
         if (!valid()) return;
@@ -97,22 +117,22 @@ export function createFinaleFlow(state,api) {
     }
 
     async function passive({announceBetrayal=false}={}) {
-        const targets=selectTargets(state,boss);
         if (!valid()) return;
+        const phase=boss._regentPhase;
+        const targets=selectTargets(state,boss);
         if (!targets.length) {
             if (announceBetrayal) await talk(battleLines.betrayal);
             return;
         }
-        const phase=boss._regentPhase;
         logMessage('塞维鲁【'+PHASES[phase].ability+'】 · '+targets.map(u=>u.commanderName||u.config.name).join('、'));
         if (phase===1) {
             await fx.whisper(targets,()=>{
-                for (const target of targets) {
-                    lowerMorale(state,target,1);
-                    emit('fx:morale',{unit:target});
-                }
+                if (!valid() || defeated) return;
+                const affected=applyWhisperHits(state,targets);
+                recalcAllFlankingMorale();
+                for (const unit of affected) emit('fx:morale',{unit});
             });
-            if (!whispered) {
+            if (valid() && !whispered) {
                 whispered=true;
                 await talk(battleLines.whisper);
             }
@@ -124,26 +144,18 @@ export function createFinaleFlow(state,api) {
             }));
         } else {
             const flipped=new Set();
-            try {
-                await sequence.cinematic(()=>fx.defect(targets,()=>{
-                    if (!valid() || defeated) return;
-                    for (const unit of targets) {
-                        turnToRegent(state,unit);
-                        if (unit._irisRegencyCamp) flipped.add(unit.id);
-                    }
-                    refreshRoyalAura(state);
-                    recalcAllFlankingMorale();
-                    invalidateBoard();
-                },()=>{
-                    if (!valid() || defeated) return;
-                    for (const unit of targets) markRegentPressure(state,unit);
-                    updateUI();
-                }));
-            } finally {
-                // Aborting between the mark and the reveal must leave no
-                // apparent traitors on the old board.
-                for (const unit of targets) if (!unit._irisRegencyCamp) clearRegentPressure(unit);
-            }
+            await sequence.cinematic(()=>fx.defect(targets,()=>{
+                if (!valid() || defeated) return;
+                for (const unit of targets) {
+                    markRegentPressure(state,unit);
+                    turnToRegent(state,unit);
+                    if (unit._irisRegencyCamp) flipped.add(unit.id);
+                }
+                refreshRoyalAura(state);
+                recalcAllFlankingMorale();
+                invalidateBoard();
+                updateUI();
+            }));
             if (valid() && !defeated) {
                 // Read real conversions, not previews/marks. Combine simultaneous
                 // hero reactions and the first P3 explanation in one local strip.
@@ -170,7 +182,6 @@ export function createFinaleFlow(state,api) {
         const neutral=state.factions.neutral;
         for (const tile of state.tiles) {
             const unit=tile.unit;
-            if (unit?._irisRegencyCamp) clearRegentPressure(unit);
             if (unit?.camp===guard() && unit.hp>0) {
                 // Change the actual unit faction without transferring its city
                 // to neutral as the ordinary changeUnitCamp path would.
@@ -186,8 +197,8 @@ export function createFinaleFlow(state,api) {
             if (tile.installation) tile.installation.campKey=crown().id;
             if (tile.fieldFortification) tile.fieldFortification.campKey=crown().id;
         }
-        refreshRoyalAura(state);
         state.campBorderEdges=computeCampBorders(state.tiles,state.tileMap);
+        refreshPhaseBoard();
         invalidateBoard();
         updateUI();
     }
@@ -204,6 +215,7 @@ export function createFinaleFlow(state,api) {
             state.aiActing=false;
             clearselection();
             fx.reset({keepView:true});
+            clearPhaseControls();
             status('throne','completed');
             if(inTime)state._campaignFlags.add(FINISHED_IN_TIME);
             if(state.objectiveStates.treasury==='active')status('treasury','failed');
@@ -234,12 +246,11 @@ export function createFinaleFlow(state,api) {
 
     async function shiftPhase() {
         const phase=boss._regentPhase+1;
+        clearPhaseControls();
         const restoreView=await fx.transfer(throne,()=>{
             relocate(state,boss,throne);
             setPhase(boss,phase,{refill:false});
-            for (const [i,point] of planBodyguard(state,phase).entries()) {
-                spawn(point.spec,point.tile,'bodyguard-'+phase+'-'+i);
-            }
+            refreshPhaseBoard();
             invalidateBoard();
         });
         if(!valid())return;
@@ -248,6 +259,18 @@ export function createFinaleFlow(state,api) {
             if (!valid()) return;
             boss._campaignRefilling=true;
             boss.hp=boss.maxHp;
+            // Reinforcements are the first board beat after the interlude,
+            // not an escort that teleports in with the regent. Place them on
+            // the actual free tiles after the scene, then reveal with sparks.
+            const escorts=planBodyguard(state,phase);
+            for (const [i,{spec,tile}] of escorts.entries()) {
+                spawn(spec,tile,'bodyguard-'+phase+'-'+i);
+                spawnRecruitEffect(tile.x,tile.y);
+            }
+            if (escorts.length) {
+                playSound('spawn');
+                invalidateBoard();
+            }
             const reduced=settings.reducedMotion || globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
             if (!reduced) await delay(640,signal);
             boss.displayHp=boss.maxHp;
@@ -258,7 +281,7 @@ export function createFinaleFlow(state,api) {
         if(!valid())return;
         fx.showFocus([]);
         boss.godMode=false; boss._campaignTargetable=true; boss._campaignNoCounter=false;
-        recalcAllFlankingMorale();refreshRoyalAura(state);
+        refreshPhaseBoard();
         const target=await passive({announceBetrayal:phase===3});
         if(!valid())return;
         if (phase===2) {

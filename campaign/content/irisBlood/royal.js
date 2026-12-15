@@ -76,6 +76,12 @@ function updateLock(target) {
     }
 }
 
+export function clearPalaceLock(target) {
+    if (!target._irisLock && !Object.hasOwn(target,'_irisMoveBefore')) return;
+    target._irisLock=0;
+    updateLock(target);
+}
+
 export function tickPalaceLocks(state, camp) {
     // Decrement only AFTER the restrained side had its playable turn, not
     // when the opponent moves or when generic one-turn prison cards expire.
@@ -94,10 +100,7 @@ export function releaseOrder(state,adrian,target) {
         recalcAllFlankingMorale();
         invalidateBoard();
     }
-    if (target._irisLock) {
-        target._irisLock = 0;
-        updateLock(target);
-    }
+    clearPalaceLock(target);
     target._imprisoned = false;
     target.heal(Math.round(target.maxHp*.33));
     target.remainingMP = target.displaySpeed = target.getEffectiveSpeed();

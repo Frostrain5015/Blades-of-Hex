@@ -18,6 +18,16 @@ export function raiseBaseMorale(unit, boostUntil) {
     return unit.morale !== previous;
 }
 
+/** Lower the existing base morale by one step, then use the standard expiry timer. */
+export function lowerBaseMorale(unit, penaltyUntil) {
+    const base = Math.max(0, getBaseMorale(unit) - 1);
+    unit.morale = base;
+    unit.moraleBoostUntil = 0;
+    if (base < 2) unit.moralePenaltyUntil = Math.max(unit.moralePenaltyUntil || 0, penaltyUntil);
+    if (unit.morale === 0) unit.canAct = false;
+    return base;
+}
+
 export function expireMoraleModifiers(unit, round) {
     const previous = unit.morale;
     const base = getBaseMorale(unit);

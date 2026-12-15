@@ -351,35 +351,6 @@ export function drawUnit(unit, gameState, { deathGhost = false } = {}) {
             ctx.shadowBlur = 0;
         }
 
-        // ── 状态图标行：徽章上方居中一字排开（js/unitStatusIcons.js 注册管线。
-        // 军衔/士气为固定角标不走此管线；禁锢/缚足/中毒等由效果队列派生）──
-        const statusIcons = getUnitStatusIcons(unit, gs, time);
-        if (statusIcons.length) {
-            const spacing = 17;
-            const rowY = -HEX_SIZE * 0.86;
-            const startX = -((statusIcons.length - 1) * spacing) / 2;
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            for (let i = 0; i < statusIcons.length; i++) {
-                const icon = statusIcons[i];
-                const ix = startX + i * spacing;
-                ctx.save();
-                if (icon.alpha != null) ctx.globalAlpha = icon.alpha;
-                if (icon.color) ctx.fillStyle = icon.color;
-                ctx.font = icon.font || 'bold 12px "Segoe UI Emoji", "Apple Color Emoji", sans-serif';
-                ctx.shadowColor = icon.shadowColor || 'rgba(0,0,0,0.6)';
-                ctx.shadowBlur = icon.shadowBlur != null ? icon.shadowBlur : 3;
-                ctx.fillText(icon.glyph, ix, rowY);
-                if (icon.count) {
-                    ctx.shadowBlur = 2;
-                    ctx.fillStyle = icon.countColor || '#ffd54a';
-                    ctx.font = 'bold 8px Arial';
-                    ctx.fillText(icon.count, ix + 7, rowY + 7);
-                }
-                ctx.restore();
-            }
-        }
-
         ctx.restore();
 
         // ── Actionable glow（仅己方回合显示）──
@@ -508,6 +479,51 @@ export function drawUnit(unit, gameState, { deathGhost = false } = {}) {
         }
         ctx.restore();
     }
+
+/** Paint the effect row over all board flags without revealing unseen units. */
+export function drawUnitStatusRow(unit, gameState, { deathGhost = false } = {}) {
+    if (!unit?.tile || unit._campaignHidden) return;
+    const now = frameInfo.now;
+    if (isUnitWaitingForAirdrop(unit, now) || unit._airliftLandAt > now || unit._soulRecallLandAt > now) return;
+    const stealth = isStealthUnit(unit);
+    if (gameState && (!deathGhost || stealth)
+        && !isUnitVisibleToCamp(unit, resolveViewerCamp(gameState), gameState, { ignoreAiBypass: true })) return;
+    const { x, y } = getUnitVisualPos(unit);
+    ctx.save();
+    ctx.translate(x, y);
+    if (stealth && !(isStealthGuerrilla(unit) && hasHostileUnitNear(unit, gameState))) ctx.globalAlpha *= 0.65;
+
+    // ── 状态图标行：徽章上方居中一字排开（js/unitStatusIcons.js 注册管线。
+    // 军衔/士气为固定角标不走此管线；禁锢/缚足/中毒等由效果队列派生）──
+    const statusIcons = getUnitStatusIcons(unit, gameState, now / 1000);
+    if (statusIcons.length) {
+        const spacing = 17;
+        const rowY = -HEX_SIZE * 0.86;
+        const startX = -((statusIcons.length - 1) * spacing) / 2;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        for (let i = 0; i < statusIcons.length; i++) {
+            const icon = statusIcons[i];
+            const ix = startX + i * spacing;
+            ctx.save();
+            if (icon.alpha != null) ctx.globalAlpha *= icon.alpha;
+            if (icon.color) ctx.fillStyle = icon.color;
+            ctx.font = icon.font || 'bold 12px "Segoe UI Emoji", "Apple Color Emoji", sans-serif';
+            ctx.shadowColor = icon.shadowColor || 'rgba(0,0,0,0.6)';
+            ctx.shadowBlur = icon.shadowBlur != null ? icon.shadowBlur : 3;
+            ctx.fillText(icon.glyph, ix, rowY);
+            if (icon.count) {
+                ctx.shadowBlur = 2;
+                ctx.fillStyle = icon.countColor || '#ffd54a';
+                ctx.font = 'bold 8px Arial';
+                ctx.fillText(icon.count, ix + 7, rowY + 7);
+            }
+            ctx.restore();
+        }
+    }
+
+    ctx.restore();
+}
 
 /**
  * 在城池血条框、工事前景与旗帜等元素之上绘制将领名牌，避免被城墙血条框遮挡。

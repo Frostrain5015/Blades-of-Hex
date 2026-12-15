@@ -263,6 +263,112 @@ try {
         };
     });
     await page.waitForFunction(() => ['-9,-6', '9,6'].every(key => flankInk(key) > 5));
+
+    // The cloth must be native-resolution just like the poles, including at a
+    // fractional camera pan and maximum manual zoom. Inspect real WebGL output
+    // plus its composite, so nearest-neighbor upscaling cannot pass this test.
+    const clothProbes = await page.evaluate(async () => {
+        const { drawBattlefieldFlags } = await import('/js/flagRenderer.js');
+        const { getCanvasPixelRatio } = await import('/js/canvasRuntime.js');
+        const old = { ...camera.view }, dpr = getCanvasPixelRatio();
+        const selected = tile('-8,-4');
+        const focus = { x: selected.x - 7, y: selected.y - 23 };
+        const cases = [];
+        const gl = WebGL2RenderingContext.prototype;
+        const instanced = gl.drawElementsInstanced;
+        let batch = 0;
+        gl.drawElementsInstanced = function (...args) {
+            batch++;
+            return instanced.apply(this,args);
+        };
+        try {
+            for (const factor of [1, 3]) {
+                Object.assign(camera.view, { x: focus.x + .231, y: focus.y - .513, zoom: camera.home.zoom * factor });
+                const canvas=document.createElement('canvas');
+                canvas.width=board.width; canvas.height=board.height;
+                const c=canvas.getContext('2d',{willReadFrequently:true});
+                const composite=c.drawImage.bind(c), calls=[];
+                c.drawImage=(surface,sx,sy,sw,sh,dx,dy,dw,dh)=>{
+                    calls.push({
+                        source:[surface.width,surface.height],
+                        sourceRect:[sx,sy,sw,sh],
+                        targetRect:[dx,dy,dw,dh],
+                        matrix:c.getTransform().toString()
+                    });
+                    composite(surface,sx,sy,sw,sh,dx,dy,dw,dh);
+                };
+                c.setTransform(dpr,0,0,dpr,0,0);
+                camera.transform(c);
+                const prior=c.getTransform().toString(), first=batch;
+                drawBattlefieldFlags(c,matchState,1440);
+                const screen=camera.project(focus.x,focus.y);
+                const x=Math.floor(screen.x*dpr-25),y=Math.floor(screen.y*dpr-20);
+                const data=c.getImageData(x,y,50,40).data;
+                let solid=0, fringe=0, gold=0;
+                for(let i=0;i<data.length;i+=4) {
+                    const r=data[i],g=data[i+1],b=data[i+2],a=data[i+3];
+                    if(a>=250) {
+                        solid++;
+                        if(r>110 && g>66 && g>b+22)gold++;
+                    } else if(a>3) fringe++;
+                }
+                cases.push({factor,calls,draws:batch-first,solid,fringe,gold,
+                    destination:[canvas.width,canvas.height],restored:prior===c.getTransform().toString()});
+            }
+        } finally {
+            gl.drawElementsInstanced=instanced;
+            Object.assign(camera.view,old);
+        }
+        return cases;
+    });
+    for(const {calls,draws,destination,restored,gold} of clothProbes) {
+        assert.equal(draws,1);
+        assert.equal(calls.length,1);
+        assert.deepEqual(calls[0].source,destination,'flag buffer matches screen backing dimensions, not world extent');
+        assert.deepEqual(calls[0].sourceRect,calls[0].targetRect,'copy native pixels with no raster upscaling');
+        assert.equal(calls[0].matrix,'matrix(1, 0, 0, 1, 0, 0)');
+        assert.ok(restored && gold>0,'preserve the camera for other layers and the original golden crest');
+    }
+    const zoomCloth=clothProbes.at(-1);
+    assert.ok(zoomCloth.solid>500 && zoomCloth.fringe < zoomCloth.solid*.24,JSON.stringify(zoomCloth));
+    console.log('✓ Palace: zoomed flags rasterize at native viewport resolution in one batch, with crisp cloth and crest');
+
+    // Capture one real render pass of the same city/flag layering as the
+    // chapel. Unique glyphs and a native-pixel flag blit are easy to identify.
+    const layers = await page.evaluate(async () => {
+        const { renderGame } = await import('/js/renderer.js');
+        const ctx=board.getContext('2d'), order=[];
+        const cato=matchState.tiles.find(t=>t.unit?.id==='cato').unit;
+        const target=tile('-9,-6').unit;
+        const status={id:'layer-probe',name:'Layer probe',emoji:'◈',desc:'Layer probe'};
+        target._campaignEffects.push(status);
+        const fillText=ctx.fillText,drawImage=ctx.drawImage,stroke=ctx.stroke;
+        ctx.fillText=function(text,...rest){
+            if(text==='◈')order.push('effect');
+            if(text===cato._campaignNameplate || text===cato.getCommanderDisplayName?.()) order.push('commander');
+            return fillText.call(this,text,...rest);
+        };
+        ctx.drawImage=function(...args){
+            if(args.length===9 && this.getTransform().isIdentity && args[0] instanceof HTMLCanvasElement)
+                order.push('flags');
+            return drawImage.apply(this,args);
+        };
+        ctx.stroke=function(...args){
+            if(this.strokeStyle==='#b49e78' || this.strokeStyle==='rgba(26, 24, 22, 0.55)')order.push('city');
+            return stroke.apply(this,args);
+        };
+        try{renderGame();}finally{
+            ctx.fillText=fillText;ctx.drawImage=drawImage;ctx.stroke=stroke;
+            target._campaignEffects.pop();
+        }
+        return order;
+    });
+    const layerIndex = key => layers.indexOf(key);
+    assert.ok(layerIndex('city')>=0 && layerIndex('city')<layerIndex('commander')
+        && layerIndex('city')<layerIndex('flags') && layerIndex('flags')<layerIndex('effect')
+        && layerIndex('effect')>=0, 'layer order: '+JSON.stringify(layers));
+    console.log('✓ Palace: city health below nameplates and flags; status icons above the flag batch');
+
     // Sample the painted canvas, not just the camera matrix. The old renderer
     // drew these gradients around the transformed 1000x750 WORLD rectangle.
     const viewportFx = await page.evaluate(async () => {

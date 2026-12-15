@@ -1,5 +1,6 @@
 import { loadSettings, saveSettings, settings, initCanvas, canvas, LOGICAL_W, LOGICAL_H, invalidateBoard } from './config.js';
 import { getCanvasPixelRatio, resizeBoardCanvas } from './canvasRuntime.js';
+import { getBoardCamera } from './boardCamera.js';
 import { allCommanders as COMMANDER_CONFIG, shuffleAndSplitPool } from '../commander/index.js';
 import { gameState, updateUI, setOnUIUpdate, logMessage, applyRemoteState, notify, dismissToast, resetGameState, serializeState, updateButtonColors, getViewingCamp, configureSkirmishState } from './state.js';
 import { setGameStateRef as setHexTileGameStateRef } from './HexTile.js';
@@ -22,7 +23,7 @@ import { ORBITAL_STRIKE_TICK_DELAYS_MS } from '../rules/cards.js';
 import { damageCityPool, getCityPoolTile } from '../rules/citySiege.js';
 import { preloadPortraits, reloadPortraits } from './portraitLoader.js';
 import {
-    triggerTurnFlash,
+    triggerTurnFlash, screenShake,
     triggerAttackFlash, triggerRecruitFlash, triggerHealFlash,
     spawnExplosionParticles, spawnDirectionalParticles, spawnGoldParticles,
     spawnRecruitEffect,
@@ -524,6 +525,10 @@ function gameLoop() {
                 _syncBattlefieldScene(now);
                 _syncBackendTerrainTexture(now);
                 try {
+                    const camera = getBoardCamera(gameState);
+                    const origin = camera?.project(0, 0);
+                    renderer.renderer?.setBoardView?.(camera?.view.zoom ?? 1,
+                        (origin?.x ?? 0) + screenShake.x, (origin?.y ?? 0) + screenShake.y);
                     renderer.render({ nowMs: now, deltaMs, frameId: ++_battlefieldFrameId });
                 } catch (error) {
                     console.error('[渲染] 后端帧渲染失败:', error);

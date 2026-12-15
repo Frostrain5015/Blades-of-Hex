@@ -103,6 +103,7 @@ export default defineConfig(({ mode }) => {
                         // Rules modules go to a shared chunk to prevent circular
                         // dependencies between campaign-editor and campaign-runtime
                         // (both import rules/ modules like naval.js).
+                        if (source.endsWith('/js/boardCamera.js')) return 'game-rules';
                         if (id.includes('/rules/') || id.includes('\\rules\\')) return 'game-rules';
                         return undefined;
                     }

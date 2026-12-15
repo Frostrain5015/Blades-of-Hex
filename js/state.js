@@ -20,6 +20,7 @@ import { hasFactionSurrendered } from '../rules/matchOutcome.js';
 import { isCityDisabled } from '../rules/citySiege.js';
 import { setFloatTextsStateRef } from './floatTexts.js';
 import { paintFlagBadgeCanvas } from './flagBadgeCanvas.js';
+import { resetBoardCamera } from './boardCamera.js';
 
 // ===== 计数器滚动动画工具 =====================
 const _counterStore = {};
@@ -61,6 +62,7 @@ setFloatTextsStateRef(gameState);
 
 // ===== 重置游戏状态（再来一局时调用） =====================
 export function resetGameState() {
+    resetBoardCamera(gameState);
     resetMatchState(gameState);
     resetClientUiState(gameState);
     // 清除计数器动画记忆

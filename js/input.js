@@ -22,6 +22,7 @@ import {
     executeConstructionAt, executeFieldConstruction, executeBunkerConstruction, executeAirfieldConstruction, executeFieldRepair, executeAirCommand, executeCultureStrike, executeHeavyCannonStance, executeRiverGateSwitch,
     cancelCardTargeting, recalcAllFlankingMorale, drawCard, reinforceUnit, repairShipAtPort, recordAuxiliaryAction
 } from './gameLogic.js';
+import { getBoardCamera } from './boardCamera.js';
 import { screenShake, spawnCommanderSkillEffect, spawnPaladinOrbitBeams, spawnAstrologerEffect, getKatyushaPresentedHealth } from './effects.js';
 import { setCardHoveredIndex, triggerFlyingCard } from './renderer.js';
 import { updateAudioVolumes, setMuted } from './audio.js';
@@ -2512,8 +2513,8 @@ function getTileAtPixel(px, py) {
             result = tile;
         }
     }
-    // Do not turn a click on the palace wall just outside an edge hex into a move.
-    if (gameState._campaignCamera && result && !isPointInBoardHex(px, py, result, HEX_SIZE)) return null;
+    // Visual fillers and outside corners cannot receive a move.
+    if (result && !isPointInBoardHex(px, py, result, HEX_SIZE)) return null;
     return result;
 }
 
@@ -2654,74 +2655,108 @@ function _beginChainAttack(attacker, viaTile, targetTile) {
     return true;
 }
 
-// Installed only on a stage with a manually controllable camera. Treat the
-// whole press as a gesture once it crosses the CSS-pixel threshold, even if
-// it ends on the starting hex. Do not let a drag cancel a pending attack.
+// A tap or click orders a unit, a drag moves the camera. The capture-phase
+// click filter prevents a drag or a pinch from ever issuing a board order.
+let _cameraControlsBound = false;
 function bindCameraControls(toCanvas, hover) {
+    if (_cameraControlsBound) return;
+    _cameraControlsBound = true;
     canvas.style.touchAction = 'none';
-    let press = null;
+    let gesture = null;
     let suppressClick = false;
-    const activeCamera = () => !gameState._campaignInputLock && !gameState.gameOver && gameState._campaignCamera;
+    const activeCamera = () => !gameState._campaignInputLock && getBoardCamera(gameState);
+    const clearHover = () => {
+        gameState.hoveredTile = null;
+        canvas.style.cursor = 'grabbing';
+    };
 
     canvas.addEventListener('wheel', e => {
         const camera = activeCamera();
         if (!camera || e.ctrlKey || e.metaKey || !e.deltaY) return;
         e.preventDefault();
-        if (press) return;
+        if (gesture) return;
         const { x, y } = toCanvas(e);
         const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? canvas.clientHeight : 1;
-        camera.zoomAt(x, y, Math.exp(-e.deltaY * unit * 0.0016));
+        camera.zoomAt(x, y, Math.exp(Math.max(-3, Math.min(3, -e.deltaY * unit * 0.0016))));
         hover(e);
     }, { passive: false });
 
+    const sample = e => ({ ...toCanvas(e), cx: e.clientX, cy: e.clientY });
+    const pair = points => {
+        const [a, b] = points.values();
+        return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, distance: Math.hypot(a.x-b.x,a.y-b.y) };
+    };
     canvas.addEventListener('pointerdown', e => {
-        if (!e.isPrimary || e.button !== 0) return;
+        if (e.button !== 0 && !(e.button === 1 && e.pointerType === 'mouse')) return;
         const camera = activeCamera();
-        suppressClick = !camera;
         if (!camera) return;
-        press = { id: e.pointerId, camera, turn: gameState.turnCounter, startX: e.clientX, startY: e.clientY, last: toCanvas(e) };
-        canvas.setPointerCapture(e.pointerId);
+        const point = sample(e);
+        if (gesture) {
+            if (gesture.camera !== camera || gesture.type !== 'touch' || e.pointerType !== 'touch'
+                || gesture.points.size !== 1) return;
+            gesture.points.set(e.pointerId, point);
+            gesture.dragged = suppressClick = true;
+            clearHover();
+        } else {
+            if (!e.isPrimary && e.pointerType !== 'touch') return;
+            suppressClick = e.button !== 0;
+            gesture = { camera, turn: gameState.turnCounter, type: e.pointerType,
+                origin: point, points: new Map([[e.pointerId, point]]), dragged: suppressClick };
+        }
+        if (e.button === 1) e.preventDefault();
+        canvas.setPointerCapture?.(e.pointerId);
     });
 
-    function cancelPress(e) {
-        if (!press || (e.pointerId != null && e.pointerId !== press.id)) return;
+    function cancelGesture(e) {
+        if (!gesture || (e.pointerId != null && !gesture.points.has(e.pointerId))) return;
         suppressClick = true;
-        press = null;
+        gesture = null;
         gameState.hoveredTile = null;
         canvas.style.cursor = 'default';
     }
 
-    function trackPress(e) {
-        if (e.pointerId !== press?.id) return;
-        if (press.camera !== activeCamera()) return cancelPress(e);
-        if (!suppressClick && Math.hypot(e.clientX - press.startX, e.clientY - press.startY) < 5) return;
-        suppressClick = true;
-        canvas.style.cursor = 'grabbing';
-        gameState.hoveredTile = null;
-        const point = toCanvas(e);
-        press.camera.dragBy(point.x - press.last.x, point.y - press.last.y);
-        press.last = point;
+    function trackGesture(e) {
+        if (!gesture?.points.has(e.pointerId)) return;
+        if (gesture.camera !== activeCamera()) return cancelGesture(e);
+        const { camera, points, origin } = gesture;
+        const point = sample(e);
+        if (!gesture.dragged && Math.hypot(point.cx-origin.cx, point.cy-origin.cy) < 5) return;
+        gesture.dragged = suppressClick = true;
+        clearHover();
+        if (points.size === 2) {
+            const before = pair(points);
+            points.set(e.pointerId, point);
+            const after = pair(points);
+            camera.dragBy(after.x-before.x, after.y-before.y);
+            if (before.distance > 1 && after.distance > 1) {
+                camera.zoomAt(after.x, after.y, after.distance/before.distance);
+            }
+        } else {
+            const last = points.get(e.pointerId);
+            camera.dragBy(point.x-last.x, point.y-last.y);
+            points.set(e.pointerId, point);
+        }
     }
-    canvas.addEventListener('pointermove', trackPress);
+    canvas.addEventListener('pointermove', trackGesture);
     canvas.addEventListener('pointerup', e => {
-        if (e.pointerId !== press?.id) return;
-        const turnChanged = press.turn !== gameState.turnCounter;
-        trackPress(e);
-        // A press begun as an observer must never become an order on release.
+        if (!gesture?.points.has(e.pointerId)) return;
+        const turnChanged = gesture.turn !== gameState.turnCounter;
+        trackGesture(e);
+        if (!gesture || !gesture.points.delete(e.pointerId)) return;
         if (turnChanged) suppressClick = true;
-        press = null;
-        if (suppressClick && activeCamera()) hover(e);
+        if (!gesture.points.size) {
+            gesture = null;
+            if (suppressClick && activeCamera()) hover(e);
+        }
     });
-    canvas.addEventListener('pointercancel', cancelPress);
-    canvas.addEventListener('lostpointercapture', cancelPress);
-    window.addEventListener('blur', cancelPress);
+    canvas.addEventListener('pointercancel', cancelGesture);
+    canvas.addEventListener('lostpointercapture', cancelGesture);
+    window.addEventListener('blur', cancelGesture);
     canvas.addEventListener('mousemove', e => {
-        if (!press && activeCamera()) hover(e);
+        if (!gesture && activeCamera()) hover(e);
     });
-    // Pointer capture still generates a click on release in Chromium, including
-    // releases outside the canvas. Filter it before any action listeners run.
     canvas.addEventListener('click', e => {
-        if (suppressClick || !activeCamera()) {
+        if (suppressClick || gameState._campaignInputLock) {
             suppressClick = false;
             e.preventDefault();
             e.stopImmediatePropagation();
@@ -2738,11 +2773,11 @@ export function initInput() {
         const rect = canvas.getBoundingClientRect();
         const x = (e.clientX - rect.left) * (LOGICAL_W / rect.width);
         const y = (e.clientY - rect.top) * (LOGICAL_H / rect.height);
-        return gameState._campaignCamera ? { x: x - screenShake.x, y: y - screenShake.y } : { x, y };
+        return { x: x - screenShake.x, y: y - screenShake.y };
     }
     function toLogical(e) {
         const point = toCanvas(e);
-        return gameState._campaignCamera?.unproject(point.x, point.y) || point;
+        return getBoardCamera(gameState)?.unproject(point.x, point.y) || point;
     }
 
     // 对策卡手牌独立画布交互
@@ -3109,7 +3144,7 @@ export function initInput() {
         gameState.hoveredTile = getTileAtPixel(mouseX, mouseY);
 
         const hovered = gameState.hoveredTile;
-        if (gameState._campaignCamera && !_isLocalActionTurn()) {
+        if (!_isLocalActionTurn()) {
             const visible = hovered?.unit && isUnitVisibleToCamp(hovered.unit, getViewingCamp(), gameState);
             canvas.style.cursor = visible ? 'pointer' : 'grab';
             return;
@@ -3138,8 +3173,7 @@ export function initInput() {
             canvas.style.cursor = 'default';
         }
     }
-    if (gameState._campaignCamera?.zoomAt) bindCameraControls(toCanvas, hoverBoard);
-    else canvas.addEventListener('mousemove', hoverBoard);
+    bindCameraControls(toCanvas, hoverBoard);
 }
 
 // ==== 键盘快捷键 =====================

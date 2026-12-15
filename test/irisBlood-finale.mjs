@@ -205,14 +205,31 @@ try {
     });
     assert.deepEqual(treasury,[15,0]);
     assert.deepEqual(await p.evaluate(()=>s.objectiveStates),{throne:'active',treasury:'completed',petra:'hidden'});
+    await p.evaluate(()=>{
+        const gun=find('crown-north-gun');
+        gun.morale=0;gun.moralePenaltyUntil=50;gun.canAct=false;gun.remainingMP=1;
+        const adrian=find('adrian');
+        adrian.morale=3;adrian.moraleBoostUntil=9;adrian._shield=25;
+    });
     assert.equal(await hit(),false);
     await scene('throne');
     const p2=await p.evaluate(()=>[find('severus').hp,find('severus').tile===at(6,0),guardReport(2)]);
     assert.equal(p2[0],1,'the regent stays depleted during the P2 cutscene');assert.equal(p2[1],true);
-    assert.equal(await p.evaluate(()=>panelDefense(find('severus'))),25);assert.equal(p2[2].length,2);
-    assert.ok(p2[2].every(([_,rank,d])=>rank===2&&d<=3));
+    assert.equal(await p.evaluate(()=>panelDefense(find('severus'))),25);assert.equal(p2[2].length,0);
+    assert.deepEqual(await p.evaluate(async()=>{
+        const {getBaseMorale}=await import('/rules/morale.js');
+        const gun=find('crown-north-gun'),adrian=find('adrian');
+        const cleared=s.tiles.filter(t=>t.unit).every(({unit})=>!unit._irisWhisperUntil && getBaseMorale(unit)>=2);
+        const proof=[cleared,gun.morale,gun.moralePenaltyUntil,gun.canAct,gun.remainingMP,
+            adrian.morale,adrian.moraleBoostUntil,adrian._shield];
+        adrian.morale=2;adrian.moraleBoostUntil=0;adrian._shield=0;
+        return proof;
+    }),[true,2,0,false,1,3,9,25]);
     await skip();await talk();await ready();
     assert.equal(await p.evaluate(()=>find('severus').hp),500);
+    const p2Escorts=await p.evaluate(()=>guardReport(2));
+    assert.equal(p2Escorts.length,2);
+    assert.ok(p2Escorts.every(([_,rank,d])=>rank===2&&d<=3));
     const locked=await p.evaluate(async()=>{
         const {selectTargets}=await import('/campaign/content/irisBlood/palaceRules.js');
         const boss=find('severus'), u=find(boss._irisPreviousLock), alt=find(u.id==='agrius'?'marcus':'agrius');
@@ -242,26 +259,27 @@ try {
 
     await p.evaluate(async()=>{
         const {Unit}=await import('/js/Unit.js');
+        const {bindGeneral}=await import('/campaign/content/irisBlood/royal.js');
         for(const tile of s.tiles)if([s.factions.crown,s.factions.petra].includes(tile.unit?.camp)&&!tile.unit.isCommanderUnit)tile.unit=null;
         new Unit('infantry',s.factions.petra,at(-6,0),false,'volunteer');
+        bindGeneral(find('agrius'),3);
     });
     await hit();await scene('throne');
     const p3=await p.evaluate(()=>[find('severus').hp,guardReport(3)]);
-    assert.equal(p3[0],1,'the regent stays depleted during the P3 cutscene');assert.equal(p3[1].length,2);
+    assert.equal(p3[0],1,'the regent stays depleted during the P3 cutscene');assert.equal(p3[1].length,0);
     assert.equal(await p.evaluate(()=>panelDefense(find('severus'))),25);
-    assert.ok(p3[1].every(([type,rank,d])=>rank===(type==='fieldGun'?2:3)&&d<=3));
-    assert.ok(await p.evaluate(()=>s.tiles.filter(t=>String(t.unit?.id).startsWith('bodyguard-3-')&&t.unit?.specializationKey==='fieldGun')
-        .some(t=>t.unit.type==='archer'&&t.unit._rank===2&&!t.unit._campaignEffects.some(e=>e.id==='royal-gun'))));
-    await p.evaluate(async()=>{
-        // Exercise both a locked commander and a Petra soldier in the same
-        // cast. Seed 1 draws the first and third of the three candidates.
-        const {bindGeneral}=await import('/campaign/content/irisBlood/royal.js');
-        bindGeneral(find('agrius'),3);
-        s.rng.setState(1);
-    });
+    assert.equal(await p.evaluate(()=>s.tiles.every(t=>!t.unit?._irisLock && !t.unit?._campaignEffects?.some(e=>e.id==='palace-edict'))),true);
+    // Exercise both a now-unbound commander and a Petra soldier in the same
+    // cast. Seed 1 draws the first and third of the three candidates.
+    await p.evaluate(()=>s.rng.setState(1));
     await skip();
     const reaction=p.locator('.iris-theatre[data-scene="battle"][data-cut="coerced-agrius"]');
     await reaction.waitFor();
+    const p3Escorts=await p.evaluate(()=>guardReport(3));
+    assert.equal(p3Escorts.length,2);
+    assert.ok(p3Escorts.every(([type,rank,d])=>rank===(type==='fieldGun'?2:3)&&d<=3));
+    assert.ok(await p.evaluate(()=>s.tiles.filter(t=>String(t.unit?.id).startsWith('bodyguard-3-')&&t.unit?.specializationKey==='fieldGun')
+        .some(t=>t.unit.type==='archer'&&t.unit._rank===2&&!t.unit._campaignEffects.some(e=>e.id==='royal-gun'))));
     assert.equal(await reaction.locator('article b').innerText(),'阿格利乌斯');
     assert.match(await reaction.locator('article p').innerText(),/自己人都退开/);
     assert.deepEqual(await reaction.locator('.people img').evaluateAll(images=>images.map(img=>img.dataset.slot)),
@@ -275,14 +293,13 @@ try {
     await ready();
     assert.equal(await p.evaluate(()=>find('severus').hp),600);
     assert.deepEqual(await p.evaluate(async()=>{
-        const {canGiveOrder,tickPalaceLocks}=await import('/campaign/content/irisBlood/royal.js');
+        const {canGiveOrder}=await import('/campaign/content/irisBlood/royal.js');
         const king=find('adrian'),hero=find('agrius');
-        tickPalaceLocks(s,s.factions.crown);
         king.canAct=true;
-        return [explosions,hero._irisLock,find('cato').camp.id,king.camp.id,
+        return [explosions,!!hero._irisLock,find('cato').camp.id,king.camp.id,
             ...[hero,find('volunteer')].map(u=>[u.camp.id,u._irisRegencyCamp?.id,
                 u._campaignEffects.filter(e=>e.name==='摄政威压').length,canGiveOrder(s,king,u)])];
-    }),[2,2,'petra','crown',['guard','crown',1,true],['guard','petra',1,true]]);
+    }),[2,false,'petra','crown',['guard','crown',1,true],['guard','petra',1,true]]);
     for (const [id,camp] of [['volunteer','petra'],['agrius','crown']]) {
         await p.evaluate(id=>{find('adrian').canAct=true;find(id).hp=60;},id);
         await clickUnit('adrian');await clickUnit(id);await ready();
@@ -293,7 +310,7 @@ try {
                 find('adrian').canAct];
         },id),[camp,false,false,false,true,true,false]);
     }
-    console.log('✓ P3 converts a locked commander and a Petra soldier before Agrius reacts; both existing lines and pointer cleanse still work');
+    console.log('✓ prior-stage lock clears, then P3 converts a commander and Petra soldier; both battle lines and pointer cleanse still work');
     await p.evaluate(async()=>{
         // With only named troops left, the first mobile general is still
         // a valid Guard recruit. Keep Marcus as an attack target for timing.
@@ -378,6 +395,8 @@ try {
     assert.equal(await hit(),true);
     await p.waitForSelector('.iris-theatre[data-cut="regent-defeat"]');
     assert.match(await p.locator('.iris-theatre article p').innerText(),/你们无权审判我/);
+    assert.deepEqual(await p.evaluate(()=>[find('agrius').camp.id,!!find('agrius')._irisRegencyCamp,
+        find('agrius')._campaignEffects.some(e=>e.name==='摄政威压')]),['crown',false,false]);
     await noReport();
     await p.waitForFunction(()=>find('last-guard').camp===s.factions.neutral);
     assert.deepEqual(await p.evaluate(()=>[find('agrius').camp.id,!!find('agrius')._irisRegencyCamp,

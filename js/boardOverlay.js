@@ -3,9 +3,10 @@
 import { canvas, LOGICAL_W, LOGICAL_H } from './canvasRuntime.js';
 import { gameState } from './state.js';
 import { screenShake } from './effects.js';
+import { getBoardCamera } from './boardCamera.js';
 
 export function boardPointToClient(point, rect) {
-    const p = gameState._campaignCamera?.project(point.x, point.y) || point;
+    const p = getBoardCamera(gameState)?.project(point.x, point.y) || point;
     return {
         x: rect.left + (p.x + screenShake.x) * rect.width / LOGICAL_W,
         y: rect.top + (p.y + screenShake.y) * rect.height / LOGICAL_H

@@ -2,6 +2,7 @@ import { HEX_SIZE, LOGICAL_W, LOGICAL_H, ctx, cardCanvas, cardCtx, hexPath, draw
 import { getCommander, allCommanders as COMMANDER_CONFIG } from '../commander/index.js';
 import { getPortrait, getTransparentPortrait } from './portraitLoader.js';
 import { gameState } from './state.js';
+import { getBoardCamera } from './boardCamera.js';
 import { flushFloatTexts } from './floatTexts.js';
 import { isNetworkGame, getMyRole } from './network.js';
 import {
@@ -57,7 +58,7 @@ import { getViewingCamp } from './state.js';
 import { canAttack, getRoleCamp } from '../rules/diplomacy.js';
 import { drawFxLayer, updateFxFns } from './fxRegistry.js';
 import { drawBattlefieldFlags } from './flagRenderer.js';
-import { drawCommanderNameBadge, drawUnitBadgeAboveFog, drawUnitFlagFinial, getUnitVisualPos, UNIT_BADGE_RADIUS, UNIT_HUD_OUTER_RADIUS } from './unitRenderer.js';
+import { drawCommanderNameBadge, drawUnitStatusRow, drawUnitBadgeAboveFog, drawUnitFlagFinial, getUnitVisualPos, UNIT_BADGE_RADIUS, UNIT_HUD_OUTER_RADIUS } from './unitRenderer.js';
 import { drawMapPlaceNames } from '../campaign/runtime/mapPlaceNames.js';
 import { currentMainObjective, resolveActiveObjectiveHighlightTiles } from '../campaign/runtime/objectiveHighlights.js';
 import {
@@ -709,15 +710,23 @@ function _renderGame() {
     });
     const layeredTerrain = canvasBattlefieldLayers.terrainActive;
 
-    const campaignCamera = gameState._campaignCamera;
-    const viewportTransform = campaignCamera ? ctx.getTransform() : null;
+    const boardCamera = getBoardCamera(gameState);
+    if (visualGrid && boardCamera && !boardCamera.floor && (screenShake.x || screenShake.y)) {
+        // At a borderless edge, shorten the shake rather than reveal unpainted
+        // space beyond the terrain slice (also used by the Pixi backend).
+        const topLeft = boardCamera.project(0, 0);
+        const bottomRight = boardCamera.project(LOGICAL_W, LOGICAL_H);
+        screenShake.x = Math.max(LOGICAL_W - bottomRight.x, Math.min(-topLeft.x, screenShake.x));
+        screenShake.y = Math.max(LOGICAL_H - bottomRight.y, Math.min(-topLeft.y, screenShake.y));
+    }
+    const viewportTransform = boardCamera ? ctx.getTransform() : null;
     ctx.save();
     ctx.translate(screenShake.x, screenShake.y);
     ctx.clearRect(-20, -20, LOGICAL_W + 40, LOGICAL_H + 40);
 
-    if (campaignCamera) {
-        campaignCamera.transform(ctx);
-        campaignCamera.backdrop?.(ctx, now);
+    if (boardCamera) {
+        boardCamera.transform(ctx);
+        boardCamera.backdrop?.(ctx, now);
     }
 
     // Terrain materials are skipped only while the Pixi adapter actually owns
@@ -727,11 +736,11 @@ function _renderGame() {
     const tileBaseOptions = layeredTerrain
         ? (visualGrid ? FLAT_LAYERED_TILE_BASE_OPTIONS : LAYERED_TILE_BASE_OPTIONS)
         : (visualGrid ? FLAT_TILE_BASE_OPTIONS : undefined);
-    if (!campaignCamera?.floor && !battlefieldDelegation.terrain) {
+    if (!boardCamera?.floor && !battlefieldDelegation.terrain) {
         _drawTerrainMaterials(ctx, now, { tiles, visualGrid, layeredTerrain, materialOptions, tileBaseOptions });
     }
-    campaignCamera?.floor?.(ctx, now);
-    if (campaignCamera) drawFxLayer('palaceFloor', ctx, now);
+    boardCamera?.floor?.(ctx, now);
+    if (boardCamera?.floor) drawFxLayer('palaceFloor', ctx, now);
     drawRiverGateMapMarkers();
     const linkedBrigadePositions = drawKmtLinkGround(now);
     // Faction-tinted military-map city outline stays below every object, but
@@ -745,7 +754,9 @@ function _renderGame() {
     // 跳过与河段重合的国界：(qa,ra)↔(qb,rb) 边上有河流则跳过，让河段视觉清晰。
     const campNoRiver = _filterEdgesSkippingRivers(campBorderEdges, riverSegments);
     _drawBoardBorders(borderTiles, borderTileMap, _filterEdgesSkippingRivers(districtBorderEdges, riverSegments), campNoRiver);
-    campaignCamera?.walls?.(ctx);
+    // City health belongs to the ground, under walls, portraits and troop HUD.
+    _drawCityWallFrames(ctx, now);
+    boardCamera?.walls?.(ctx);
     for (let i = 0, len = tiles.length; i < len; i++) tiles[i].drawFlagPole();
 
     // ── 将领特效图层：ground（地块覆盖层之后、先锋旗立绘之前）──
@@ -756,8 +767,6 @@ function _renderGame() {
     for (const { x, y } of linkedBrigadePositions) drawKmtLinkParticles(ctx, x, y, now);
     // 将领透明底立绘（先锋旗）— 在单位之下，旗帜/徽章/标识全部覆盖立绘
     drawCommanderPennants();
-    // 城市燃烧城墙框 + 瘫痪标识：置于操作预览路线与单位之前，避免压住移动中单位或切断预览箭头。
-    _drawCityWallFrames(ctx, now);
     // ── 将领特效图层：underUnits（立绘之后、单位徽章之前；圣骑士剑环后半圈）──
     drawFxLayer('underUnits', ctx, now);
     // 纯本地操作预览先画到单位之下，球体自然遮住路线内部，避免起终点断口。
@@ -784,7 +793,7 @@ function _renderGame() {
     if (!settings.pixiTerrainMode) {
         // The palace represents the linked trenches as one marble staircase.
         // Never paint the skirmish layer's three dirt banks over those steps.
-        if (!campaignCamera?.floor) canvasBattlefieldLayers.renderForeground(ctx, materialOptions);
+        if (!boardCamera?.floor) canvasBattlefieldLayers.renderForeground(ctx, materialOptions);
         if (layeredTerrain) {
             for (let i = 0, len = tiles.length; i < len; i++) tiles[i].drawForegroundMapDetails(ctx);
         }
@@ -801,12 +810,18 @@ function _renderGame() {
     // 将领名牌置于城池血条框、工事前景与旗帜之上，保证名牌不被遮挡。
     for (let i = 0, len = tiles.length; i < len; i++) {
         const unit = tiles[i].unit;
-        if (unit && !unit._campaignHidden) drawCommanderNameBadge(unit, gameState);
+        if (unit && !unit._campaignHidden) {
+            drawCommanderNameBadge(unit, gameState);
+            drawUnitStatusRow(unit, gameState);
+        }
     }
     if (deathGhosts?.length) {
         for (let i = 0; i < deathGhosts.length; i++) {
             const ghost = deathGhosts[i];
-            if (ghost?.unit && now < ghost.until) drawCommanderNameBadge(ghost.unit, gameState, { deathGhost: true });
+            if (ghost?.unit && now < ghost.until) {
+                drawCommanderNameBadge(ghost.unit, gameState, { deathGhost: true });
+                drawUnitStatusRow(ghost.unit, gameState, { deathGhost: true });
+            }
         }
     }
 
@@ -909,16 +924,18 @@ function _renderGame() {
             ctx.fill();
         }
         // 横幅文字
-        ctx.fillStyle = `rgba(255,215,0,${alpha})`;
-        ctx.font = 'bold 18px Arial';
-        ctx.textAlign = 'center';
-        ctx.shadowColor = '#000';
-        ctx.shadowBlur = 8;
-        if (iAmDeployed) {
-            ctx.fillText('⏳ 已部署，等待对方...', LOGICAL_W / 2, 36);
-        } else {
-            ctx.fillText('⚑ 部署阶段 — 点击己方单位挂载将领', LOGICAL_W / 2, 36);
-        }
+        _paintInViewport(ctx, viewportTransform, () => {
+            ctx.fillStyle = `rgba(255,215,0,${alpha})`;
+            ctx.font = 'bold 18px Arial';
+            ctx.textAlign = 'center';
+            ctx.shadowColor = '#000';
+            ctx.shadowBlur = 8;
+            if (iAmDeployed) {
+                ctx.fillText('⏳ 已部署，等待对方...', LOGICAL_W / 2, 36);
+            } else {
+                ctx.fillText('⚑ 部署阶段 — 点击己方单位挂载将领', LOGICAL_W / 2, 36);
+            }
+        });
         ctx.restore();
     }
 
@@ -1256,10 +1273,10 @@ function _renderGame() {
 
     // 烧牌属于 HUD；空袭、空运及其后的棋盘特效锚定地块。
     drawCardUseAnimation(now);
-    if (campaignCamera) {
+    if (boardCamera) {
         ctx.save();
         ctx.translate(screenShake.x, screenShake.y);
-        campaignCamera.transform(ctx);
+        boardCamera.transform(ctx);
     }
     if (perfEnabled()) measure('drawAirstrikeEffects', () => drawAirstrikeEffects(now));
     else drawAirstrikeEffects(now);
@@ -1269,7 +1286,7 @@ function _renderGame() {
     drawFxLayer('top', ctx, now);
     if (gameState.campaignMode) drawMapPlaceNames(ctx, gameState._campaignFactionConfig?.board, gameState.tileMap);
 
-    if (campaignCamera) ctx.restore();
+    if (boardCamera) ctx.restore();
     // 不跟随震动的粒子更新
     if (coinParticles.length > 0) updateCoinParticles(dt);
     // 将领特效模块的每帧 update（粒子寿命、弹道、环绕剑跟随等）

@@ -10,7 +10,7 @@ import { TAU, clamp, gold, polygon, ring } from './royalFx.js';
 import { quietSky, skyFrame, skyPass, drawSkyRay } from './skyFlight.js';
 import { planEdict, drawEdict } from './edictFx.js';
 import { planPillars, drawRegencyPillars, PILLAR_RELEASE, PILLAR_IMPACT,
-    SMOKE_START, SMOKE_CLEAR, PILLAR_DURATION } from './regencyPillarFx.js';
+    PILLAR_END, SMOKE_END, PILLAR_DURATION } from './regencyPillarFx.js';
 import { PHASES } from './palaceRules.js';
 import { mountRegentHud } from './regentHud.js';
 
@@ -133,11 +133,18 @@ export function createFinaleFx(state,boss,signal) {
             }
             c.restore();
         },189),
-        registerFxLayer('aboveUnits',c=>{
-            if(!active)return;
+        registerFxLayer('underUnits',c=>{
+            if(active?.kind!=='defect') return;
+            // Put the violet contact flash behind the newly purple badges,
+            // pole and actual WebGL cloth so the change reads on this frame.
             c.save();
-            if(active.kind==='chain') drawEdict(c,active.cast,active.elapsed);
-            if(active.kind==='defect') drawRegencyPillars(c,active.cast,active.elapsed);
+            drawRegencyPillars(c,active.cast,active.elapsed);
+            c.restore();
+        },190),
+        registerFxLayer('aboveUnits',c=>{
+            if(active?.kind!=='chain') return;
+            c.save();
+            drawEdict(c,active.cast,active.elapsed);
             c.restore();
         },191),
         registerFxLayer('preFog',(c)=>{
@@ -243,32 +250,35 @@ export function createFinaleFx(state,boss,signal) {
                 if (!signal.aborted) restore();
             }
         },
-        async defect(targets,onSmokeClear,onSmoke) {
+        async defect(targets,onImpact) {
             if (!targets.length || signal.aborted) return;
             const prior={...camera.view};
             const cast=planPillars(getUnitVisualPos(boss),targets.map(getUnitVisualPos),prior);
             const {frame}=cast;
             const restore=()=>Object.assign(camera.view,prior);
             if (frame) signal.addEventListener('abort',restore,{once:true});
-            let struck=false,marked=false,converted=false;
+            let struck=false;
             try {
-                await perform('defect',PILLAR_DURATION,{cast},t=>{
+                await perform('defect',PILLAR_DURATION,{cast},(t,cue)=>{
+                    cue.elapsed=t;
+                    // A dropped frame may cross the whole reveal. Keep one
+                    // framed paint of the purple units beneath their shafts
+                    // whenever the clip has not already passed completely.
+                    if (!struck && !cast.quiet && t>=PILLAR_END-82 && t<PILLAR_DURATION) {
+                        // The large skip must still get an interpretable frame
+                        // with the newly purple flag clear of the shaft.
+                        cue.elapsed=PILLAR_IMPACT+175;
+                    }
                     if (frame) {
                         if(t<PILLAR_RELEASE) camera.pan(prior,frame,prog(t,0,PILLAR_RELEASE));
-                        else camera.pan(frame,prior,prog(t,SMOKE_CLEAR,PILLAR_DURATION-SMOKE_CLEAR));
+                        else camera.pan(frame,prior,prog(cue.elapsed,SMOKE_END,PILLAR_DURATION-SMOKE_END));
                     }
-                    if (!struck && t>=PILLAR_IMPACT) {
+                    if (!struck && t>=PILLAR_IMPACT && !signal.aborted) {
                         struck=true;
-                        playSound('explosion');
-                    }
-                    // Even on a skipped frame the debuff precedes the collective flip.
-                    if (!marked && t>=SMOKE_START) {
-                        marked=true;
-                        onSmoke?.();
-                    }
-                    if (!converted && t>=SMOKE_CLEAR && !signal.aborted) {
-                        converted=true;
-                        onSmokeClear();
+                        // The mark and faction change run in the same stack as
+                        // the contact frame, before either the badge or flag paints.
+                        onImpact();
+                        if (!signal.aborted) playSound('explosion');
                     }
                 });
             } finally {
