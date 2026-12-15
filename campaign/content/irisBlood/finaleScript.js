@@ -127,6 +127,10 @@ export const battleLines = {
         { cut: 202, name: '阿格利乌斯', text: '该死——我动不了了！' },
         { cut: 203, name: '阿德里安', text: '这片王宫里，再没有一个国王会埋没对奥雷利亚忠诚的勇士！' },
     ],
+    coerced: [
+        { cut: 'coerced-marcus', unitId: 'marcus', name: '马库斯', text: '王军，向两翼散开！别挡我的马……塞维鲁，你能夺我的缰绳，夺不了我的军誓。' },
+        { cut: 'coerced-agrius', unitId: 'agrius', name: '阿格利乌斯', text: '塞维鲁，你有本事冲我来！自己人都退开……我快按不住这把剑了！' },
+    ],
     betrayal: [
         { cut: 247, name: '卡托', text: '他在策反我们的将士！看，那几面旗都变紫了！' },
         { cut: 248, name: '阿德里安', text: '别对倒戈的同袍下死手！守住阵线，让我用敕令唤他们回来。' },

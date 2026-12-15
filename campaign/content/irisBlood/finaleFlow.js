@@ -42,6 +42,7 @@ export function createFinaleFlow(state,api) {
     let active=false,transitioning=false,defeated=false,failed=false;
     let whispered=false,raided=false,frontier=-Infinity;
     let catoReactionPending=false, usedBattleSkip=false;
+    const resistedBetrayal=new Set();
     const routes=new Map();
     const walkingTo=goal=>{
         if(!routes.has(goal))routes.set(goal,palaceWalkDistances(state.tileMap,state._campaignBlockedEdges,goal));
@@ -95,9 +96,13 @@ export function createFinaleFlow(state,api) {
         }
     }
 
-    async function passive() {
+    async function passive({announceBetrayal=false}={}) {
         const targets=selectTargets(state,boss);
-        if (!targets.length || !valid()) return;
+        if (!valid()) return;
+        if (!targets.length) {
+            if (announceBetrayal) await talk(battleLines.betrayal);
+            return;
+        }
         const phase=boss._regentPhase;
         logMessage('塞维鲁【'+PHASES[phase].ability+'】 · '+targets.map(u=>u.commanderName||u.config.name).join('、'));
         if (phase===1) {
@@ -118,10 +123,14 @@ export function createFinaleFlow(state,api) {
                 boss._irisPreviousLock=target.id;
             }));
         } else {
+            const flipped=new Set();
             try {
                 await sequence.cinematic(()=>fx.defect(targets,()=>{
                     if (!valid() || defeated) return;
-                    for (const unit of targets) turnToRegent(state,unit);
+                    for (const unit of targets) {
+                        turnToRegent(state,unit);
+                        if (unit._irisRegencyCamp) flipped.add(unit.id);
+                    }
                     refreshRoyalAura(state);
                     recalcAllFlankingMorale();
                     invalidateBoard();
@@ -134,6 +143,14 @@ export function createFinaleFlow(state,api) {
                 // Aborting between the mark and the reveal must leave no
                 // apparent traitors on the old board.
                 for (const unit of targets) if (!unit._irisRegencyCamp) clearRegentPressure(unit);
+            }
+            if (valid() && !defeated) {
+                // Read real conversions, not previews/marks. Combine simultaneous
+                // hero reactions and the first P3 explanation in one local strip.
+                const reactions=battleLines.coerced.filter(({unitId})=>flipped.has(unitId) && !resistedBetrayal.has(unitId));
+                for (const {unitId} of reactions) resistedBetrayal.add(unitId);
+                const beats=announceBetrayal ? [...reactions,...battleLines.betrayal] : reactions;
+                if (beats.length) await talk(beats);
             }
         }
         if (valid()) updateUI();
@@ -242,12 +259,12 @@ export function createFinaleFlow(state,api) {
         fx.showFocus([]);
         boss.godMode=false; boss._campaignTargetable=true; boss._campaignNoCounter=false;
         recalcAllFlankingMorale();refreshRoyalAura(state);
-        const target=await passive();
+        const target=await passive({announceBetrayal:phase===3});
         if(!valid())return;
         if (phase===2) {
             const [reaction,reply]=battleLines.chains;
             await talk(target ? [{...reaction,name:IRIS_FINALE_REQUIRED_LEADERS[target.id] || target.commanderName},reply] : [reply]);
-        } else await talk(battleLines.betrayal);
+        }
         if(valid())updateUI();
     }
 

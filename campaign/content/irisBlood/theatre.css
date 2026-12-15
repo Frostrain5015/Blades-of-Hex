@@ -120,6 +120,10 @@ progress::-moz-progress-bar { background:var(--accent) }
     --size:min(20vw,31vh); --x:9%; top:auto; bottom:0; max-height:35%; object-fit:contain; object-position:bottom;
 }
 .battle .people img[data-slot="right"] { --x:91% }
+.battle .battle-ensemble img { --size:min(15vw,29vh) }
+.battle .battle-ensemble img[data-slot="inner-left"] { --x:21% }
+.battle .battle-ensemble img[data-slot="inner-right"] { --x:79% }
+.battle .battle-ensemble img.active { z-index:1 }
 .credits { background:#070914 }
 .credits section {
     position:absolute; inset:0; z-index:4; display:flex; flex-direction:column; justify-content:center;
@@ -165,6 +169,12 @@ progress::-moz-progress-bar { background:var(--accent) }
     }
     .battle .people img[data-slot="right"] { --x:88% }
     .battle:has(.people img) footer { margin-inline:13vw; min-height:min(14vw,8vh) }
+    .battle .battle-ensemble img { --x:9%; width:min(10vw,7vh); height:min(10vw,7vh) }
+    .battle .battle-ensemble img[data-slot="inner-left"] { --x:19% }
+    .battle .battle-ensemble img[data-slot="inner-right"] { --x:81% }
+    .battle .battle-ensemble img[data-slot="right"] { --x:91% }
+    .battle:has(.battle-ensemble) footer { margin-inline:18vw; gap:.4em }
+    .battle:has(.battle-ensemble) progress { width:min(11vw,46px) }
 }
 @media (max-height:560px) and (orientation:landscape) {
     :host { --panel-edge:4%; --panel-bottom:2vh; --text-size:clamp(14px,1.85vw,17px) }

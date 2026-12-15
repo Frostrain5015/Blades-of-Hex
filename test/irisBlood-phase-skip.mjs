@@ -49,7 +49,10 @@ try {
         await win();
         await part('throne').waitFor();
         assert.deepEqual(await page.evaluate(()=>[find('severus')._regentPhase,irisState.gameOver]),[phase,false]);
-        await skip();await next();await next();await ready();
+        await skip();
+        await part('battle').waitFor();
+        for(let i=0;i<4&&await part('battle').count();i++)await next();
+        await ready();
         if(phase===2) {
             await page.evaluate(async()=>{
                 const state=irisState;

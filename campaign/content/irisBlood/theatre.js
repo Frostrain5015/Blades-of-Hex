@@ -20,6 +20,9 @@ function placePeople(container, scene, beats) {
         if (name && file && !cast.has(name)) cast.set(name, file);
     }
     const enemy = ['塞维鲁', '塞维鲁的近卫骑兵长'].find(name => cast.has(name));
+    const ensemble = scene === 'battle' && !enemy && cast.size > 2;
+    if (ensemble) container.classList.add('battle-ensemble');
+    const battleSlots = cast.size === 3 ? ['left','inner-left','right'] : ['left','inner-left','inner-right','right'];
     const actors = [];
     for (const [name, file] of cast) {
         const actor = document.createElement('img');
@@ -29,7 +32,7 @@ function placePeople(container, scene, beats) {
         actor.draggable = false;
         if (scene === 'battle') {
             const right = enemy ? name === enemy : actors.length > 0;
-            actor.dataset.slot = right ? 'right' : 'left';
+            actor.dataset.slot = ensemble ? battleSlots[actors.length] : right ? 'right' : 'left';
         } else if (cast.size === 1) {
             actor.dataset.slot = 'solo';
         } else if (name === '阿德里安') {

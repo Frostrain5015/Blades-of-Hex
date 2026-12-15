@@ -83,8 +83,9 @@ try {
         const {drawFxLayer}=await import('/js/fxRegistry.js');
         const {getUnitStatusIcons}=await import('/js/unitStatusIcons.js');
         const {createFinaleFx}=await import('/campaign/content/irisBlood/finaleFx.js');
-        const {EDICT_IMPACT,EDICT_DURATION}=await import('/campaign/content/irisBlood/edictFx.js');
-        const {WAVE_RELEASE,SMOKE_START,SMOKE_CLEAR,WAVE_DURATION}=await import('/campaign/content/irisBlood/regencyWaveFx.js');
+        const {planEdict}=await import('/campaign/content/irisBlood/edictFx.js');
+        const {PILLAR_RELEASE,PILLAR_IMPACT,SMOKE_START,SMOKE_CLEAR,PILLAR_DURATION}=
+            await import('/campaign/content/irisBlood/regencyPillarFx.js');
         const {settings}=await import('/js/settingsRuntime.js');
         const {bindGeneral,releaseOrder}=await import('/campaign/content/irisBlood/royal.js');
         const {relocate,setPhase}=await import('/campaign/content/irisBlood/palaceRules.js');
@@ -110,7 +111,11 @@ try {
                 return [Math.round(x*m.a+y*m.c+m.e),Math.round(y*m.d+x*m.b+m.f)];
             };
             c.moveTo=c.lineTo=(x,y)=>path.push(point(x,y));
-            c.stroke=()=>{if(c.strokeStyle==='#fff5ff' && path.length) paths.push(path);};
+            c.stroke=()=>{
+                if(c.strokeStyle==='#fff5ff' && path.length) {
+                    path.width=c.lineWidth;path.strength=c.globalAlpha;paths.push(path);
+                }
+            };
             const gradient=c.createRadialGradient.bind(c);
             c.createRadialGradient=(x,y,r,tx,ty,tr)=>{
                 if(tr>90)rings.push([...point(x,y),Math.round(tr)]);
@@ -122,6 +127,7 @@ try {
             const {x,y}=camera.project(target.tile.x,target.tile.y+1);
             const leader=paths.find(v=>v[0][1]<0 && v.at(-1)[0]===Math.round(x) && v.at(-1)[1]===Math.round(y));
             return {tags,leader:leader?.slice(0,4),arcs:paths.length,rings,smoke,
+                width:leader?.width,strength:leader?.strength,dy:camera.view.dy,
                 count:lock?.count||'',casting:!!target._edictCasting};
         };
         // Feed only these isolated animations deterministic frame timestamps.
@@ -145,51 +151,98 @@ try {
             const whisper=whispered===1 && rise.length===1 &&
                 rise[0][0]===boss.tile.x && rise[0][1]===boss.tile.x && rise[0][2]===-1 &&
                 fall.length===targets.length && fall.every(([x,tx,d],i)=>x===tx&&x===targets[i].tile.x&&d===1);
+            const savedShake=settings.screenShake;
+            settings.screenShake=true;
+            const edict=planEdict(boss.tile,target.tile,camera.view);
             const task=fx.chain(target,()=>{hits++;bindGeneral(target,3);});
             const start=performance.now();
-            frame(start+210); const charge=observe();
-            frame(start+EDICT_IMPACT-50); const falling=observe();
+            frame(start+edict.impact-17); const charge=observe();
+            const samples=[6,146,311].map(offset=>{
+                frame(start+edict.impact+offset);return observe();
+            });
             const framed=[boss,target].every(unit=>{
                 const {x,y}=camera.project(unit.tile.x,unit.tile.y);
                 return x>0&&x<1000&&y>0&&y<750;
             });
-            const strokes=[30,375,720].map(offset=>{frame(start+EDICT_IMPACT+offset);return observe().leader;});
-            frame(start+EDICT_DURATION+5); await task;
+            frame(start+edict.duration+5); await task;
             const held=observe(790);
             releaseOrder(s,king,target);
             const freed=observe(),restored=()=>JSON.stringify(camera.view)===JSON.stringify(original);
             const chainRestored=restored();
+            // At the default view both participants are already visible. Even
+            // a dropped frame must present the main hit, not a dying echo.
+            camera.reset();
+            const directPlan=planEdict(boss.tile,target.tile,camera.view);
+            settings.screenShake=false;
+            let directHits=0;
+            const direct=fx.chain(target,()=>directHits++);
+            const directStart=performance.now();
+            frame(directStart+directPlan.impact-18);const beforeHit=observe();
+            frame(directStart+directPlan.impact+152);const lateHit=observe();
+            frame(directStart+directPlan.duration+10);await direct;
+            Object.assign(camera.view,original);
+            settings.screenShake=true;settings.reducedMotion=true;
+            const quietCast=fx.chain(target,()=>directHits++);
+            const quietStart=performance.now();
+            frame(quietStart+92); const subdued=observe(),steady=restored();
+            frame(quietStart+1000);await quietCast;
+            settings.reducedMotion=reduced;settings.screenShake=savedShake;
+            const edictQA={reframe:edict.impact,direct:directPlan.impact,samples,directHits,beforeHit,lateHit,subdued,steady};
             setPhase(boss,3);
             const sent=[target,unit('petra-chapel-horse')];
             const events=[];
-            const wave=fx.defect(sent,()=>events.push('flip'),()=>events.push('mark'));
+            const pillars=fx.defect(sent,()=>events.push('flip'),()=>events.push('mark'));
             const castAt=performance.now();
-            const waveAt=ms=>{
+            const castAtMs=ms=>{
                 frame(castAt+ms);
                 return {...observe(ms),events:events.slice()};
             };
-            const early=waveAt(WAVE_RELEASE+235);
-            const farthest=Math.max(...s.tiles.map(t=>Math.hypot(t.x-boss.tile.x,t.y-boss.tile.y-1)));
-            const bossXY=camera.project(boss.tile.x,boss.tile.y+1);
-            const centre=[Math.round(bossXY.x),Math.round(bossXY.y)];
-            const wide=waveAt(SMOKE_START+5);
-            const mist=waveAt(SMOKE_START+275);
+            // Sample real pixels above each projected badge. The first
+            // frame enters from the sky without touching the targets yet;
+            // the second leaves a dark core with a broad violet edge.
+            const crossSection=units=>{
+                const canvas=document.createElement('canvas');
+                canvas.width=1000; canvas.height=750;
+                const c=canvas.getContext('2d',{willReadFrequently:true});
+                camera.transform(c);
+                drawFxLayer('aboveUnits',c,performance.now());
+                return units.map(u=>{
+                    const {x,y}=camera.project(u.tile.x,u.tile.y+1);
+                    const pixel=(dx,py)=>c.getImageData(Math.round(x+dx*camera.view.zoom),Math.round(py),1,1).data;
+                    const [r,g,b,alpha]=pixel(0,22);
+                    const rim=Array.from({length:11},(_,i)=>pixel(i+11,22));
+                    return {sky:alpha>160,foot:pixel(0,y)[3]>120,
+                        dark:r<110&&g<52&&b<168&&b>r,
+                        violet:rim.some(([r,g,b,a])=>b>175&&b>g+44&&r>g+20&&a>140)};
+                });
+            };
+            const early=castAtMs((PILLAR_RELEASE+PILLAR_IMPACT)/2);
+            const descent=crossSection(sent);
+            const framedCast=[boss,...sent].every(u=>{
+                const {x,y}=camera.project(u.tile.x,u.tile.y+1);
+                return x>0&&x<1000&&y>0&&y<750;
+            });
+            const landed=castAtMs(PILLAR_IMPACT+175);
+            const strikes=crossSection(sent);
+            const mist=castAtMs(SMOKE_START+275);
             const marked=sent.every(u=>{
                 const {x,y}=camera.project(u.tile.x,u.tile.y+1);
                 return mist.smoke.some(([px,py])=>px===Math.round(x)&&py===Math.round(y));
             });
-            const beforeFlip=waveAt(SMOKE_CLEAR-65);
-            const clear=waveAt(SMOKE_CLEAR+5);
-            frame(castAt+WAVE_DURATION+10); await wave;
-            const waveRestored=restored();
+            const beforeFlip=castAtMs(SMOKE_CLEAR-65);
+            const clear=castAtMs(SMOKE_CLEAR+5);
+            frame(castAt+PILLAR_DURATION+10); await pillars;
+            const pillarRestored=restored();
             settings.reducedMotion=true;
             const quietEvents=[];
             const quiet=fx.defect([target],()=>quietEvents.push('flip'),()=>quietEvents.push('mark'));
             const quietAt=performance.now();
             frame(quietAt+645); const still=observe(),noPan=restored();
-            frame(quietAt+WAVE_DURATION+40); await quiet;
-            return {whisper,charge,falling,framed,strokes,hits,held,freed,chainRestored,
-                early,wide,farthest,centre,mist,marked,beforeFlip,clear,events,waveRestored,still,noPan,quietEvents};
+            const [stationary]=crossSection([target]);
+            frame(quietAt+PILLAR_DURATION+40); await quiet;
+            return {whisper,charge,framed,edictQA,hits,held,freed,chainRestored,
+                early,descent,landed,strikes,framedCast,mist,marked,beforeFlip,clear,events,pillarRestored,
+                still,stationary,noPan,quietEvents};
         } finally {
             settings.reducedMotion=reduced;
             window.requestAnimationFrame=originalRAF;
@@ -198,27 +251,36 @@ try {
         }
     });
     assert.deepEqual(cast.charge.tags,[['塞维鲁 · 王庭禁令',true]]);
-    assert.equal(cast.falling.count,'');
     assert.ok(cast.whisper && cast.framed && cast.chainRestored);
-    assert.ok(cast.strokes.every(Boolean) && new Set(cast.strokes.map(v=>JSON.stringify(v))).size===3);
+    const qa=cast.edictQA,[main,echo,last]=qa.samples;
+    assert.ok(qa.direct<=80 && qa.reframe<=180);
+    assert.ok(!cast.charge.count && !cast.charge.leader && !qa.beforeHit.leader);
+    assert.ok(qa.samples.every(s=>s.leader) && new Set(qa.samples.map(s=>JSON.stringify(s.leader))).size===3);
+    assert.equal(main.count,'3');
+    assert.ok(main.width>echo.width && echo.width>last.width && main.strength===1 && echo.strength>last.strength);
+    assert.ok(main.dy>0 && main.dy<=3.5 && echo.dy===0 && last.dy===0);
+    assert.ok(qa.lateHit.leader && qa.lateHit.width===main.width && qa.lateHit.strength===1 && !qa.lateHit.dy);
+    assert.ok(qa.subdued.arcs && !qa.subdued.leader && !qa.subdued.dy && qa.steady);
+    assert.equal(qa.directHits,2);
     assert.equal(cast.hits,1);
     assert.ok(cast.held.arcs && !cast.held.leader && !cast.held.casting);
     assert.equal(cast.held.count,'3');
     assert.equal(cast.freed.arcs,0);
     assert.equal(cast.freed.count,'');
-    console.log('✓ P2: three distinct violet strikes hit the locked badge once, local current stops on cleanse');
-    assert.deepEqual(cast.early.rings[0].slice(0,2),cast.centre);
-    assert.ok(cast.early.rings[0][2]<cast.farthest && cast.wide.rings[0][2]>cast.farthest);
+    console.log('✓ P2: instantaneous 70/180 ms bolt, single recoil, two weaker echoes, low-motion and dropped-frame handling; cleanse ends current');
+    assert.ok(cast.framedCast && cast.descent.every(v=>v.sky&&!v.foot),JSON.stringify(cast.descent));
+    assert.ok(cast.strikes.every(v=>v.sky&&v.foot&&v.dark&&v.violet),JSON.stringify(cast.strikes));
     assert.deepEqual(cast.early.events,[]);
+    assert.deepEqual(cast.landed.events,[]);
     assert.deepEqual(cast.mist.events,['mark']);
     assert.deepEqual(cast.beforeFlip.events,['mark']);
     assert.deepEqual(cast.clear.events,['mark','flip']);
     assert.deepEqual(cast.events,cast.clear.events);
     assert.equal(cast.clear.smoke.length,0);
-    assert.ok(cast.marked && cast.waveRestored && cast.noPan && !cast.still.rings.length);
-    assert.ok([cast.early,cast.wide,cast.mist,cast.clear,cast.still].every(v=>!v.arcs));
+    assert.ok(cast.marked && cast.pillarRestored && cast.noPan && !cast.stationary.sky && cast.stationary.foot);
+    assert.ok([cast.early,cast.landed,cast.mist,cast.clear,cast.still].every(v=>!v.arcs&&!v.rings.length));
     assert.deepEqual(cast.quietEvents,['mark','flip']);
-    console.log('✓ P3: one full-palace wave, two smoke anchors, one delayed flip, no lightning; reduced motion and skipped frames');
+    console.log('✓ P3: two dark violet columns descend to the badges; no wave or lightning; smoke, delayed flip and reduced motion');
     // The trigger owns the gameplay effect, not the next RAF. Check during
     // the same JS stack, including a re-entrant attempt in the heal callback.
     const castNow=await p.evaluate(async()=>{

@@ -254,12 +254,25 @@ try {
         .some(t=>t.unit.type==='archer'&&t.unit._rank===2&&!t.unit._campaignEffects.some(e=>e.id==='royal-gun'))));
     await p.evaluate(async()=>{
         // Exercise both a locked commander and a Petra soldier in the same
-        // broadcast. Seed 1 draws the first and third of the three candidates.
+        // cast. Seed 1 draws the first and third of the three candidates.
         const {bindGeneral}=await import('/campaign/content/irisBlood/royal.js');
         bindGeneral(find('agrius'),3);
         s.rng.setState(1);
     });
-    await skip();await talk();await ready();
+    await skip();
+    const reaction=p.locator('.iris-theatre[data-scene="battle"][data-cut="coerced-agrius"]');
+    await reaction.waitFor();
+    assert.equal(await reaction.locator('article b').innerText(),'阿格利乌斯');
+    assert.match(await reaction.locator('article p').innerText(),/自己人都退开/);
+    assert.deepEqual(await reaction.locator('.people img').evaluateAll(images=>images.map(img=>img.dataset.slot)),
+        ['left','inner-left','right']);
+    assert.deepEqual(await p.evaluate(()=>[find('agrius').camp.id,find('volunteer').camp.id]),['guard','guard']);
+    await next();
+    assert.equal(await p.locator('.iris-theatre').getAttribute('data-cut'),'247');
+    await next();
+    assert.equal(await p.locator('.iris-theatre').getAttribute('data-cut'),'248');
+    await next();
+    await ready();
     assert.equal(await p.evaluate(()=>find('severus').hp),600);
     assert.deepEqual(await p.evaluate(async()=>{
         const {canGiveOrder,tickPalaceLocks}=await import('/campaign/content/irisBlood/royal.js');
@@ -280,7 +293,7 @@ try {
                 find('adrian').canAct];
         },id),[camp,false,false,false,true,true,false]);
     }
-    console.log('✓ P3 converts a locked commander and a Petra soldier; board clicks restore their exact camps and clear control');
+    console.log('✓ P3 converts a locked commander and a Petra soldier before Agrius reacts; both existing lines and pointer cleanse still work');
     await p.evaluate(async()=>{
         // With only named troops left, the first mobile general is still
         // a valid Guard recruit. Keep Marcus as an attack target for timing.
@@ -307,7 +320,8 @@ try {
     console.log('✓ guard orders are serialized with at least the standard 1.5 s presentation interval');
     assert.deepEqual(await p.evaluate(()=>[find('agrius').camp.id,!!find('agrius')._irisLock,
         find('agrius')._campaignEffects.some(e=>e.name==='摄政威压'),find('marcus').camp.id]),['guard',false,true,'crown']);
-    console.log('✓ P3 with only generals left: one converts without a confusion fallback');
+    assert.equal(await theatreCount(),0);
+    console.log('✓ P3 with only generals left: repeat conversion triggers no second line');
     // Isolate the later ambush: a Crown hero blocks a cavalry spawn tile.
     await p.evaluate(async()=>{
         const {relocate,clearRegentPressure}=await import('/campaign/content/irisBlood/palaceRules.js');
@@ -528,6 +542,42 @@ try {
     }
     assert.deepEqual(errors,[]);
     console.log('✓ same-strike regent and Cato deaths in either order: two saved stars, no posthumous dialogue');
+
+    // A fresh attempt can hear both lines again, in one low battle strip.
+    // Narrow the actual third-phase selection to the two named candidates.
+    await p.reload({waitUntil:'domcontentloaded'});
+    await scene('palace');
+    await skip();
+    for(let i=0;i<3;i++)await next();
+    await p.evaluate(async()=>{
+        window.s=(await import('/js/state.js')).gameState;
+        window.find=id=>s.tiles.find(t=>t.unit?.id===id)?.unit;
+        window.logic=await import('/js/gameLogic.js');
+        const {on}=await import('/js/eventBus.js');
+        const {setPhase}=await import('/campaign/content/irisBlood/palaceRules.js');
+        setPhase(find('severus'),3);
+        for (const {unit} of s.tiles) {
+            if (!unit) continue;
+            if (['adrian','cato','marcus','agrius','severus'].includes(unit.id)) unit._campaignCanAct=false;
+            else unit.tile.unit=null;
+        }
+        on('turn:started',({campKey})=>{if(campKey==='guard')s.rng.setState(1);});
+    });
+    await ready();
+    await p.evaluate(()=>{void logic.endTurn({skipConfirmation:true});});
+    const box=p.locator('.iris-theatre[data-scene="battle"]');
+    await p.locator('.iris-theatre[data-cut="coerced-marcus"]').waitFor();
+    assert.match(await box.locator('article p').innerText(),/夺不了我的军誓/);
+    assert.deepEqual(await p.evaluate(()=>['marcus','agrius'].map(id=>find(id).camp.id)),['guard','guard']);
+    await box.evaluate(el=>{el.dataset.reactionTest='same';});
+    await next();
+    assert.equal(await box.getAttribute('data-cut'),'coerced-agrius');
+    assert.equal(await box.getAttribute('data-reaction-test'),'same');
+    await next();
+    await round(2);
+    assert.equal(await theatreCount(),0);
+    assert.deepEqual(errors,[]);
+    console.log('✓ fresh P3 attempt: two genuine conversions, one shared dialogue, then the Guard turn resumes');
 } finally {
     await browser?.close();
     await vite.close();

@@ -8,8 +8,9 @@ import { getUnitVisualPos } from '../../../js/unitRenderer.js';
 import { animate } from './sequence.js';
 import { TAU, clamp, gold, polygon, ring } from './royalFx.js';
 import { quietSky, skyFrame, skyPass, drawSkyRay } from './skyFlight.js';
-import { planEdict, edictFrame, drawEdict, EDICT_IMPACT, EDICT_DURATION } from './edictFx.js';
-import { planWave, drawRegencyWave, WAVE_RELEASE, SMOKE_START, SMOKE_CLEAR, WAVE_DURATION } from './regencyWaveFx.js';
+import { planEdict, drawEdict } from './edictFx.js';
+import { planPillars, drawRegencyPillars, PILLAR_RELEASE, PILLAR_IMPACT,
+    SMOKE_START, SMOKE_CLEAR, PILLAR_DURATION } from './regencyPillarFx.js';
 import { PHASES } from './palaceRules.js';
 import { mountRegentHud } from './regentHud.js';
 
@@ -136,7 +137,7 @@ export function createFinaleFx(state,boss,signal) {
             if(!active)return;
             c.save();
             if(active.kind==='chain') drawEdict(c,active.cast,active.elapsed);
-            if(active.kind==='defect') drawRegencyWave(c,active.cast,active.elapsed);
+            if(active.kind==='defect') drawRegencyPillars(c,active.cast,active.elapsed);
             c.restore();
         },191),
         registerFxLayer('preFog',(c)=>{
@@ -208,43 +209,56 @@ export function createFinaleFx(state,boss,signal) {
             });
         },
         async chain(target,effect) {
-            let bound=false;
-            const cast=planEdict(getUnitVisualPos(boss),getUnitVisualPos(target));
+            if (signal.aborted) return;
+            const prior={...camera.view};
+            const cast=planEdict(getUnitVisualPos(boss),getUnitVisualPos(target),prior);
+            const {frame,impact,duration}=cast;
             cast.label=boss.commanderName+' · '+PHASES[2].ability;
-            const prior={...camera.view}, frame=edictFrame(cast,prior);
+            const restore=()=>Object.assign(camera.view,prior);
+            signal.addEventListener('abort',restore,{once:true});
             target._edictCasting=true;
-            playSound('lightning');
             try {
-                await perform('chain',EDICT_DURATION,{cast},t=>{
+                await perform('chain',duration,{cast},t=>{
                     if (frame) {
-                        if (t<EDICT_IMPACT) camera.pan(prior,frame,prog(t,0,260));
-                        else camera.pan(frame,prior,prog(t,EDICT_DURATION-270,270));
+                        if (t<impact) camera.pan(prior,frame,prog(t,0,impact));
+                        else camera.pan(frame,prior,prog(t,duration-220,220));
                     }
-                    if (!bound && t>=EDICT_IMPACT) {
-                        bound=true;
+                    if (t<impact) return;
+                    if (cast.struckAt==null) {
+                        // A slow frame still gets the leading blow at full power.
+                        cast.struckAt=t;
                         effect();
-                        playSound('explosion');
+                        if (!signal.aborted) playSound('explosion');
+                    }
+                    // One short downward impulse in logical pixels. The bolt and
+                    // the board travel together; no random follow-up shake.
+                    if (!cast.quiet && !signal.aborted) {
+                        const p=prog(t,cast.struckAt,110);
+                        camera.view.dy=prior.dy+(settings.screenShake ? 3.4*Math.cos(TAU*p)*(1-p)**2 : 0);
                     }
                 });
             } finally {
                 delete target._edictCasting;
-                if (frame && !signal.aborted) Object.assign(camera.view,prior);
+                signal.removeEventListener('abort',restore);
+                if (!signal.aborted) restore();
             }
         },
         async defect(targets,onSmokeClear,onSmoke) {
             if (!targets.length || signal.aborted) return;
-            const cast=planWave(getUnitVisualPos(boss),targets.map(getUnitVisualPos),state.tiles);
             const prior={...camera.view};
-            const frame=cast.quiet ? null : {...camera.home,zoom:Math.min(prior.zoom,camera.home.zoom)};
-            let released=false,marked=false,converted=false;
+            const cast=planPillars(getUnitVisualPos(boss),targets.map(getUnitVisualPos),prior);
+            const {frame}=cast;
+            const restore=()=>Object.assign(camera.view,prior);
+            if (frame) signal.addEventListener('abort',restore,{once:true});
+            let struck=false,marked=false,converted=false;
             try {
-                await perform('defect',WAVE_DURATION,{cast},t=>{
+                await perform('defect',PILLAR_DURATION,{cast},t=>{
                     if (frame) {
-                        if(t<WAVE_RELEASE) camera.pan(prior,frame,prog(t,0,WAVE_RELEASE));
-                        else camera.pan(frame,prior,prog(t,SMOKE_CLEAR,WAVE_DURATION-SMOKE_CLEAR));
+                        if(t<PILLAR_RELEASE) camera.pan(prior,frame,prog(t,0,PILLAR_RELEASE));
+                        else camera.pan(frame,prior,prog(t,SMOKE_CLEAR,PILLAR_DURATION-SMOKE_CLEAR));
                     }
-                    if (!released && t>=WAVE_RELEASE) {
-                        released=true;
+                    if (!struck && t>=PILLAR_IMPACT) {
+                        struck=true;
                         playSound('explosion');
                     }
                     // Even on a skipped frame the debuff precedes the collective flip.
@@ -258,7 +272,8 @@ export function createFinaleFx(state,boss,signal) {
                     }
                 });
             } finally {
-                if (frame && !signal.aborted) Object.assign(camera.view,prior);
+                signal.removeEventListener('abort',restore);
+                if (frame && !signal.aborted) restore();
             }
         },
         async shatter(position,closingSignal) {

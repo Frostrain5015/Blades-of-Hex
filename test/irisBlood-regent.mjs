@@ -103,7 +103,12 @@ try {
         await check(max,max,'100%',[]);
         assert.equal(await page.evaluate(max=>trace.some(([n,m])=>Number(m)===max && Number(n)>0 && Number(n)<max),max),
             true,'the visible HUD must actually animate through intermediate values after the scene');
-        await dialogue(2);
+        // The opening hint still has two beats; up to two actually coerced
+        // commanders can speak first, depending on the seeded P3 target roll.
+        await page.locator('.iris-theatre[data-scene="battle"] .next').waitFor();
+        for(let i=0;i<4&&await page.locator('.iris-theatre[data-scene="battle"]').count();i++)
+            await page.locator('.iris-theatre .next').click();
+        await page.waitForFunction(()=>!document.querySelector('.iris-sequence-lock'));
     }
     assert.equal(await page.evaluate(()=>damage(2000)),true);
     for (const id of ['dawn','investiture','tomb']) {
