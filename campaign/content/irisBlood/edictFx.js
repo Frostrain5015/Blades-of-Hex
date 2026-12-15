@@ -1,10 +1,9 @@
 // 王庭禁令 · one instantaneous main discharge, two weaker return strokes,
 // then only the unit-local current. No gameplay RNG, screen flash or timers.
-import { BOARD_RULES } from '../../../rules/constants.js';
-import { drawAureliaEmblem, UNIT_BADGE_CENTER_Y } from '../../../js/unitBadgeRenderer.js';
+import { UNIT_BADGE_CENTER_Y } from '../../../js/unitBadgeRenderer.js';
 import { quietSky, skyFrame, skyPass } from './skyFlight.js';
 
-const H=BOARD_RULES.hexSize, TAU=2*Math.PI;
+const TAU=2*Math.PI;
 const step=(t,start,ms)=>Math.min(1,Math.max(0,(t-start)/ms));
 const noisy=(k,seed)=>Math.sin(k*24.321+seed*17.61)*Math.cos(k*7.03+seed*4.317);
 // Don't make a visible target wait for an off-screen camera move.
@@ -135,24 +134,9 @@ export function drawParalysis(c,{x,y},now,quiet=quietSky()) {
     c.restore();
 }
 
-function charge(c,{source:{x,y},label,quiet,impact},t) {
+function charge(c,{source:{x,y},quiet,impact},t) {
     const p=quiet?1:step(t,0,impact);
     c.save(); c.globalAlpha*=step(t,0,42)*(1-step(t,impact+260,190));
-    // A single line fits between the throne portrait and the north barracks.
-    // Keep the lightning itself exclusive to the general receiving the order.
-    const cy=y-2.86*H;
-    if(label) {
-        c.font='bold 15px "Noto Serif SC","Microsoft YaHei",serif';
-        c.textAlign='center'; c.textBaseline='middle'; c.lineJoin='round';
-        const w=c.measureText(label).width/2;
-        const strip=c.createLinearGradient(x-w-38,cy,x+w+20,cy);
-        strip.addColorStop(0,'#24073200'); strip.addColorStop(.14,'#250a3aeb');
-        strip.addColorStop(.86,'#250a3aeb'); strip.addColorStop(1,'#24073200');
-        c.fillStyle=strip; c.fillRect(x-w-38,cy-12,2*w+58,24);
-        c.lineWidth=2.8; c.strokeStyle='#2d113c'; c.fillStyle='#ffe4af';
-        c.strokeText(label,x,cy); c.fillText(label,x,cy);
-        drawAureliaEmblem(c,x-w-14,cy,18);
-    }
     c.beginPath(); c.arc(x,y+UNIT_BADGE_CENTER_Y,34-11*p,0,TAU);
     c.strokeStyle='#8f2ae6ab'; c.lineWidth=6; c.stroke();
     c.strokeStyle='#f3caff'; c.lineWidth=1.7; c.stroke();

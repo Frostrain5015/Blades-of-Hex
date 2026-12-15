@@ -1,7 +1,7 @@
 import { HEX_SIZE as H } from '../../../js/config.js';
 import { particles, VisualParticle } from '../../../js/effects.js';
 import { registerFxLayer } from '../../../js/fxRegistry.js';
-import { playSound } from '../../../js/audio.js';
+import { playSound, preloadSound } from '../../../js/audio.js';
 import { drawUnitBadge, UNIT_BADGE_CENTER_Y, UNIT_BADGE_RADIUS } from '../../../js/unitBadgeRenderer.js';
 import { settings } from '../../../js/settingsRuntime.js';
 import { getUnitVisualPos } from '../../../js/unitRenderer.js';
@@ -11,7 +11,6 @@ import { quietSky, skyFrame, skyPass, drawSkyRay } from './skyFlight.js';
 import { planEdict, drawEdict } from './edictFx.js';
 import { planPillars, drawRegencyPillars, PILLAR_RELEASE, PILLAR_IMPACT,
     PILLAR_END, SMOKE_END, PILLAR_DURATION } from './regencyPillarFx.js';
-import { PHASES } from './palaceRules.js';
 import { mountRegentHud } from './regentHud.js';
 
 const prog=(ms,from,length)=>clamp((ms-from)/length);
@@ -123,6 +122,12 @@ export function createFinaleFx(state,boss,signal) {
     const camera=state._campaignCamera;
     const hud=mountRegentHud(state,boss);
     let active=null,focus=[],shards=null;
+    preloadSound('regentImpact');
+    function soundOnContact(cue) {
+        if (!cue.contactPending || signal.aborted) return;
+        cue.contactPending=false;
+        playSound('regentImpact',{requireReady:true});
+    }
     const layers=[
         registerFxLayer('ground',(c,now)=>{
             hud?.sync();
@@ -139,12 +144,14 @@ export function createFinaleFx(state,boss,signal) {
             // pole and actual WebGL cloth so the change reads on this frame.
             c.save();
             drawRegencyPillars(c,active.cast,active.elapsed);
+            soundOnContact(active);
             c.restore();
         },190),
         registerFxLayer('aboveUnits',c=>{
             if(active?.kind!=='chain') return;
             c.save();
             drawEdict(c,active.cast,active.elapsed);
+            soundOnContact(active);
             c.restore();
         },191),
         registerFxLayer('preFog',(c)=>{
@@ -220,12 +227,11 @@ export function createFinaleFx(state,boss,signal) {
             const prior={...camera.view};
             const cast=planEdict(getUnitVisualPos(boss),getUnitVisualPos(target),prior);
             const {frame,impact,duration}=cast;
-            cast.label=boss.commanderName+' · '+PHASES[2].ability;
             const restore=()=>Object.assign(camera.view,prior);
             signal.addEventListener('abort',restore,{once:true});
             target._edictCasting=true;
             try {
-                await perform('chain',duration,{cast},t=>{
+                await perform('chain',duration,{cast},(t,cue)=>{
                     if (frame) {
                         if (t<impact) camera.pan(prior,frame,prog(t,0,impact));
                         else camera.pan(frame,prior,prog(t,duration-220,220));
@@ -235,7 +241,7 @@ export function createFinaleFx(state,boss,signal) {
                         // A slow frame still gets the leading blow at full power.
                         cast.struckAt=t;
                         effect();
-                        if (!signal.aborted) playSound('explosion');
+                        cue.contactPending=t<duration;
                     }
                     // One short downward impulse in logical pixels. The bolt and
                     // the board travel together; no random follow-up shake.
@@ -278,7 +284,7 @@ export function createFinaleFx(state,boss,signal) {
                         // The mark and faction change run in the same stack as
                         // the contact frame, before either the badge or flag paints.
                         onImpact();
-                        if (!signal.aborted) playSound('explosion');
+                        cue.contactPending=t<PILLAR_DURATION;
                     }
                 });
             } finally {

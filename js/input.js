@@ -23,6 +23,7 @@ import {
     cancelCardTargeting, recalcAllFlankingMorale, drawCard, reinforceUnit, repairShipAtPort, recordAuxiliaryAction
 } from './gameLogic.js';
 import { getBoardCamera } from './boardCamera.js';
+import { getAureliaOathPresentedHealth } from './aureliaOathHealth.js';
 import { screenShake, spawnCommanderSkillEffect, spawnPaladinOrbitBeams, spawnAstrologerEffect, getKatyushaPresentedHealth } from './effects.js';
 import { setCardHoveredIndex, triggerFlyingCard } from './renderer.js';
 import { updateAudioVolumes, setMuted } from './audio.js';
@@ -2263,7 +2264,9 @@ function _syncSelectionHud(tile) {
     const maxRange = unit ? unit.getEffectiveRange?.() ?? unit.config.range : 0;
     const rangeLabel = minRange > 1 ? `${minRange}-${Math.min(getAttackRangeCap(unit.type), maxRange)}` : maxRange;
     const now = performance.now();
-    const presentedHp = unit ? getKatyushaPresentedHealth(unit, now) ?? unit.hp : 0;
+    const oathHp = unit ? getAureliaOathPresentedHealth(unit,now) : null;
+    const presentedHp = unit ? oathHp ?? getKatyushaPresentedHealth(unit,now) ?? unit.hp : 0;
+    selectionHudHpFill.classList.toggle('is-timeline-driven',oathHp != null);
     const cityPool = getCityPoolTile(tile, gameState.tileMap);
     const cityHp = Math.max(0, Math.round((cityPool ? getKatyushaPresentedHealth(cityPool, now) : null) ?? tile.hp ?? 0));
 

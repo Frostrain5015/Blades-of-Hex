@@ -140,16 +140,17 @@ export function registerFactionSynergyFollowup(kind, factory) {
 }
 
 export function playFactionSynergyPresentation(event, presentation) {
-    if (!presentation?.id) return;
+    if (!presentation?.id || !document.getElementById('factionSynergyCinematic')) return false;
     const now = performance.now();
     const eventKey = buildDedupeKey(event, presentation);
     for (const [key, timestamp] of recentEventTimes) {
         if (now - timestamp > DUPLICATE_EVENT_WINDOW_MS) recentEventTimes.delete(key);
     }
-    if (eventKey && recentEventTimes.has(eventKey)) return;
+    if (eventKey && recentEventTimes.has(eventKey)) return false;
     if (eventKey) recentEventTimes.set(eventKey, now);
     queue.push({ event: event || {}, presentation });
     playNext();
+    return true;
 }
 
 /** AI/回放动作队列可等待全屏 Hero 演出结束，防止后续战场动作覆盖当前结算表现。 */

@@ -47,7 +47,11 @@ function _preloadAllHowls() {
     setTimeout(step, 500);
 }
 
-export function playSound(soundName) {
+export function preloadSound(soundName) {
+    _getHowl(soundName);
+}
+
+export function playSound(soundName, { requireReady = false } = {}) {
     const resolved = ALIAS_MAP[soundName] || soundName;
     const cfg = SOUND_MANIFEST[resolved];
     // Keep music playback active while muted so unmuting restores it.
@@ -67,6 +71,12 @@ export function playSound(soundName) {
         return;
     }
 
+    // Never enqueue a frame-critical sound behind loading or audio unlock.
+    if (requireReady && (howl.state() !== 'loaded' ||
+        (typeof Howler !== 'undefined' && Howler.ctx && Howler.ctx.state !== 'running'))) {
+        _playSynthFallback(soundName);
+        return;
+    }
     howl.play();
 }
 
@@ -197,6 +207,22 @@ function _playSynthFallback(sound) {
     if (!ctx) return;
 
     switch (sound) {
+        case 'regentImpact': {
+            // A brief low thump if decoding missed impact. Don't queue it
+            // against a suspended browser context.
+            if (ctx.state !== 'running') break;
+            const t = ctx.currentTime;
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(120, t);
+            osc.frequency.exponentialRampToValueAtTime(37, t + 0.19);
+            gain.gain.setValueAtTime(0.16, t);
+            gain.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+            osc.connect(gain); gain.connect(_synthOutput);
+            osc.start(t); osc.stop(t + 0.24);
+            break;
+        }
         case 'guerrillaShot':
         case 'guerrillaSnipeShot':
         case 'attack':

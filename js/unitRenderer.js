@@ -13,6 +13,7 @@ import { isUnitWaitingForAirdrop } from '../rules/attackPresentation.js';
 import { UNIT_FLAG_LAYOUT } from './flagLayout.js';
 import { areCommanderMechanicsSuppressed } from '../rules/movement.js';
 import { getUnitStatusIcons } from './unitStatusIcons.js';
+import { getAureliaOathPresentedHealth } from './aureliaOathHealth.js';
 import { getActiveCultureId, getCulturalBadgeCropForUnit } from '../rules/cultures.js';
 import { isUniqueCultureUnit } from '../rules/units.js';
 import { hasHostileUnitNear, isStealthGuerrilla, isStealthUnit, isUnitVisibleToCamp } from '../rules/visibility.js';
@@ -208,7 +209,7 @@ export function drawUnitBadgeAboveFog(unit, gameState) {
     if (!unit || isUnitWaitingForAirdrop(unit, frameInfo.now) || !unit.tile) return;
     if (gameState && !isUnitVisibleToCamp(unit, resolveViewerCamp(gameState), gameState, { ignoreAiBypass: true })) return;
     const pos = getUnitVisualPos(unit);
-    const hpRatio = unit.displayHp / unit.maxHp;
+    const hpRatio = (getAureliaOathPresentedHealth(unit,frameInfo.now) ?? unit.displayHp) / unit.maxHp;
     const shieldRatio = unit._displayShield > 0.5 ? unit._displayShield / unit.maxHp : 0;
     const flagColors = getFlagColors(unit.camp?.colorId || unit.camp?.color);
 
@@ -289,7 +290,10 @@ export function drawUnit(unit, gameState, { deathGhost = false } = {}) {
         const lerpFactor = 0.18;
         // 鱼雷等飞行中攻击：血条/护盾条等弹体抵达再开始缩减
         const shownHp = getKatyushaPresentedHealth(unit, now);
-        if (shownHp != null) {
+        const oathHp = getAureliaOathPresentedHealth(unit,now);
+        if (oathHp != null) {
+            unit.displayHp = oathHp;
+        } else if (shownHp != null) {
             unit.displayHp += (shownHp - unit.displayHp) * lerpFactor;
         } else if (!unit._hpBarDelayUntil || now >= unit._hpBarDelayUntil) {
             unit.displayHp += (unit.hp - unit.displayHp) * lerpFactor;

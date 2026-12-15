@@ -1,6 +1,7 @@
 // 【同一个誓言】独有后半段：亮屏后由救援者向被救者飞线，并播放双方 HP 浮字。
 import { createBoardAnchors } from '../boardOverlay.js';
 import { emit } from '../eventBus.js';
+import { timeAureliaOathHealth, releaseAureliaOathHealth } from '../aureliaOathHealth.js';
 
 const PARTICLE_FRAME_INTERVAL_MS = 1000 / 40;
 
@@ -113,9 +114,13 @@ export function createRescueLinkFollowup({ root, event, presentation, stageRect 
     function animateParticles(startedAt) {
         const particleCanvas = elements.particleCanvas;
         const context = particleCanvas.getContext('2d');
-        if (!context) return;
         const particles = Array.from({ length: particleCount }, (_, index) =>
             createRescueParticle(rescuer, rescued, index, startMs, colors));
+        // Read the very same launch and arrival times used to paint each petal.
+        const launch = particles.length ? Math.min(...particles.map(p=>p.delay)) : startMs;
+        const arrival = particles.length ? Math.max(...particles.map(p=>p.delay+p.life)) : startMs+1300;
+        timeAureliaOathHealth(event,startedAt+launch,startedAt+arrival);
+        if (!context) return;
 
         const drawParticle = (particle, elapsed) => {
             const progress = (elapsed - particle.delay) / particle.life;
@@ -163,6 +168,7 @@ export function createRescueLinkFollowup({ root, event, presentation, stageRect 
         stop() {
             cancelAnimationFrame(particleFrame);
             window.clearTimeout(hpTextTimer);
+            releaseAureliaOathHealth(event);
             root.classList.remove('has-rescue-link');
             container.replaceChildren();
         }

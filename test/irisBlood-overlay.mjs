@@ -43,7 +43,11 @@ try {
         window.errorAt = (p,point) => Math.hypot(p.x-expected(point).x,p.y-expected(point).y);
         window.center = node => { const r=node.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}; };
         window.twoFrames = () => new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-        on('fx:hpDeltaTexts', payload=>{ window.delta=payload; });
+        const { showSelectionHudForTile } = await import('/js/input.js');
+        window.oathUnits=[find('agrius'),find('marcus')];
+        showSelectionHudForTile(target);
+        window.oathHealth=()=>oathUnits.map(u=>u.displayHp);
+        on('fx:hpDeltaTexts', payload=>{ window.delta=payload; window.deltaCount=(window.deltaCount??0)+1; });
         on('fx:aureliaOath', e=>{ window.oathEvent=e; });
         find('marcus').applyDamage(5000,{source:'melee',attacker:find('severus')});
         const samples=[];
@@ -57,17 +61,40 @@ try {
                 errorAt(center(document.querySelector('.rescue-link-focus-donor')),source),
                 errorAt(center(document.querySelector('.rescue-link-focus-rescued')),target));
         }
-        return {samples, ids:[oathEvent.rescuerUnitId,oathEvent.rescuedUnitId]};
+        return {samples, ids:[oathEvent.rescuerUnitId,oathEvent.rescuedUnitId],
+            display:oathHealth(), actual:oathUnits.map(u=>u.hp),
+            from:[oathEvent.rescuerHpBefore,oathEvent.rescuedHpBefore],
+            to:[oathEvent.rescuerHpAfter,oathEvent.rescuedHpAfter]};
     });
     assert.deepEqual(oath.ids,['agrius','marcus']);
     assert.ok(oath.samples.every(error=>error<1),JSON.stringify(oath.samples));
+    assert.deepEqual(oath.display,oath.from,'hold both starting values during the introduction');
+    assert.deepEqual(oath.actual,oath.to,'actual combat state still settles immediately');
     await page.waitForFunction(() => window.delta);
+    await page.waitForFunction(()=>{
+        const [donor,receiver]=oathHealth(),e=oathEvent;
+        return donor<e.rescuerHpBefore-2 && donor>e.rescuerHpAfter+2 &&
+            receiver>e.rescuedHpBefore+2 && receiver<e.rescuedHpAfter-2;
+    });
+    const middle=await page.evaluate(()=>({
+        displayed:oathHealth(), real:oathUnits.map(u=>u.hp),
+        synced:document.querySelector('#selectionHudHpFill').classList.contains('is-timeline-driven')
+    }));
+    assert.ok(middle.synced);
+    assert.deepEqual(middle.real,oath.to);
+    await page.waitForFunction(to=>oathHealth().every((hp,i)=>hp===to[i]),oath.to);
+    assert.ok(await page.evaluate(()=>{
+        const root=document.querySelector('#factionSynergyCinematic');
+        const {rescuerHpBefore:b,rescuerHpAfter:a,rescuedHpBefore:x,rescuedHpAfter:y}=oathEvent;
+        return !root.hidden && deltaCount===1 && delta.damage.value===b-a && delta.healing.value===y-x;
+    }),'reach both final values before the effect closes, without changing or replaying numbers');
     assert.ok(await page.evaluate(() => delta.damage.x===source.x && delta.damage.y===source.y &&
         delta.healing.x===target.x && delta.healing.y===target.y), 'HP texts stay in world space');
-    console.log('✓ Live oath: SVG and both rings track pan and zoom, HP events remain in board units');
+    console.log('✓ Live oath: SVG and both rings track pan and zoom, HP eases only during petal flight; floating values remain unchanged');
 
     // Replay the actual follow-up at the first and last instants of the flight.
     // The test surface has a nonzero offset and changes size between frames.
+    await page.locator('#factionSynergyCinematic').waitFor({state:'hidden'});
     const samples = await page.evaluate(async () => {
         const { createRescueLinkFollowup } = await import('/js/factionSynergyFollowups/rescueLink.js');
         const { createOrbitalSupplyFollowup } = await import('/js/factionSynergyFollowups/orbitalSupply.js');

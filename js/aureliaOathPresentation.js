@@ -5,10 +5,15 @@ import {
     registerFactionSynergyFollowup
 } from './factionSynergyPresentation.js';
 import { createRescueLinkFollowup } from './factionSynergyFollowups/rescueLink.js';
+import { holdAureliaOathHealth } from './aureliaOathHealth.js';
+import { gameState } from './state.js';
 
 registerFactionSynergyFollowup('rescue-link', createRescueLinkFollowup);
 
 export function playAureliaOathPresentation(event) {
-    playFactionSynergyPresentation(event, AURELIA_FACTION_SYNERGY.hero);
+    const accepted=playFactionSynergyPresentation(event, AURELIA_FACTION_SYNERGY.hero);
+    if (accepted && ['rescuerX','rescuerY','rescuedX','rescuedY'].every(key=>Number.isFinite(event?.[key]))) {
+        holdAureliaOathHealth(gameState,event);
+    }
 }
 

@@ -100,6 +100,31 @@ try {
         Object.assign(camera.view,{x:target.tile.x,y:target.tile.y,zoom:2});
         const original={...camera.view};
         const fx=createFinaleFx(s,boss,new AbortController().signal);
+        await window.Howler.ctx.resume();
+        await new Promise(resolve=>{
+            const ready=()=>window.Howler._howls.find(h=>String(h._src).endsWith('/regent-impact.mp3') ||
+                String(h._src).endsWith('sounds/regent-impact.mp3'))?.state()==='loaded';
+            if(ready())return resolve();
+            const timer=setInterval(()=>{if(ready()){clearInterval(timer);resolve();}},25);
+            setTimeout(()=>{clearInterval(timer);resolve();},3500);
+        });
+        const impactHowl=window.Howler._howls.find(h=>String(h._src).endsWith('regent-impact.mp3'));
+        if(impactHowl?.state()!=='loaded')throw Error('The frame-critical sound was not decoded in advance');
+        const realPlay=impactHowl.play;
+        const soundFrames=[];
+        let paintedPhase='';
+        impactHowl.play=function(...args){
+            soundFrames.push(paintedPhase);
+            return realPlay.apply(this,args);
+        };
+        const clipResponse=await fetch('/sounds/regent-impact.mp3');
+        const clip=await window.Howler.ctx.decodeAudioData(await clipResponse.arrayBuffer());
+        const rmsAt=begin=>{
+            const samples=clip.getChannelData(0), start=Math.round(begin*clip.sampleRate);
+            const n=Math.round(.01*clip.sampleRate);
+            return Math.sqrt(samples.slice(start,start+n).reduce((sum,v)=>sum+v*v,0)/n);
+        };
+        const attackRms=rmsAt(0);
         // Inspect the transformed paths: a leader must enter from above the
         // viewport, terminate on this badge, and leave only local arcs behind.
         const observe=(now=800)=>{
@@ -107,7 +132,7 @@ try {
             camera.transform(c);
             const tags=[],paths=[],rings=[],smoke=[];
             let path=[];
-            c.fillText=(g,x)=>{ if(g.includes('王庭禁令')) tags.push([g,x===boss.tile.x]); };
+            c.fillText=g=>tags.push(g);
             c.beginPath=()=>{path=[];};
             const point=(x,y)=>{
                 const m=c.getTransform();
@@ -160,8 +185,12 @@ try {
             const edict=planEdict(boss.tile,target.tile,camera.view);
             const task=fx.chain(target,()=>{hits++;bindGeneral(target,3);});
             const start=performance.now();
+            paintedPhase='P2 charge';
             frame(start+edict.impact-17); const charge=observe();
+            frame(start+edict.impact+6);
+            const beforeFirstPaint=soundFrames.slice();
             const samples=[6,146,311].map(offset=>{
+                paintedPhase=offset===6?'P2 first contact':'P2 echo';
                 frame(start+edict.impact+offset);return observe();
             });
             const framed=[boss,target].every(unit=>{
@@ -179,6 +208,7 @@ try {
             const directPlan=planEdict(boss.tile,target.tile,camera.view);
             settings.screenShake=false;
             let directHits=0;
+            paintedPhase='P2 dropped frame';
             const direct=fx.chain(target,()=>directHits++);
             const directStart=performance.now();
             frame(directStart+directPlan.impact-18);const beforeHit=observe();
@@ -186,6 +216,7 @@ try {
             frame(directStart+directPlan.duration+10);await direct;
             Object.assign(camera.view,original);
             settings.screenShake=true;settings.reducedMotion=true;
+            paintedPhase='P2 reduced motion';
             const quietCast=fx.chain(target,()=>directHits++);
             const quietStart=performance.now();
             frame(quietStart+92); const subdued=observe(),steady=restored();
@@ -243,7 +274,11 @@ try {
                 return x>0&&x<1000&&y>0&&y<750;
             });
             const beforeFlip=castAtMs(PILLAR_IMPACT-21);
+            const beforePillarSound=soundFrames.length;
+            paintedPhase='P3 first contact';
             const landed=castAtMs(PILLAR_IMPACT+8);
+            const firstPillarSound=soundFrames.slice(beforePillarSound);
+            paintedPhase='P3 followthrough';
             const strikes=crossSection(sent);
             const mist=castAtMs(PILLAR_IMPACT+180);
             const overlap=crossSection(sent);
@@ -277,18 +312,26 @@ try {
             frame(quietAt+PILLAR_DURATION+40); await quiet;
             for (const unit of sent) clearRegentPressure(unit);
             return {whisper,charge,framed,edictQA,hits,held,freed,chainRestored,
+                beforeFirstPaint,soundFrames,firstPillarSound,attackRms,
                 early,descent,landed,strikes,framedCast,beforeFlip,mist,overlap,stillHeld,laterOverlap,shaftGone,onlySmoke,
                 clear,events,pillarRestored,still,stationary,noPan,quietEvents,quietUnits,missedEvents,recreated,
                 recreatedUnits,jumpedEvents,overlapDuration:PILLAR_END-PILLAR_IMPACT};
         } finally {
             settings.reducedMotion=reduced;
             window.requestAnimationFrame=originalRAF;
+            impactHowl.play=realPlay;
             fx.dispose();
             relocate(s,boss,initialTile); setPhase(boss,1);
         }
     });
-    assert.deepEqual(cast.charge.tags,[['塞维鲁 · 王庭禁令',true]]);
+    assert.deepEqual(cast.charge.tags,[],'the edict must not paint a skill title');
     assert.ok(cast.whisper && cast.framed && cast.chainRestored);
+    assert.equal(cast.beforeFirstPaint.length,0,'no sound from animation logic before the bolt paints');
+    assert.deepEqual(cast.soundFrames.slice(0,1),['P2 first contact']);
+    assert.ok(!cast.soundFrames.includes('P2 echo'),'echoes must not repeat the explosion');
+    assert.deepEqual(cast.firstPillarSound,['P3 first contact']);
+    assert.ok(cast.attackRms>.045,'the actual decoded cue has no quiet lead-in');
+    console.log('✓ P2/P3: decoded explosion starts on first contact paint, with no charge or repeat echo cue');
     const qa=cast.edictQA,[main,echo,last]=qa.samples;
     assert.ok(qa.direct<=80 && qa.reframe<=180);
     assert.ok(!cast.charge.count && !cast.charge.leader && !qa.beforeHit.leader);
