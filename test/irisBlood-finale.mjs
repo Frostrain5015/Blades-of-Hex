@@ -17,6 +17,19 @@ try {
         errors.push(r.status()+' '+r.url());});
     const scene=async id=>{await p.waitForSelector('.iris-theatre[data-scene="'+id+'"][data-cut]');await p.waitForFunction(()=>!document.querySelector('.iris-theatre-curtain'));};
     const theatreCount=()=>p.locator('.iris-theatre').count();
+    const objective=async(id,title,detail,status='active')=>{
+        const row=p.locator('#missionGroups [data-objective="'+id+'"]');
+        await row.waitFor();
+        assert.equal(await row.locator('h4').innerText(),title);
+        assert.equal(await row.locator('p').innerText(),detail);
+        assert.equal(await row.getAttribute('data-status'),status);
+        assert.equal(await row.locator('.mission-reward').count(),0);
+    };
+    const openObjectives=()=>p.locator('#campaignObjectiveHud').click();
+    const closeObjectives=async()=>{
+        await p.locator('#missionClose').click();
+        await p.locator('#campaignObjectivePanel').waitFor({state:'hidden'});
+    };
     const bossMusicPlaying=()=>p.evaluate(()=>window.Howler?._howls.some(howl=>
         typeof howl._src==='string' && howl._src.endsWith('sounds/iris-finale-bgm.mp3') && howl.playing()) ?? false);
     const skip=()=>p.locator('.iris-theatre .skip').click();
@@ -124,6 +137,12 @@ try {
     for(let i=0;i<3;i++)await next();
     await ready();
     assert.equal(await stars(),0);
+    await openObjectives();
+    await objective('throne','击败塞维鲁','塞维鲁仍然在负隅顽抗，率领王国军彻底击败他。');
+    await objective('treasury','攻占王室御库','夺回被塞维鲁窃取的王室国库以获取额外战斗资金。');
+    assert.equal(await p.locator('#missionGroups .mission-entry').count(),2);
+    assert.doesNotMatch(await p.locator('#missionGroups').innerText(),/18 回合|保护佩特拉|★/);
+    await closeObjectives();
     assert.deepEqual(await p.evaluate(async()=>{
         const {isFriendly}=await import('/rules/diplomacy.js');
         return [s.factions.petra.controller,s.factions.petra.flagUrl,at(-5,4).camp.id,
@@ -184,6 +203,7 @@ try {
         return [first-prior,s.playerGold.crown-first];
     });
     assert.deepEqual(treasury,[15,0]);
+    assert.deepEqual(await p.evaluate(()=>s.objectiveStates),{throne:'active',treasury:'completed',petra:'hidden'});
     assert.equal(await hit(),false);
     await scene('throne');
     const p2=await p.evaluate(()=>[find('severus').hp,find('severus').tile===at(6,0),guardReport(2)]);
@@ -272,6 +292,12 @@ try {
     });
     await talk();
     await round(5);
+    await openObjectives();
+    await objective('treasury','攻占王室御库','夺回被塞维鲁窃取的王室国库以获取额外战斗资金。','completed');
+    await objective('petra','保护佩特拉盟军','卡托正在努力防守王室圣堂，记得对盟友伸出援手。');
+    assert.equal(await p.locator('#missionGroups .mission-entry').count(),3);
+    assert.doesNotMatch(await p.locator('#missionGroups').innerText(),/18 回合|★/);
+    await closeObjectives();
     assert.deepEqual(await p.evaluate(()=>{
         const u=find('ambush-chapel-0');
         return [s._campaignFlags.has('ambush:chapel:0')&&!s._campaignFlags.has('ambush:chapel:1'),find('marcus').tile===at(-3,4),
@@ -330,9 +356,12 @@ try {
     await finishCredits();
     await ready();
     assert.equal(await theatreCount(),0);
-    assert.deepEqual(await p.evaluate(()=>s.objectiveStates),{throne:'completed',chapel:'failed',time:'failed'});
+    assert.deepEqual(await p.evaluate(()=>s.objectiveStates),{throne:'completed',treasury:'completed',petra:'failed'});
     assert.equal(await stars(),1);
     assert.equal(await p.locator('#campaignResultStars').innerText(),'★☆☆');
+    assert.match(await p.locator('#campaignResultObjectives').innerText(),/✓ 攻占王室御库/);
+    assert.match(await p.locator('#campaignResultObjectives').innerText(),/◇ 保护佩特拉盟军/);
+    assert.doesNotMatch(await p.locator('#campaignResultObjectives').innerText(),/18 回合/);
     assert.deepEqual(errors,[]);
     console.log('✓ the last hit neutralizes surviving guards and recolors the full palace before the three epilogues');
 
@@ -452,12 +481,13 @@ try {
         assert.ok(!(await p.locator('.iris-theatre article p').innerText()).includes('卡托'));
         assert.equal(await stars(),catoFirst?1:2);
         await noReport();
-        assert.deepEqual(await p.evaluate(()=>s.objectiveStates),{throne:'completed',chapel:'completed',time:'completed'});
+        assert.deepEqual(await p.evaluate(()=>s.objectiveStates),{throne:'completed',treasury:'failed',petra:'hidden'});
         for(const id of ['dawn','investiture','tomb']) {await scene(id);await skip();}
         await finishCredits();
         await ready();
         assert.equal(await stars(),2);
         assert.equal(await p.locator('#campaignResultStars').innerText(),'★★☆');
+        assert.doesNotMatch(await p.locator('#campaignResultObjectives').innerText(),/18 回合|保护佩特拉/);
         assert.match(await p.locator('#campaignResultText').innerText(),/卡托阵亡，扣除一星/);
         assert.equal(await theatreCount(),0);
     }

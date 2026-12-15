@@ -4,7 +4,7 @@ import { gameState } from '../../../js/state.js';
 import { DECK_COMPOSITION } from '../../../rules/constants.js';
 import { syncCityHpMirrors } from '../../../rules/citySiege.js';
 import { IRIS_BLOOD_ID, IRIS_BLOOD_STORAGE_KEY } from './chronicle.js';
-import { IRIS_FINALE_LEADERS, IRIS_FINALE_DEFEAT_CONDITION, applyCatoPenalty } from './finaleConditions.js';
+import { IRIS_FINALE_LEADERS, applyCatoPenalty, finaleStars } from './finaleConditions.js';
 import { createFinaleFlow } from './finaleFlow.js';
 import { prepareKing } from './royal.js';
 import { buildPalacePartitions } from './palaceWalls.js';
@@ -20,10 +20,13 @@ const unit = (id,type,camp,q,r,rank,specializationKey,storyCommander) =>
     ({id,type,camp,q,r,rank,specializationKey,storyCommander});
 const watch = (id,q,r) => unit(id,'infantry','guard',q,r,2,'garrisonInfantry');
 const regular = (id,type,q,r,specializationKey) => unit(id,type,'crown',q,r,2,specializationKey);
-const conditions = [
-    {id:'chapel',text:'【王室圣堂】立足点全程未失守'},
-    {id:'time',text:'18 回合内结束战斗'}
-].map(o => ({...o,when:[{kind:'objectiveStatusIs',objective:o.id,status:'completed'}]}));
+const objectives = {
+    throne:{title:'击败塞维鲁',detail:'塞维鲁仍然在负隅顽抗，率领王国军彻底击败他。',main:true,active:true},
+    treasury:{title:'攻占王室御库',detail:'夺回被塞维鲁窃取的王室国库以获取额外战斗资金。',main:false,active:true},
+    petra:{title:'保护佩特拉盟军',detail:'卡托正在努力防守王室圣堂，记得对盟友伸出援手。',main:false,active:false}
+};
+const optionals = Object.entries(objectives).filter(([,task])=>!task.main)
+    .map(([id,task])=>({id,text:task.title,when:[{kind:'objectiveStatusIs',objective:id,status:'completed'}]}));
 
 const scenario = scenarioFromConfig({
     id:'iris-16', displayId:'16', title:'王冠之重', chronicleId:IRIS_BLOOD_ID, seed:0x1616,
@@ -85,21 +88,18 @@ const scenario = scenarioFromConfig({
         unit('north-gun','archer','guard',4,-2,2,'fieldGun'),
         unit('south-gun','archer','guard',4,2,2,'fieldGun')
     ],
-    objectives:{
-        throne:{title:'击败塞维鲁',detail:'北侧回廊守军较少，可绕过外廷正面。夺取王室御库可削弱增援。阿德里安可以治疗并解除友军控制。'+IRIS_FINALE_DEFEAT_CONDITION,main:true,active:true},
-        chapel:{title:conditions[0].text,detail:'卡托留守圣堂。佩特拉先协助东进，遇骑兵突袭后撤回守卫圣堂。',active:true,main:false},
-        time:{title:conditions[1].text,detail:'超过 18 回合仍可完成任务。',active:true,main:false}
-    },
-    optionalObjectives:conditions,
-    result:{eliminateEnemy:false,winText:'塞维鲁在第三阶段阵亡，王军获胜。',
-        loseText:'王军未能击败塞维鲁。',starRules:conditions.map(o=>({when:o.when,label:o.text}))}
+    objectives,
+    optionalObjectives:optionals,
+    result:{eliminateEnemy:false,winText:'塞维鲁在第三阶段阵亡，王军获胜。',loseText:'王军未能击败塞维鲁。'}
 },{storageKey:IRIS_BLOOD_STORAGE_KEY});
 
 export default {
     ...scenario,
     battleBgm: 'iris_finale_bgm',
     calculateResult(victory, api) {
-        return applyCatoPenalty(scenario.calculateResult(victory, api), gameState._campaignFlags);
+        const result=scenario.calculateResult(victory,api), flags=gameState._campaignFlags;
+        const visible=result.optionals.filter(task=>gameState.objectiveStates[task.id]!=='hidden');
+        return applyCatoPenalty({...result,optionals:visible,stars:finaleStars(victory,flags)},flags);
     },
     resultText(victory, res, reason) {
         const text = scenario.resultText(victory, res, reason);

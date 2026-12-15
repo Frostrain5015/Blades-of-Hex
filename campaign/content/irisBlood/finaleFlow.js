@@ -12,7 +12,7 @@ import { spawnRecruitEffect } from '../../../js/effects.js';
 import { playSound, stopBattleBGM } from '../../../js/audio.js';
 import { getRound } from '../../../rules/turns.js';
 import { scenes, battleLines, afterCatoFalls } from './finaleScript.js';
-import { IRIS_FINALE_REQUIRED_LEADERS, CATO_FALLEN } from './finaleConditions.js';
+import { IRIS_FINALE_REQUIRED_LEADERS, CATO_FALLEN, CHAPEL_LOST, FINISHED_IN_TIME } from './finaleConditions.js';
 import { playTheatre } from './theatre.js';
 import { animate, createSequence, delay } from './sequence.js';
 import { settings } from '../../../js/settingsRuntime.js';
@@ -182,8 +182,9 @@ export function createFinaleFlow(state,api) {
             clearselection();
             fx.reset({keepView:true});
             status('throne','completed');
-            if(state.objectiveStates.chapel!=='failed')status('chapel','completed');
-            status('time',inTime?'completed':'failed');
+            if(inTime)state._campaignFlags.add(FINISHED_IN_TIME);
+            if(state.objectiveStates.treasury==='active')status('treasury','failed');
+            if(state.objectiveStates.petra==='active')status('petra','completed');
             epilogue.run(async closingSignal => {
                 const camera=state._campaignCamera, from={...camera.view};
                 const reduced=settings.reducedMotion || globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -356,6 +357,10 @@ export function createFinaleFlow(state,api) {
         const ambushes=springPalaceAmbushes(state,state._campaignFlags,spawn,boss._regentPhase,frontier);
         // Do not stack a paid barracks muster on top of a scripted arrival.
         const sent=ambushes.length ? [] : reinforceWings(state,spawn);
+        if (state.objectiveStates.petra==='hidden' && (ambushes.some(wave=>wave.key==='chapel') || sent.some(u=>u._chapelRaid))) {
+            const canProtect=api.findUnit('cato')?.hp>0 && (chapel.camp===petra() || chapel.camp===crown());
+            status('petra',canProtect?'active':'failed');
+        }
         for (const {key,units} of ambushes) {
             for(const {tile} of units)spawnRecruitEffect(tile.x,tile.y);
             logMessage(key==='chapel'?'近卫骑兵从南翼杀出，直扑王室圣堂。':'皇家近卫 · 潜伏部队突然现身');
@@ -438,7 +443,6 @@ export function createFinaleFlow(state,api) {
         },
         onTurnStarted({campKey}) {
             if(!valid())return;
-            if(getRound(state)>18)status('time','failed');
             if(campKey==='petra' && !defeated)sequence.run(petraTurn,{allowInspection:true});
             if(campKey==='guard' && !defeated)sequence.run(guardTurn,{allowInspection:true});
         },
@@ -466,6 +470,7 @@ export function createFinaleFlow(state,api) {
                 // even if the same attack has already killed the phase-3 boss.
                 if(state._campaignFlags.has(CATO_FALLEN))return;
                 state._campaignFlags.add(CATO_FALLEN);
+                if(state.objectiveStates.petra==='active')status('petra','failed');
                 logMessage('卡托阵亡 · 胜利时扣一星，最低一星。');
                 if(!defeated) {
                     catoReactionPending=true;
@@ -489,8 +494,12 @@ export function createFinaleFlow(state,api) {
         },
         onCityCaptured({cityTile,camp}) {
             if(!valid())return;
-            if(cityTile===chapel && camp!==petra() && camp!==crown())status('chapel','failed');
+            if(cityTile===chapel && camp!==petra() && camp!==crown()) {
+                state._campaignFlags.add(CHAPEL_LOST);
+                if(state.objectiveStates.petra==='active')status('petra','failed');
+            }
             if(cityTile===at(state,-1,-4) && takeTreasury(state,state._campaignFlags)) {
+                status('treasury','completed');
                 const text='王室御库 · 缴获战时军费 +$'+TREASURY_REWARD;
                 notify(text,'info');logMessage(text);playSound('goldEarn');updateUI();
             }

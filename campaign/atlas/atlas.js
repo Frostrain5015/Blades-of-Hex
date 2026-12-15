@@ -168,7 +168,7 @@ function start() {
     const equipment = available.length ? medalSummary() + '<div class="prebattle-medals">' +
         available.map(a => medalButton(a, false)).join('') + '</div>' : '<p>暂未获授勋章</p>';
     modal('<h2 id="dialogTitle">' + q.code + '　' + q.title + '</h2><p>' + q.meta.theme + '　·　战前简报</p>' +
-        (q.story ? '<p>' + q.story + '</p>' : '') + '<h3>主要军事目标</h3><p>' + q.goal + '</p><h3>三星评定</h3>' +
+        (q.story ? '<p>' + q.story + '</p>' : '') + '<h3>主要军事目标</h3><p>' + q.goal + '</p><h3>' + (q.starHeading || '三星评定') + '</h3>' +
         q.stars.map(s => '<div class="criterion">★　' + s + '</div>').join('') +
         '<h3>出战勋章配置</h3>' + equipment +
         '<button class="cta" data-launch="' + q.meta.id + '">' + (cleared(selection) ? '重新出战' : '出战') + '</button>');

@@ -101,9 +101,10 @@ try {
     await page.click('#enter');
     await page.click('#enter');
     const brief = await page.locator('#drawer').innerText();
-    for (const line of ['击败第三阶段的塞维鲁', '【王室圣堂】立足点全程未失守', '18 回合内结束战斗']) {
+    for (const line of ['击败第三阶段的塞维鲁', '【王室圣堂】立足点全程未失守', '已公开的星级条件']) {
         assert.ok(brief.includes(line), line);
     }
+    assert.doesNotMatch(brief,/18\s*回合/);
     assert.equal(await page.locator('[data-launch="iris-16"]').count(), 1);
     await wear(1);
     await wear(17);

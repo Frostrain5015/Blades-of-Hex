@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    CATO_FALLEN, IRIS_FINALE_LEADERS, IRIS_FINALE_REQUIRED_LEADERS, applyCatoPenalty
+    CATO_FALLEN, CHAPEL_LOST, FINISHED_IN_TIME, IRIS_FINALE_LEADERS, IRIS_FINALE_REQUIRED_LEADERS, applyCatoPenalty, finaleStars
 } from '../campaign/content/irisBlood/finaleConditions.js';
 import { afterCatoFalls, battleLines, scenes } from '../campaign/content/irisBlood/finaleScript.js';
 
@@ -22,6 +22,15 @@ test('实际阵亡仅扣一次；圣堂、时限仍独立判断，胜利保底�
         assert.equal(scored.completedOptionalObjectives, ids);
         assert.equal(applyCatoPenalty(scored, flags), scored);
     }
+});
+
+test('隐蔽的星级判定与任务成功数无关', () => {
+    assert.equal(finaleStars(true,new Set([FINISHED_IN_TIME])),3);
+    assert.equal(finaleStars(true,new Set(['treasury',FINISHED_IN_TIME])),3);
+    assert.equal(finaleStars(true,new Set(['treasury'])),2);
+    assert.equal(finaleStars(true,new Set([FINISHED_IN_TIME,CHAPEL_LOST])),2);
+    assert.equal(finaleStars(true,new Set(['treasury',CHAPEL_LOST])),1);
+    assert.equal(finaleStars(false,new Set([FINISHED_IN_TIME])),0);
 });
 
 test('阵亡分支三句战中对白，卡托不再应答、立于殿前或监印；重试不受影响', () => {
