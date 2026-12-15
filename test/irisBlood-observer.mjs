@@ -105,9 +105,7 @@ try {
     await camera('guard',-18);
     await inspect('severus');
     assert.match(await page.locator('#selectionHudTitle').innerText(),/摄政府/);
-    await page.locator('#selectionEffectButtons [data-ability-key*="regency"]').click({timeout:2500});
-    assert.match(await page.locator('#boardDetailTitle').innerText(),/摄政余威/);
-    await page.locator('#boardDetailClose').click();
+    assert.equal(await page.locator('#selectionEffectButtons [data-ability-key*="regency"]').count(),0);
     await buttons();
     const card = await page.locator('#cardCanvas').boundingBox();
     const gold = await page.evaluate(()=>s.playerGold.crown);

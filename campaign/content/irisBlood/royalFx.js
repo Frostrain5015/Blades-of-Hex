@@ -4,13 +4,12 @@ import { getUnitVisualPos } from '../../../js/unitRenderer.js';
 import { drawAureliaEmblem } from '../../../js/unitBadgeRenderer.js';
 import { buildPlayableHexRange } from '../../../js/rendering/hexRegionContours.js';
 import { strokeHexRegionContours } from '../../../js/targetingPreviewRenderer.js';
-import { crossedChains, gear } from './edictFx.js';
+import { drawParalysis } from './edictFx.js';
 import { drawOrderGround, drawRoyalOrder } from './royalOrderFx.js';
 
 export const TAU = Math.PI*2;
 export const clamp = x => Math.max(0,Math.min(x,1));
 export const gold = '#ffe885';
-export const purple = '#9d4edd';
 
 export function polygon(c,x,y,r,n=6,phase=-Math.PI/2) {
     c.beginPath();
@@ -75,11 +74,10 @@ export function royalLayers(state,adrian,effect,canGiveOrder) {
             c.save();
             for (const tile of state.tiles) {
                 const target=tile.unit;
-                if (target?._irisLock) gear(c,tile,now);
                 if (!selected || !target || !canGiveOrder(state,adrian,target)) continue;
                 polygon(c,tile.x,tile.y,H);
                 c.strokeStyle=gold;c.lineWidth=3.2;c.shadowBlur=11;c.shadowColor=gold;c.stroke();c.shadowBlur=0;
-                if (target._irisLock || target._imprisoned) {
+                if (target._irisLock || target._imprisoned || target._irisRegencyCamp) {
                     polygon(c,tile.x,tile.y-42-pulse*5,9,3,Math.PI/2);c.fillStyle=gold;c.fill();
                 }
             }
@@ -90,8 +88,8 @@ export function royalLayers(state,adrian,effect,canGiveOrder) {
             c.save();
             for (const tile of state.tiles) {
                 const target = tile.unit;
-                if (target?._irisLock && !target._chainFalling) {
-                    crossedChains(c,getUnitVisualPos(target));
+                if (target?._irisLock && !target._edictCasting && !target._campaignHidden) {
+                    drawParalysis(c,getUnitVisualPos(target),now);
                 }
             }
             if (order) drawRoyalOrder(c,order);

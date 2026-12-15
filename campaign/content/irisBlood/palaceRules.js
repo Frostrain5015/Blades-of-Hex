@@ -6,11 +6,11 @@ import { UNIT_CONFIG } from '../../../rules/units.js';
 export const TREASURY_REWARD = 15;
 export const PHASES = Object.freeze([
     null,
-    {name:'摄政余威',ability:'蛊惑人心',bonus:30,guards:[]},
-    {name:'宫门铁律',ability:'王庭禁令',bonus:60,guards:[
+    {name:'摄政余威',ability:'蛊惑人心',maxHp:400,guards:[]},
+    {name:'宫门铁律',ability:'王庭禁令',maxHp:500,guards:[
         ['infantry','garrisonInfantry',2],['archer','fieldGun',2]
     ]},
-    {name:'孤臣攻心',ability:'紫旌夺心',bonus:90,guards:[
+    {name:'孤臣攻心',ability:'紫旌夺心',maxHp:600,guards:[
         ['cavalry','heavyCavalry',3],['archer','fieldGun',2]
     ]}
 ]);
@@ -28,11 +28,14 @@ function drawTargets(pool,count,rng) {
 export function setPhase(boss,number,{refill=true}={}) {
     const phase = PHASES[number];
     boss._regentPhase = number;
-    boss.maxHp = Math.round(boss._regentBaseHp*(100+phase.bonus)/100);
+    boss.maxHp = phase.maxHp;
     if (refill) boss.hp = boss.displayHp = boss.maxHp;
-    boss._campaignEffects = boss._campaignEffects.filter(e=>e.id!=='regency');
-    boss._campaignEffects.push({id:'regency',name:phase.name,emoji:'⚜️',
-        desc:'第 '+number+' 阶段 · '+phase.ability+'。生命上限 +'+phase.bonus+'%。'});
+}
+
+const PRESSURE = 'regent-pressure';
+function canBeTurned(state,unit) {
+    return unit?.hp>0 && (unit.camp===state.factions.crown || unit.camp===state.factions.petra)
+        && unit.id!=='adrian' && unit.id!=='cato' && !unit._constructionScaffold && !unit._engineerScaffold;
 }
 
 export function selectTargets(state,boss) {
@@ -47,11 +50,35 @@ export function selectTargets(state,boss) {
         return drawTargets(fresh.length ? fresh : mobile,1,state.rng);
     }
     if (boss._regentPhase === 3) {
-        const regular=opponents.filter(u=>!u.isCommanderUnit && !u.config?.building && !u._constructionScaffold);
-        if (regular.length) return drawTargets(regular,1,state.rng);
+        const pool=opponents.filter(u=>canBeTurned(state,u));
+        return drawTargets(pool,pool.length>1 ? 1+state.rng.int(2) : pool.length,state.rng);
     }
-    const generals=opponents.filter(u=>['agrius','marcus','cato'].includes(u.id));
-    return drawTargets(generals,1,state.rng);
+    return [];
+}
+
+// The smoke marks the victims first. Only the reveal transfers command, not
+// the city they stand in: this is a reversible status, not a city capture.
+export function markRegentPressure(state,unit) {
+    if (!canBeTurned(state,unit) || unit._campaignEffects.some(e=>e.id===PRESSURE)) return;
+    unit._campaignEffects.push({id:PRESSURE,name:'摄政威压',emoji:'🔮',
+        desc:'受塞维鲁控制，为摄政府作战。阿德里安可在 3 格内以【真王敕令】唤回这支部队。'});
+}
+
+export function turnToRegent(state,unit) {
+    if (!canBeTurned(state,unit) || !unit._campaignEffects.some(e=>e.id===PRESSURE)) return;
+    unit._irisRegencyCamp=unit.camp;
+    unit.camp=state.factions.guard;
+    unit.morale=2;
+    unit.moralePenaltyUntil=unit.moraleBoostUntil=0;
+    unit.canAct=state.currentCamp===unit.camp && !unit._imprisoned && unit._campaignCanAct!==false;
+}
+
+export function clearRegentPressure(unit) {
+    unit._campaignEffects=unit._campaignEffects.filter(e=>e.id!==PRESSURE);
+    if (unit._irisRegencyCamp) {
+        unit.camp=unit._irisRegencyCamp;
+        delete unit._irisRegencyCamp;
+    }
 }
 
 export function lowerMorale(state,target,value) {

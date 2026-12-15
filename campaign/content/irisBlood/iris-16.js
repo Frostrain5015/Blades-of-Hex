@@ -61,7 +61,7 @@ const scenario = scenarioFromConfig({
     units:[
         unit('adrian','infantry','crown',-8,0,0,null,'adrian'),
         unit('marcus','cavalry','crown',-7,0,4,'heavyCavalry','marcus'),
-        unit('agrius','infantry','crown',-7,-1,4,'assaultInfantry','agrius'),
+        unit('agrius','cavalry','crown',-7,-1,4,'lightCavalry','agrius'),
         unit('cato','archer','petra',-5,4,3,'fieldGun','cato'),
         // North column: infantry screen, artillery and cavalry towards the treasury.
         regular('crown-north-assault','infantry',-7,-3,'assaultInfantry'),
@@ -77,7 +77,7 @@ const scenario = scenarioFromConfig({
         unit('petra-chapel-screen','infantry','petra',-6,4,2,'garrisonInfantry'),
         unit('petra-chapel-gun','archer','petra',-6,5,2,'fieldGun'),
         unit('petra-chapel-horse','cavalry','petra',-7,5,2,'heavyCavalry'),
-        unit('severus','infantry','guard',0,0,4,'garrisonInfantry','severus'),
+        unit('severus','archer','guard',0,0,4,'fieldGun','severus'),
         watch('outer-watch',-2,0), watch('treasury-watch',-1,-4),
         // The treasury watch is the only opening mobile-body blocker along the northern gallery.
         watch('reserve-line-south',0,2),
@@ -147,7 +147,6 @@ export default {
                 unit._scenarioBaseDefenseAdd = .25;
                 unit._rebuildRankProfile({adjustResources:false});
                 unit._royalBadge = 'regent';
-                unit._regentBaseHp = unit.maxHp;
                 setPhase(unit,1);
             }
         }

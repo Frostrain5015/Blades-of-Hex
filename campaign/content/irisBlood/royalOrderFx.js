@@ -4,7 +4,7 @@ import { BOARD_RULES } from '../../../rules/constants.js';
 import { settings } from '../../../js/settingsRuntime.js';
 import { drawAureliaEmblem } from '../../../js/unitBadgeRenderer.js';
 import { quietSky as still } from './skyFlight.js';
-import { crossedChains } from './edictFx.js';
+import { drawParalysis } from './edictFx.js';
 
 const H = BOARD_RULES.hexSize;
 const TAU = Math.PI*2;
@@ -101,32 +101,15 @@ function iris(c,t,quiet) {
     c.restore();
 }
 
-export function chainJitter(order) {
-    if (!order?.locked || still() || order.elapsed>=shatter) return 0;
-    const strength=phase(order.elapsed,0,65);
-    return Math.sin(order.elapsed*.092)*4.3*strength;
-}
-
-// The rule has already removed the lock; draw a short-lived afterimage
-// so the two diagonals can still shatter into nine motes apiece.
-function breakChains(c,order) {
-    const half=H*Math.sqrt(3)/2;
+// The order has already cleared the rule. Let the gold front drain the
+// residual current, then release motes from the two sides of the badge.
+function discharge(c,order) {
     const t=order.elapsed;
     const rise=phase(t,shatter,ORDER_DURATION);
     c.save();
     if (t<shatter) {
-        const reach=phase(t,0,shatter);
-        c.globalAlpha*=1-.56*reach;
-        crossedChains(c,{x:0,y:0},1,chainJitter(order));
-        c.globalAlpha*=reach;
-        c.lineCap='round';
-        for (const sign of [-1,1]) {
-            c.beginPath();
-            c.moveTo(-half*reach,-sign*H*.5*reach);
-            c.lineTo(half*reach,sign*H*.5*reach);
-            c.strokeStyle='#ffcd4da6'; c.lineWidth=6.5; c.stroke();
-            c.strokeStyle='#fff5cf'; c.lineWidth=2; c.stroke();
-        }
+        c.globalAlpha*=1-phase(t,0,shatter);
+        drawParalysis(c,{x:0,y:0},t,false);
     } else {
         const count=Math.round(9*Math.min(1,Math.max(0,settings.particleDensity)));
         c.globalAlpha*=(1-rise*rise);
@@ -134,8 +117,8 @@ function breakChains(c,order) {
             for (let i=0;i<count;i++) {
                 const f=count===1?0:i*2/(count-1)-1;
                 const seed=i*7.71+sign*2.9;
-                const x=half*f*(1+.66*open(rise))+Math.sin(seed+rise*5)*13*rise;
-                const y=sign*H*.5*f-(83+37*Math.sin(seed))*rise;
+                const x=sign*22*Math.cos(f*1.19)*(1+.66*open(rise))+Math.sin(seed+rise*5)*13*rise;
+                const y=22*Math.sin(f*1.19)-(83+37*Math.sin(seed))*rise;
                 const r=(2.7+.61*Math.cos(seed))*(1-.76*rise);
                 c.beginPath(); c.ellipse(x,y,r*.76,r*1.55,seed*(1-rise),0,TAU);
                 c.fillStyle=i%2?'#fffbd7':'#ffd45b'; c.fill();
@@ -190,7 +173,7 @@ export function drawRoyalOrder(c,order) {
     c.save();
     c.translate(target.tile.x,target.tile.y);
     iris(c,t,quiet);
-    if (locked && !quiet) breakChains(c,order);
+    if (locked && !quiet) discharge(c,order);
     renewed(c,t,quiet,oath);
     c.restore();
 }

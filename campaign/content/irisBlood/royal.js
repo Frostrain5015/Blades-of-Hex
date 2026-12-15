@@ -5,7 +5,10 @@ import { getRoundIndex } from '../../../rules/turns.js';
 import { on, emit } from '../../../js/eventBus.js';
 import { playSound } from '../../../js/audio.js';
 import { updateUI, logMessage } from '../../../js/state.js';
+import { invalidateBoard } from '../../../js/config.js';
+import { recalcAllFlankingMorale } from '../../../js/gameLogic.js';
 import { animate, createSequence } from './sequence.js';
+import { clearRegentPressure } from './palaceRules.js';
 import { royalLayers } from './royalFx.js';
 import { ORDER_DURATION } from './royalOrderFx.js';
 
@@ -23,7 +26,7 @@ export function prepareKing(adrian) {
     adrian._campaignNoCounter = true;
     adrian._campaignUnitPassive={
         id:'royal-order', name:'真王敕令', emoji:'⚜️',
-        desc:'为 3 格内一支友军恢复 33% 最大生命与全部行动力，并解除禁锢。阿德里安不能普攻。'
+        desc:'为 3 格内一支友军恢复 33% 最大生命与全部行动力，解除禁锢。也可解除【摄政威压】，唤回倒戈的部队。阿德里安不能普攻。'
     };
 }
 
@@ -50,14 +53,13 @@ export function canGiveOrder(state,adrian,target) {
         && adrian.morale > 0 && adrian.camp === state.currentCamp && !adrian.isNewRecruit
         && target && target !== adrian && target.hp > 0 && !target._constructionScaffold
         && !target._engineerScaffold && target._campaignCanAct !== false
-        && allied(state,adrian,target) && range(adrian,target) <= 3);
+        && isFriendly(state,adrian.camp,target._irisRegencyCamp || target.camp) && range(adrian,target) <= 3);
 }
 
-export function bindGeneral(target, turns, confused = false) {
+export function bindGeneral(target, turns) {
     if (!target._irisLock) target._irisMoveBefore = target._campaignCanMove;
     target._campaignCanMove = false;
     target._irisLock = turns;
-    target._irisConfused = confused;
     updateLock(target);
 }
 
@@ -71,7 +73,6 @@ function updateLock(target) {
         target._campaignCanMove = target._irisMoveBefore;
         delete target._irisLock;
         delete target._irisMoveBefore;
-        delete target._irisConfused;
     }
 }
 
@@ -79,14 +80,20 @@ export function tickPalaceLocks(state, camp) {
     // Decrement only AFTER the restrained side had its playable turn, not
     // when the opponent moves or when generic one-turn prison cards expire.
     for (const target of living(state)) {
-        if (target.camp !== camp || !target._irisLock) continue;
+        if ((target._irisRegencyCamp || target.camp) !== camp || !target._irisLock) continue;
         target._irisLock--;
         updateLock(target);
     }
 }
 
 export function releaseOrder(state,adrian,target) {
-    const secondAction = !target.canAct || target.movedThisTurn || !!target._irisLock || target._imprisoned;
+    const secondAction = !target.canAct || target.movedThisTurn || !!target._irisLock || target._imprisoned || !!target._irisRegencyCamp;
+    if (target._irisRegencyCamp) {
+        clearRegentPressure(target);
+        refreshRoyalAura(state);
+        recalcAllFlankingMorale();
+        invalidateBoard();
+    }
     if (target._irisLock) {
         target._irisLock = 0;
         updateLock(target);
@@ -118,6 +125,7 @@ export function enableRoyal(state, sequence = createSequence(state)) {
         if (state.gameOver || sequence.signal.aborted || state._campaignInputLock || !canGiveOrder(state,unit,target)) return false;
         // Reserve input before heal() dispatches its synchronous events. Only
         // the petals and the image of the broken lock remain on the timeline.
+        const recalled = !!target._irisRegencyCamp;
         const order = effect.order = {target,elapsed:0,locked:!!target._irisLock};
         sequence.run(async signal => {
             try {
@@ -127,6 +135,7 @@ export function enableRoyal(state, sequence = createSequence(state)) {
         order.oath = releaseOrder(state,unit,target);
         playSound('heal');
         logMessage('【真王敕令】' + (target.commanderName || target.config.name)
+            + (recalled ? '解除【摄政威压】，重归'+target.camp.name+'，' : '')
             + (order.locked ? '解除禁锢，' : '') + '恢复生命与行动力' + (order.oath ? '，获得鸢尾花的加护' : ''));
         emit('input:commanderSkillUsed',{unit,target,skill:'royal-order',round:getRoundIndex(state)});
         updateUI();

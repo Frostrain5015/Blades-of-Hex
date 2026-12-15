@@ -60,8 +60,7 @@ try {
                 const { endTurn }=await import('/js/gameLogic.js');
                 const boss=find('severus'), throne=boss.tile;
                 const walk=palaceWalkDistances(state.tileMap,state._campaignBlockedEdges,throne);
-                const tile=state.tiles.find(t=>!t.unit&&!t.isCity&&hexDistance(t,throne)===2&&walk.get(t)===2
-                    && state.tiles.some(n=>!n.unit&&walk.get(n)===1&&hexDistance(n,t)===1));
+                const tile=state.tiles.find(t=>!t.unit&&!t.isCity&&hexDistance(t,throne)===2&&walk.get(t)===2);
                 if(!tile)throw Error('Pressure test requires a two-hex approach');
                 const artillery=new Unit('archer',state.factions.crown,tile,false,'regent-pressure-probe');
                 artillery.godMode=true;
@@ -73,14 +72,13 @@ try {
                 });
                 on('match:unitMoved',({unit})=>{if(unit===boss)regentOrders.push(['move',hexDistance(unit.tile,throne)]);});
                 on('match:combatResolved',({attackerId,defenderId})=>{
-                    if(attackerId===boss.id&&defenderId===artillery.id)regentOrders.push(['attack',1]);
+                    if(attackerId===boss.id&&defenderId===artillery.id)regentOrders.push(['attack',hexDistance(boss.tile,artillery.tile)]);
                 });
                 void endTurn({skipConfirmation:true});
             });
             await page.waitForFunction(()=>irisState.turnCounter>=3&&irisState.currentCamp===irisState.factions.crown&&!irisState._campaignSequence);
             const orders=await page.evaluate(()=>regentOrders);
-            assert.ok(orders.some(([kind,distance])=>kind==='move'&&distance<=2),JSON.stringify(orders));
-            assert.ok(orders.some(([kind])=>kind==='attack'),JSON.stringify(orders));
+            assert.deepEqual(orders,[['attack',2]],'Severus counters a two-hex artillery threat without walking into melee');
         }
     }
     await win();

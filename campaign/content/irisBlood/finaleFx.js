@@ -6,9 +6,10 @@ import { drawUnitBadge, UNIT_BADGE_CENTER_Y, UNIT_BADGE_RADIUS } from '../../../
 import { settings } from '../../../js/settingsRuntime.js';
 import { getUnitVisualPos } from '../../../js/unitRenderer.js';
 import { animate } from './sequence.js';
-import { TAU, clamp, gold, purple, polygon, flower, ring } from './royalFx.js';
+import { TAU, clamp, gold, polygon, ring } from './royalFx.js';
 import { quietSky, skyFrame, skyPass, drawSkyRay } from './skyFlight.js';
 import { planEdict, edictFrame, drawEdict, EDICT_IMPACT, EDICT_DURATION } from './edictFx.js';
+import { planWave, drawRegencyWave, WAVE_RELEASE, SMOKE_START, SMOKE_CLEAR, WAVE_DURATION } from './regencyWaveFx.js';
 import { PHASES } from './palaceRules.js';
 import { mountRegentHud } from './regentHud.js';
 
@@ -34,16 +35,6 @@ function drawRegentBacklight(c,boss,now) {
     c.globalAlpha*=.69+.17*pulse+(phase-1)*.07;
     c.fillStyle=bloom;c.fillRect(-r*2.35,cy-r*2.35,r*4.7,r*4.7);
 
-    if (phase===2) {
-        // Phase-two locks remain recognizable in the same back plane, like
-        // small gold-and-violet links silhouetted in the halo, not a HUD dial.
-        c.translate(0,cy);c.rotate(reduceMotion?0:now/2400);
-        c.globalAlpha*=.65;
-        for (let i=0;i<12;i++) {
-            c.rotate(TAU/12);c.beginPath();c.ellipse(0,25,4.4,2.1,0,0,TAU);
-            c.strokeStyle=i%3?'#ac72d6':'#dbb476';c.lineWidth=1.1;c.stroke();
-        }
-    }
     c.restore();
 
     if (phase===3 && !reduceMotion && settings.particleDensity>0) {
@@ -127,52 +118,6 @@ function whispers(c,f) {
     }
 }
 
-function lightning(c,f) {
-    const {source,target,elapsed:t,quiet}=f,{x,y}=target.tile;
-    if (quiet) {
-        c.globalAlpha*=1-prog(t,650,150);
-        ring(c,source.x,source.y,H,'#c38efc',2);
-        if (t>=200) ring(c,x,y,H*.84,t<400?'#c38efc':'#f8d7ff',3.3);
-        return;
-    }
-    if (t<200) drawSkyRay(c,skyPass(c,source,prog(t,0,200),true));
-    if (t<600) {
-        c.save();c.globalAlpha=.68*Math.sin(Math.PI*t/600);
-        c.shadowColor=purple;c.shadowBlur=24;flower(c,source.x,source.y-61,115,'#b673fa');c.restore();
-    }
-    if(t>=200 && t<610) {
-        const ray=skyPass(c,target.tile,prog(t,200,200),false);
-        if (t<400) drawSkyRay(c,ray);
-        const top=skyPass(c,target.tile,0,false).y;
-        c.beginPath();c.moveTo(x,top);
-        for (let i=1;top+i*26<ray.y;i++) c.lineTo(x+Math.sin(i*51+Math.floor(t/48))*19,top+i*26);
-        c.lineTo(x,ray.y);c.shadowColor='#6c1fb2';c.shadowBlur=19;c.strokeStyle='#270432';c.lineWidth=12;c.stroke();
-        c.strokeStyle='#ab63f1';c.lineWidth=4;c.stroke();
-        c.strokeStyle='#eee0ff';c.lineWidth=1.3;c.stroke();
-    }
-    if (t>=400) {
-        const p=prog(t,400,400);
-        for(let i=0;i<13;i++) {
-            const dx=Math.cos(i*13)*24;
-            c.beginPath();c.moveTo(x+dx-9,y+13);
-            c.quadraticCurveTo(x+dx,y-34,x+dx*1.6,y-72-21*Math.sin(i+t/60));
-            c.quadraticCurveTo(x+dx+9,y-25,x+dx+8,y+13);
-            c.fillStyle=i%2?'#431068aa':'#130225a8';c.fill();
-        }
-        if(!target.isCommanderUnit) {
-            // Clip the replacement ring and cloth against the SAME advancing
-            // ink edge. The logical allegiance flips only at the final frame.
-            c.beginPath();c.rect(x-44,y+27-86*p,94,86*p);c.clip();
-            ring(c,x,y,21,'#982eca',5);ring(c,x,y,23,'#d3a6ff',1.25);
-            c.translate(x+13,y-36);
-            c.scale(Math.cos(Math.PI*p)*.42+.72,1);
-            c.fillStyle='#452167';c.fillRect(0,-14,31,20);
-            c.strokeStyle='#cfa6d9';c.strokeRect(0,-14,31,20);
-            flower(c,15,-4,18,'#dbaaff');
-        }
-    }
-}
-
 export function createFinaleFx(state,boss,signal) {
     const camera=state._campaignCamera;
     const hud=mountRegentHud(state,boss);
@@ -191,17 +136,13 @@ export function createFinaleFx(state,boss,signal) {
             if(!active)return;
             c.save();
             if(active.kind==='chain') drawEdict(c,active.cast,active.elapsed);
-            if(active.kind==='defect') lightning(c,active);
+            if(active.kind==='defect') drawRegencyWave(c,active.cast,active.elapsed);
             c.restore();
         },191),
         registerFxLayer('preFog',(c)=>{
             if (!active)return;
             c.save();
             if(active.kind==='whisper')whispers(c,active);
-            if(active.kind==='defect' && !active.quiet && active.elapsed>400) {
-                const p=prog(active.elapsed,400,400),{x,y}=active.target.tile;
-                c.globalAlpha=1-p;ring(c,x,y,18+p*48,purple,3);
-            }
             c.restore();
         },192),
         registerFxLayer('top',c=>{
@@ -271,8 +212,8 @@ export function createFinaleFx(state,boss,signal) {
             const cast=planEdict(getUnitVisualPos(boss),getUnitVisualPos(target));
             cast.label=boss.commanderName+' · '+PHASES[2].ability;
             const prior={...camera.view}, frame=edictFrame(cast,prior);
-            target._chainFalling=true;
-            playSound('imprison');
+            target._edictCasting=true;
+            playSound('lightning');
             try {
                 await perform('chain',EDICT_DURATION,{cast},t=>{
                     if (frame) {
@@ -286,17 +227,39 @@ export function createFinaleFx(state,boss,signal) {
                     }
                 });
             } finally {
-                delete target._chainFalling;
+                delete target._edictCasting;
                 if (frame && !signal.aborted) Object.assign(camera.view,prior);
             }
         },
-        async defect(target,effect) {
-            let lightningPlayed=false,impactPlayed=false;
-            await perform('defect',800,{source:boss.tile,target,quiet:quietSky()},t=>{
-                if(!lightningPlayed&&t>=200){lightningPlayed=true;playSound('lightning');}
-                if(!impactPlayed&&t>=400){impactPlayed=true;playSound('explosion');}
-                if(t===800)effect();
-            });
+        async defect(targets,onSmokeClear,onSmoke) {
+            if (!targets.length || signal.aborted) return;
+            const cast=planWave(getUnitVisualPos(boss),targets.map(getUnitVisualPos),state.tiles);
+            const prior={...camera.view};
+            const frame=cast.quiet ? null : {...camera.home,zoom:Math.min(prior.zoom,camera.home.zoom)};
+            let released=false,marked=false,converted=false;
+            try {
+                await perform('defect',WAVE_DURATION,{cast},t=>{
+                    if (frame) {
+                        if(t<WAVE_RELEASE) camera.pan(prior,frame,prog(t,0,WAVE_RELEASE));
+                        else camera.pan(frame,prior,prog(t,SMOKE_CLEAR,WAVE_DURATION-SMOKE_CLEAR));
+                    }
+                    if (!released && t>=WAVE_RELEASE) {
+                        released=true;
+                        playSound('explosion');
+                    }
+                    // Even on a skipped frame the debuff precedes the collective flip.
+                    if (!marked && t>=SMOKE_START) {
+                        marked=true;
+                        onSmoke?.();
+                    }
+                    if (!converted && t>=SMOKE_CLEAR && !signal.aborted) {
+                        converted=true;
+                        onSmokeClear();
+                    }
+                });
+            } finally {
+                if (frame && !signal.aborted) Object.assign(camera.view,prior);
+            }
         },
         async shatter(position,closingSignal) {
             const cue=shards={...position,t:0,quiet:quietSky()};

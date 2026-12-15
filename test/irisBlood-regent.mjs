@@ -39,7 +39,8 @@ try {
                 [...el.querySelectorAll('[role=img]')].map(e=>e.getAttribute('aria-label')),
                 Math.round(fill.getBoundingClientRect().width / fill.offsetWidth * 1000)];
         });
-        assert.deepEqual(data, [hp+' / '+max, percent, icons, Math.round(hp/max*1000)]);
+        assert.deepEqual(data.slice(0,3), [hp+' / '+max, percent, icons]);
+        assert.ok(Math.abs(data[3]-Math.round(hp/max*1000))<=1,'allow subpixel rounding in the fill width');
     };
     await page.goto(base+'iris-blood?stage=iris-16',{waitUntil:'domcontentloaded'});
     await scene('palace');
@@ -61,13 +62,13 @@ try {
     assert.equal(await hud.locator('.regent-title').innerText(),'奥雷利亚王国摄政');
     assert.equal(await hud.locator('button, [title], [tabindex]').count(),0);
     assert.equal(await hud.evaluate(el=>getComputedStyle(el).pointerEvents),'none');
-    await check(374,374,'100%',['摄政余威']);
+    await check(400,400,'100%',[]);
     await page.evaluate(()=>damage(97));
-    await check(277,374,'74.1%',['摄政余威']);
+    await check(303,400,'75.8%',[]);
     await page.evaluate(()=>{ regent._poison={remainingTicks:3}; });
-    await check(277,374,'74.1%',['中毒','摄政余威']);
+    await check(303,400,'75.8%',['中毒']);
     await page.evaluate(()=>{ delete regent._poison; regent.heal(31); });
-    await check(308,374,'82.4%',['摄政余威']);
+    await check(334,400,'83.5%',[]);
     for (const [width,height] of [[1440,900],[1024,680],[844,390],[640,320],[568,320],[480,320]]) {
         await page.setViewportSize({width,height});
         assert.ok(await hud.evaluate(el=>{
@@ -83,8 +84,8 @@ try {
     console.log('✓ live regent damage, healing, effects without hover, desktop and narrow landscape layout');
 
     // Keep an actual 1 HP survivor distinct from the transfer sentinel.
-    await page.evaluate(()=>damage(307));
-    await check(1,374,'0.3%',['摄政余威']);
+    await page.evaluate(()=>damage(333));
+    await check(1,400,'0.3%',[]);
     await page.emulateMedia({reducedMotion:'no-preference'});
     await page.evaluate(()=>{
         window.trace = [];
@@ -92,14 +93,14 @@ try {
         new MutationObserver(()=>trace.push([meter.ariaValueNow,meter.ariaValueMax]))
             .observe(meter,{attributes:true,attributeFilter:['aria-valuenow']});
     });
-    for (const [previous,max,phase] of [[374,461,'宫门铁律'],[461,547,'孤臣攻心']]) {
+    for (const [previous,max] of [[400,500],[500,600]]) {
         assert.equal(await page.evaluate(()=>damage(2000)),false);
         await scene('throne');
-        await check(0,max,'0%',[phase]);
+        await check(0,max,'0%',[]);
         assert.equal(await page.evaluate(old=>trace.some(([n,m])=>n==='0'&&Number(m)===old),previous),true);
         await page.evaluate(()=>{trace.length=0;});
         await skip();
-        await check(max,max,'100%',[phase]);
+        await check(max,max,'100%',[]);
         assert.equal(await page.evaluate(max=>trace.some(([n,m])=>Number(m)===max && Number(n)>0 && Number(n)<max),max),
             true,'the visible HUD must actually animate through intermediate values after the scene');
         await dialogue(2);
@@ -107,7 +108,7 @@ try {
     assert.equal(await page.evaluate(()=>damage(2000)),true);
     for (const id of ['dawn','investiture','tomb']) {
         await scene(id);
-        await check(0,547,'0%',[]);
+        await check(0,600,'0%',[]);
         await skip();
     }
     await scene('credits');
@@ -117,14 +118,14 @@ try {
     await page.locator('#campaignRetryBtn').click();
     await scene('palace');
     assert.equal(await hud.count(),1);
-    await check(374,374,'100%',['摄政余威']);
+    await check(400,400,'100%',[]);
     await page.evaluate(()=>{
         s._aureliaOathUsed={crown:99};
         unit('adrian').applyDamage(2000,{source:'true',attacker:unit('severus')});
     });
     await page.locator('#campaignResultOverlay.show').waitFor();
     // Defeating a commander boosts the surviving enemy's morale.
-    await check(374,374,'100%',['士气上升','摄政余威']);
+    await check(400,400,'100%',['士气上升']);
     console.log('✓ transfers show zero then refill; P3 death stays at zero, retry remounts one meter, allied casualty does not drain it');
 
     // Import the exact versioned entry that owns this page's live controller.

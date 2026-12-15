@@ -370,6 +370,9 @@ export function getLivingCommanderUnits(gameState, camp) {
     return gameState.tiles
         .map(tile => tile.unit)
         .filter(unit => unit && unit.hp > 0
+            // A coerced commander fights for the regent but cannot swear
+            // an oath to him or enable other faction synergies.
+            && !unit._irisRegencyCamp
             && campToKey(unit.camp) === campId
             && unit.isCommanderUnit
             && unit.commander);

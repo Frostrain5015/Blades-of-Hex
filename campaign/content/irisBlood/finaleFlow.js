@@ -4,7 +4,6 @@ import { AI_ACTION_DELAY_MS } from '../../../ai/presentationTiming.js';
 import { waitForFactionSynergyPresentations } from '../../../js/factionSynergyPresentation.js';
 import { emit } from '../../../js/eventBus.js';
 import { updateUI, clearselection, logMessage, notify } from '../../../js/state.js';
-import { changeUnitCamp } from '../../../js/commanderInterface.js';
 import { getMovableTiles, getAttackableTiles, moveUnit, attackUnit, attackCityTile,
     recalcAllFlankingMorale } from '../../../js/gameLogic.js';
 import { hexDistance, invalidateBoard } from '../../../js/config.js';
@@ -20,6 +19,7 @@ import { enableRoyal, bindGeneral, tickPalaceLocks, refreshRoyalAura } from './r
 import { createFinaleFx } from './finaleFx.js';
 import { palaceWalkDistances } from './palaceWalls.js';
 import { at, alive, PHASES, TREASURY_REWARD, selectTargets, lowerMorale, planBodyguard,
+    markRegentPressure, turnToRegent, clearRegentPressure,
     relocate, setPhase, takeTreasury, reinforceWings, springPalaceAmbushes } from './palaceRules.js';
 
 function deploy(state,spec,tile,id) {
@@ -111,28 +111,29 @@ export function createFinaleFlow(state,api) {
                 whispered=true;
                 await talk(battleLines.whisper);
             }
-        } else {
+        } else if (phase===2) {
             const target=targets[0];
-            if (phase===2) {
-                await sequence.cinematic(()=>fx.chain(target,()=>{
-                    bindGeneral(target,3);
-                    boss._irisPreviousLock=target.id;
-                }));
-            } else {
-                await fx.defect(target,()=>{
-                    if (target.isCommanderUnit) {
-                        lowerMorale(state,target,0);
-                        bindGeneral(target,2,true);
-                        emit('fx:morale',{unit:target});
-                    } else {
-                        changeUnitCamp(target,guard(),state.tiles);
-                        target.morale=2;target.moralePenaltyUntil=target.moraleBoostUntil=0;
-                        target.canAct=state.currentCamp===guard();
-                        refreshRoyalAura(state);
-                    }
+            await sequence.cinematic(()=>fx.chain(target,()=>{
+                bindGeneral(target,3);
+                boss._irisPreviousLock=target.id;
+            }));
+        } else {
+            try {
+                await sequence.cinematic(()=>fx.defect(targets,()=>{
+                    if (!valid() || defeated) return;
+                    for (const unit of targets) turnToRegent(state,unit);
+                    refreshRoyalAura(state);
                     recalcAllFlankingMorale();
                     invalidateBoard();
-                });
+                },()=>{
+                    if (!valid() || defeated) return;
+                    for (const unit of targets) markRegentPressure(state,unit);
+                    updateUI();
+                }));
+            } finally {
+                // Aborting between the mark and the reveal must leave no
+                // apparent traitors on the old board.
+                for (const unit of targets) if (!unit._irisRegencyCamp) clearRegentPressure(unit);
             }
         }
         if (valid()) updateUI();
@@ -142,13 +143,17 @@ export function createFinaleFlow(state,api) {
     async function catoReaction() {
         if(!catoReactionPending || !valid() || defeated)return;
         catoReactionPending=false;
-        await talk(battleLines.catoFall);
+        // A coerced Marcus cannot answer on behalf of the Crown.
+        const lines=api.findUnit('marcus')?._irisRegencyCamp
+            ? battleLines.catoFall.filter(beat=>beat.name!=='马库斯') : battleLines.catoFall;
+        await talk(lines);
     }
 
     function surrenderPalace() {
         const neutral=state.factions.neutral;
         for (const tile of state.tiles) {
             const unit=tile.unit;
+            if (unit?._irisRegencyCamp) clearRegentPressure(unit);
             if (unit?.camp===guard() && unit.hp>0) {
                 // Change the actual unit faction without transferring its city
                 // to neutral as the ordinary changeUnitCamp path would.
@@ -164,6 +169,7 @@ export function createFinaleFlow(state,api) {
             if (tile.installation) tile.installation.campKey=crown().id;
             if (tile.fieldFortification) tile.fieldFortification.campKey=crown().id;
         }
+        refreshRoyalAura(state);
         state.campBorderEdges=computeCampBorders(state.tiles,state.tileMap);
         invalidateBoard();
         updateUI();

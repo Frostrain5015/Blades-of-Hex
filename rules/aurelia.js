@@ -8,7 +8,8 @@ import { getRoundIndex } from './turns.js';
 import {
     AURELIA_COMMANDER_IDS,
     AURELIA_FACTION_SYNERGY,
-    getCommanderFactionSynergy
+    getCommanderFactionSynergy,
+    getLivingCommanderUnits
 } from './factionSynergies.js';
 
 export { AURELIA_COMMANDER_IDS };
@@ -44,13 +45,7 @@ export function getAureliaCampKey(unit) {
 }
 
 export function getLivingAureliaCommanders(gameState, camp) {
-    if (!gameState?.tiles || !camp) return [];
-    const campKey = campToKey(camp);
-    return gameState.tiles
-        .map(tile => tile.unit)
-        .filter(unit => unit && unit.hp > 0
-            && campToKey(unit.camp) === campKey
-            && isAureliaCommanderUnit(unit));
+    return getLivingCommanderUnits(gameState,camp).filter(isAureliaCommanderUnit);
 }
 
 export function getIrisOathBudget(unit,gameState) {
@@ -74,7 +69,7 @@ export function hasAureliaOathPassive(unit, gameState) {
     const budget=getIrisOathBudget(unit,gameState);
     if (budget) return isFactionSynergyRuleActive(gameState) && budget.commanders.length>=2;
     return isFactionSynergyRuleActive(gameState)
-        && isAureliaCommanderUnit(unit)
+        && !unit?._irisRegencyCamp && isAureliaCommanderUnit(unit)
         && getLivingAureliaCommanders(gameState, unit.camp).length >= 2;
 }
 

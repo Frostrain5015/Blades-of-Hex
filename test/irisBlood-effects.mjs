@@ -84,6 +84,8 @@ try {
         const {getUnitStatusIcons}=await import('/js/unitStatusIcons.js');
         const {createFinaleFx}=await import('/campaign/content/irisBlood/finaleFx.js');
         const {EDICT_IMPACT,EDICT_DURATION}=await import('/campaign/content/irisBlood/edictFx.js');
+        const {WAVE_RELEASE,SMOKE_START,SMOKE_CLEAR,WAVE_DURATION}=await import('/campaign/content/irisBlood/regencyWaveFx.js');
+        const {settings}=await import('/js/settingsRuntime.js');
         const {bindGeneral,releaseOrder}=await import('/campaign/content/irisBlood/royal.js');
         const {relocate,setPhase}=await import('/campaign/content/irisBlood/palaceRules.js');
         const unit=id=>s.tiles.find(t=>t.unit?.id===id).unit;
@@ -94,89 +96,129 @@ try {
         Object.assign(camera.view,{x:target.tile.x,y:target.tile.y,zoom:2});
         const original={...camera.view};
         const fx=createFinaleFx(s,boss,new AbortController().signal);
-        const observe=()=>{
+        // Inspect the transformed paths: a leader must enter from above the
+        // viewport, terminate on this badge, and leave only local arcs behind.
+        const observe=(now=800)=>{
             const c=document.createElement('canvas').getContext('2d');
-            const tags=[], rays=trackColumns(c), anchors=[];
-            c.fillText=(g,x,y)=>{ if(g.includes('王庭禁令')) tags.push([g,x===boss.tile.x]); };
-            c.strokeRect=(_x,_y,w,h)=>{
-                if (w!==h) return;
+            camera.transform(c);
+            const tags=[],paths=[],rings=[],smoke=[];
+            let path=[];
+            c.fillText=(g,x)=>{ if(g.includes('王庭禁令')) tags.push([g,x===boss.tile.x]); };
+            c.beginPath=()=>{path=[];};
+            const point=(x,y)=>{
                 const m=c.getTransform();
-                anchors.push([Math.round(m.e-target.tile.x),Math.round(m.f-target.tile.y)]);
+                return [Math.round(x*m.a+y*m.c+m.e),Math.round(y*m.d+x*m.b+m.f)];
             };
-            drawFxLayer('aboveUnits',c,800);
+            c.moveTo=c.lineTo=(x,y)=>path.push(point(x,y));
+            c.stroke=()=>{if(c.strokeStyle==='#fff5ff' && path.length) paths.push(path);};
+            const gradient=c.createRadialGradient.bind(c);
+            c.createRadialGradient=(x,y,r,tx,ty,tr)=>{
+                if(tr>90)rings.push([...point(x,y),Math.round(tr)]);
+                if(tr<34 && r===0)smoke.push(point(0,0));
+                return gradient(x,y,r,tx,ty,tr);
+            };
+            drawFxLayer('aboveUnits',c,now);
             const lock=getUnitStatusIcons(target,s,1).find(icon=>icon.glyph==='🔒');
-            return {tags,rays,anchors,count:lock?.count||'',moving:!!target._chainFalling};
+            const {x,y}=camera.project(target.tile.x,target.tile.y+1);
+            const leader=paths.find(v=>v[0][1]<0 && v.at(-1)[0]===Math.round(x) && v.at(-1)[1]===Math.round(y));
+            return {tags,leader:leader?.slice(0,4),arcs:paths.length,rings,smoke,
+                count:lock?.count||'',casting:!!target._edictCasting};
         };
-        // Feed only this isolated animation deterministic frame timestamps.
-        // Never patch the running game loop or wait on real GPU timing.
-        const originalRAF=window.requestAnimationFrame;
-        let frame, hits=0;
+        // Feed only these isolated animations deterministic frame timestamps.
+        const originalRAF=window.requestAnimationFrame, reduced=settings.reducedMotion;
+        let frame,hits=0;
         try {
             window.requestAnimationFrame=fn=>{frame=fn;return -1;};
-            const volley=async (kind,layer,targets,up,down)=>{
-                let hits=0;
-                const task=fx[kind](kind==='whisper'?targets:targets[0],()=>hits++);
-                const start=performance.now();
-                const sample=ms=>{
-                    frame(start+ms);
-                    const c=document.createElement('canvas').getContext('2d');
-                    const rays=trackColumns(c);
-                    drawFxLayer(layer,c,ms);
-                    return rays;
-                };
-                const rise=sample(up),fall=sample(down);
-                if(kind==='defect'){
-                    if(hits || sample(690).length || hits)throw Error('Expected just one lightning descent before defection');
-                }
-                frame(start+805); await task;
-                return hits===1 && rise.length===1 && rise[0][0]===boss.tile.x &&
-                    rise[0][1]===boss.tile.x && rise[0][2]===-1 && fall.length===targets.length &&
-                    fall.every(([x,tx,d],i)=>x===tx && x===targets[i].tile.x && d===1);
+            const targets=[king,target,unit('marcus')];
+            let whispered=0;
+            const volley=fx.whisper(targets,()=>whispered++);
+            const first=performance.now();
+            const sample=ms=>{
+                frame(first+ms);
+                const c=document.createElement('canvas').getContext('2d');
+                const rays=trackColumns(c);
+                drawFxLayer('preFog',c,ms);
+                return rays;
             };
-            const whisper=await volley('whisper','preFog',[king,target,unit('marcus')],110,240);
-            const defect=await volley('defect','aboveUnits',[target],135,270);
+            const rise=sample(110),fall=sample(240);
+            frame(first+805);await volley;
+            const whisper=whispered===1 && rise.length===1 &&
+                rise[0][0]===boss.tile.x && rise[0][1]===boss.tile.x && rise[0][2]===-1 &&
+                fall.length===targets.length && fall.every(([x,tx,d],i)=>x===tx&&x===targets[i].tile.x&&d===1);
             const task=fx.chain(target,()=>{hits++;bindGeneral(target,3);});
             const start=performance.now();
             frame(start+210); const charge=observe();
-            frame(start+430); const rise=observe();
-            frame(start+610); const drop=observe();
-            const aimed=rise.rays.length===1 && drop.rays.length===1 &&
-                rise.rays.every(([x,tx,d])=>x===tx && x===boss.tile.x && d===-1) &&
-                drop.rays.every(([x,tx,d])=>x===tx && x===target.tile.x && d===1);
+            frame(start+EDICT_IMPACT-50); const falling=observe();
             const framed=[boss,target].every(unit=>{
                 const {x,y}=camera.project(unit.tile.x,unit.tile.y);
                 return x>0&&x<1000&&y>0&&y<750;
             });
-            frame(start+EDICT_IMPACT-95); const fall=observe();
-            frame(start+EDICT_IMPACT+65); const hit=observe();
-            frame(start+EDICT_DURATION+5);
-            await task;
-            const held=observe();
+            const strokes=[30,375,720].map(offset=>{frame(start+EDICT_IMPACT+offset);return observe().leader;});
+            frame(start+EDICT_DURATION+5); await task;
+            const held=observe(790);
             releaseOrder(s,king,target);
-            const freed=observe();
-            return {whisper,defect,charge,aimed,framed,fall,hit,hits,held,freed,restored:JSON.stringify(camera.view)===JSON.stringify(original)};
+            const freed=observe(),restored=()=>JSON.stringify(camera.view)===JSON.stringify(original);
+            const chainRestored=restored();
+            setPhase(boss,3);
+            const sent=[target,unit('petra-chapel-horse')];
+            const events=[];
+            const wave=fx.defect(sent,()=>events.push('flip'),()=>events.push('mark'));
+            const castAt=performance.now();
+            const waveAt=ms=>{
+                frame(castAt+ms);
+                return {...observe(ms),events:events.slice()};
+            };
+            const early=waveAt(WAVE_RELEASE+235);
+            const farthest=Math.max(...s.tiles.map(t=>Math.hypot(t.x-boss.tile.x,t.y-boss.tile.y-1)));
+            const bossXY=camera.project(boss.tile.x,boss.tile.y+1);
+            const centre=[Math.round(bossXY.x),Math.round(bossXY.y)];
+            const wide=waveAt(SMOKE_START+5);
+            const mist=waveAt(SMOKE_START+275);
+            const marked=sent.every(u=>{
+                const {x,y}=camera.project(u.tile.x,u.tile.y+1);
+                return mist.smoke.some(([px,py])=>px===Math.round(x)&&py===Math.round(y));
+            });
+            const beforeFlip=waveAt(SMOKE_CLEAR-65);
+            const clear=waveAt(SMOKE_CLEAR+5);
+            frame(castAt+WAVE_DURATION+10); await wave;
+            const waveRestored=restored();
+            settings.reducedMotion=true;
+            const quietEvents=[];
+            const quiet=fx.defect([target],()=>quietEvents.push('flip'),()=>quietEvents.push('mark'));
+            const quietAt=performance.now();
+            frame(quietAt+645); const still=observe(),noPan=restored();
+            frame(quietAt+WAVE_DURATION+40); await quiet;
+            return {whisper,charge,falling,framed,strokes,hits,held,freed,chainRestored,
+                early,wide,farthest,centre,mist,marked,beforeFlip,clear,events,waveRestored,still,noPan,quietEvents};
         } finally {
+            settings.reducedMotion=reduced;
             window.requestAnimationFrame=originalRAF;
             fx.dispose();
             relocate(s,boss,initialTile); setPhase(boss,1);
         }
     });
     assert.deepEqual(cast.charge.tags,[['塞维鲁 · 王庭禁令',true]]);
-    assert.equal(cast.charge.count,'');
-    assert.ok(cast.whisper && cast.defect, 'the three whispers and the lightning descend vertically on their own targets');
-    assert.ok(cast.aimed&&cast.framed&&cast.restored,JSON.stringify(cast));
-    assert.equal(cast.fall.count,'');
-    assert.ok(cast.fall.anchors.some(([,y])=>y < -15));
+    assert.equal(cast.falling.count,'');
+    assert.ok(cast.whisper && cast.framed && cast.chainRestored);
+    assert.ok(cast.strokes.every(Boolean) && new Set(cast.strokes.map(v=>JSON.stringify(v))).size===3);
     assert.equal(cast.hits,1);
-    const corners=[[-26,-15],[26,15],[26,-15],[-26,15]];
-    assert.deepEqual(cast.hit.anchors,corners);
-    assert.deepEqual(cast.held.anchors,corners);
+    assert.ok(cast.held.arcs && !cast.held.leader && !cast.held.casting);
     assert.equal(cast.held.count,'3');
-    assert.equal(cast.held.moving,false);
-    assert.deepEqual(cast.freed.anchors,[]);
+    assert.equal(cast.freed.arcs,0);
     assert.equal(cast.freed.count,'');
-    console.log('✓ Severus: three vertical casts, four chain anchors land once, zoom returns and royal order breaks the lock');
-
+    console.log('✓ P2: three distinct violet strikes hit the locked badge once, local current stops on cleanse');
+    assert.deepEqual(cast.early.rings[0].slice(0,2),cast.centre);
+    assert.ok(cast.early.rings[0][2]<cast.farthest && cast.wide.rings[0][2]>cast.farthest);
+    assert.deepEqual(cast.early.events,[]);
+    assert.deepEqual(cast.mist.events,['mark']);
+    assert.deepEqual(cast.beforeFlip.events,['mark']);
+    assert.deepEqual(cast.clear.events,['mark','flip']);
+    assert.deepEqual(cast.events,cast.clear.events);
+    assert.equal(cast.clear.smoke.length,0);
+    assert.ok(cast.marked && cast.waveRestored && cast.noPan && !cast.still.rings.length);
+    assert.ok([cast.early,cast.wide,cast.mist,cast.clear,cast.still].every(v=>!v.arcs));
+    assert.deepEqual(cast.quietEvents,['mark','flip']);
+    console.log('✓ P3: one full-palace wave, two smoke anchors, one delayed flip, no lightning; reduced motion and skipped frames');
     // The trigger owns the gameplay effect, not the next RAF. Check during
     // the same JS stack, including a re-entrant attempt in the heal callback.
     const castNow=await p.evaluate(async()=>{
@@ -220,27 +262,28 @@ try {
     console.log('✓ Adrian: instant single heal, unlock and action refill, three visible petals before the first RAF');
 
     // With no caster in the presentation object, all light must originate
-    // at the receiving tile. Count the motes separately from the lock links.
+    // at the receiving tile. Track the current and released motes separately.
     const order=await p.evaluate(async()=>{
         const {settings}=await import('/js/settingsRuntime.js');
-        const {drawRoyalOrder,drawOrderGround,chainJitter,ORDER_DURATION}=await import('/campaign/content/irisBlood/royalOrderFx.js');
+        const {drawRoyalOrder,drawOrderGround,ORDER_DURATION}=await import('/campaign/content/irisBlood/royalOrderFx.js');
         const target={tile:{x:244,y:212}};
         const sample=(elapsed,locked=true,oath=false)=>{
             const order={target,elapsed,locked,oath};
             const c=document.createElement('canvas').getContext('2d');
             const rays=trackColumns(c);
-            let motes=0,petals=0,tip=0,flash=0,crest=0,arc=null,links=0;
-            c.ellipse=(_x,_y,rx)=>rx<3?motes++:links++;
+            let motes=0,petals=0,tip=0,flash=0,crest=0,arc=null,current=0;
+            c.ellipse=(_x,_y,rx)=>{if(rx<3) motes++;};
             c.arc=(_x,_y,r,from,to)=>{arc={r,from,to};};
             c.fillText=g=>{if(g==='⚜️')crest++;};
             c.stroke=()=>{
                 if (c.strokeStyle==='#ffec98') petals++;
+                if (c.strokeStyle==='#fff5ff') current++;
                 if (c.strokeStyle==='#f6b533' && arc?.r===21) tip=(arc.to-arc.from)/(Math.PI*2);
                 if (c.strokeStyle==='#ffffff' && arc?.r===16) flash=c.globalAlpha;
             };
             drawOrderGround(c,order);
             drawRoyalOrder(c,order);
-            return {motes,petals,tip,flash,crest,links,jitter:chainJitter(order),rays};
+            return {motes,petals,tip,flash,crest,current,rays};
         };
         const before={...settings};
         try {
@@ -258,8 +301,8 @@ try {
         assert.deepEqual(frame.rays,phase==='done'?[]:[[0,0,1]],phase);
     }
     assert.equal(order.start.petals,3);
-    assert.ok(order.shake.jitter && order.shake.links && !order.shake.motes);
-    assert.equal(order.impact.links,0);
+    assert.ok(order.shake.current && !order.shake.motes);
+    assert.equal(order.impact.current,0);
     assert.equal(order.impact.motes,18);
     assert.ok(order.impact.tip>0 && order.impact.tip<1 && order.impact.flash>0);
     assert.equal(order.restored.tip,1);
@@ -267,11 +310,11 @@ try {
     assert.equal(order.restored.crest,1);
     assert.equal(order.ordinary.crest,0);
     assert.equal(order.ordinary.motes,0);
-    assert.equal(order.stable.jitter,0);
+    assert.equal(order.stable.current,0);
     assert.ok(order.quiet.petals===3 && order.quiet.tip===1 && !order.quiet.flash && !order.quiet.motes);
     assert.deepEqual(order.low,order.quiet);
     assert.deepEqual(errors,[]);
-    console.log('✓ Adrian: no flight, lock shatters into 18 motes, one white pulse, full action ring, oath and reduced motion');
+    console.log('✓ Adrian: no flight, current breaks into 18 motes, one white pulse, full action ring, oath and reduced motion');
 
     // Exercise both real lethal hits, including P2 -> P3 when the boss is
     // already on the throne. A fresh top pass with the depleted boss and his escorts must be

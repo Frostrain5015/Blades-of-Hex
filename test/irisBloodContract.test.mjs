@@ -1,7 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getChronicle } from '../campaign/catalog.js';
-import { PHASES, reinforceWings, springPalaceAmbushes } from '../campaign/content/irisBlood/palaceRules.js';
+import { PHASES, reinforceWings, springPalaceAmbushes, selectTargets, setPhase,
+    markRegentPressure, turnToRegent, clearRegentPressure } from '../campaign/content/irisBlood/palaceRules.js';
+import { createRng } from '../core/rng.js';
+import { getIrisOathBudget, canTriggerAureliaRescue } from '../rules/aurelia.js';
+import { getActiveFactionSynergies } from '../rules/factionSynergies.js';
 import { buildPalacePartitions, palaceWalkDistances } from '../campaign/content/irisBlood/palaceWalls.js';
 import { resolveMovementStep } from '../rules/movement.js';
 import { hexDistance } from '../rules/hex.js';
@@ -111,6 +115,67 @@ test('medal modifiers and one-round second action are scoped by camp, class and 
     assert.equal(getIrisAirDamageBonus(gs, mine, 'bombing'), .15);
     assert.equal(getIrisAirDamageBonus(gs, mine, 'airdrop'), 0);
     assert.equal(hasIrisMedal({ ...gs, campaignId: 'blood-iris' }, 20, mine), false);
+});
+
+test('regent pressure draws distinct troops and generals from both allies without changing their city or granting the regent an oath',()=>{
+    const crown={id:'crown'},petra={id:'petra'},guard={id:'guard'};
+    const gs={...state(),factions:{crown,petra,guard},diplomacy:{crown:{petra:'ally',guard:'enemy'}},
+        currentCamp:guard,rng:createRng(16)};
+    const make=(id,camp,commander)=>{
+        const tile={isCity:true,camp};gs.tiles.push(tile);
+        return tile.unit={id,camp,tile,hp:100,commander,isCommanderUnit:!!commander,_campaignEffects:[]};
+    };
+    const boss=make('severus',guard,'advisor'),king=make('adrian',crown,'king'),cato=make('cato',petra,'minister');
+    const marcus=make('marcus',crown,'centurion'),agrius=make('agrius',crown,'berserker');
+    const ally=make('volunteer',petra),ordinary=make('soldier',crown);
+    make('fallen',crown).hp=0;
+    for (const phase of [1,2,3]) {
+        setPhase(boss,phase);
+        assert.deepEqual(boss._campaignEffects,[]);
+    }
+    const counts=new Set(),ids=new Set();
+    for (let i=0;i<64;i++) {
+        const draw=selectTargets(gs,boss);
+        counts.add(draw.length);
+        assert.equal(new Set(draw).size,draw.length);
+        for (const target of draw) ids.add(target.id);
+    }
+    assert.deepEqual(counts,new Set([1,2]));
+    assert.deepEqual(ids,new Set(['marcus','agrius','soldier','volunteer']));
+    for (const unit of [king,cato,boss]) {
+        markRegentPressure(gs,unit);
+        turnToRegent(gs,unit);
+        assert.deepEqual(unit._campaignEffects,[]);
+    }
+    assert.equal(getIrisOathBudget(king,gs).remaining,3);
+    for (const unit of [marcus,ally,ordinary]) {
+        const original=unit.camp;
+        markRegentPressure(gs,unit);markRegentPressure(gs,unit);
+        assert.deepEqual(unit._campaignEffects.map(e=>e.name),['摄政威压']);
+        assert.equal(unit.camp,original,'the initial smoke is not a command transfer');
+        turnToRegent(gs,unit);
+        assert.equal(unit._irisRegencyCamp,original);
+        assert.equal(unit.camp,guard);
+        assert.equal(unit.canAct,true);
+        assert.equal(unit.tile.camp,original,'the city itself is not a victim of the spell');
+        assert.equal(unit.morale,2);
+    }
+    assert.equal(getIrisOathBudget(king,gs).remaining,2);
+    assert.equal(canTriggerAureliaRescue(boss,gs),false);
+    assert.equal(canTriggerAureliaRescue(marcus,gs),false);
+    assert.deepEqual(getActiveFactionSynergies(gs,guard),[]);
+    assert.deepEqual(selectTargets(gs,boss).map(u=>u.id),[agrius.id]);
+    markRegentPressure(gs,agrius);turnToRegent(gs,agrius);
+    assert.deepEqual(selectTargets(gs,boss),[]);
+    assert.equal(canTriggerAureliaRescue(boss,gs),false);
+    assert.equal(getIrisOathBudget(king,gs).remaining,1);
+    for (const unit of [marcus,agrius,ally,ordinary]) {
+        clearRegentPressure(unit);
+        assert.equal(unit.camp,unit.tile.camp);
+        assert.equal(unit._irisRegencyCamp,undefined);
+        assert.deepEqual(unit._campaignEffects,[]);
+    }
+    assert.equal(getIrisOathBudget(king,gs).remaining,3);
 });
 
 test('palace ambushes track player progress and use nearby empty tiles without overwriting occupants',()=>{
