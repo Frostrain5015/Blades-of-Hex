@@ -82,7 +82,7 @@ export function createGriffinGateFlow(state,api) {
         return s=>fighting()?playGriffinBattleLine(lineKey,s,{agriusAlive:unitAlive('agrius')}):undefined;
     };
     const lastOpenRound=()=>!clock.view.closed && clock.view.reopenRound===clock.view.round;
-    const varoMayRoam=()=>stage.outerBroken && !reprisalRound && !clock.view.closed && !lastOpenRound();
+    const varoMayRoam=()=>stage.outerBroken && !reprisalRound && !clock.view.closed && !stage.recharge && !lastOpenRound();
     const canRetaliate=()=>fighting() && bossAlive() && stage.sites.barracks.camp===guard();
     const outerWard=()=>(!stage.outerBroken || stage.outerRejoined) && clock.view.closed && stage.sites.outwork.camp===guard();
     const barracksWard=()=>stage.sites.barracks.camp===guard()
@@ -127,7 +127,7 @@ export function createGriffinGateFlow(state,api) {
         invalidateBoard();
         return span?delay(Math.ceil(span),signal):Promise.resolve();
     }
-    function useTowerLayout(layout) {
+    function useTowerLayout(layout,{initial=false}={}) {
         const changed=[], arrivals=[];
         stage.towers.forEach((tower,index)=>{
             forgetTower(tower);
@@ -136,7 +136,8 @@ export function createGriffinGateFlow(state,api) {
             Object.assign(tower,{siteId,sector,name,tile,q,r,maxHp,hp:maxHp});
         });
         stage.towerLayoutVersion=(stage.towerLayoutVersion||0)+1;
-        garrison.reinforceFreshSites(changed,{present:false,onArrival:visible?tile=>arrivals.push(tile):undefined});
+        garrison.reinforceFreshSites(changed,{present:false,maxArrivals:initial?Infinity:1,
+            onArrival:visible?tile=>arrivals.push(tile):undefined});
         return arrivals;
     }
     function sync(reveal) {
@@ -154,7 +155,7 @@ export function createGriffinGateFlow(state,api) {
         }
         if (fx && visible) fx.update({...clock.view,coverOuter,coverBarracks,feedTiles,
             coveredTiles:[...coverOuter,...coverBarracks],outerBroken:stage.outerBroken,
-            recharge:(stage.recharge||stage.withdrawalCharging)&&bossAlive(),towerLayoutVersion:stage.towerLayoutVersion,reveal});
+            recharge:stage.recharge&&bossAlive(),towerLayoutVersion:stage.towerLayoutVersion,reveal});
         invalidateBoard();
     }
     function airWardAt(tile) {
@@ -248,7 +249,6 @@ export function createGriffinGateFlow(state,api) {
                 if(!recallVaro(state,boss,destination))return;
                 arrived=true;
                 stage.varoRetreated=true;
-                stage.withdrawalCharging=true;
                 sync();
             };
             await fx.recallVaro(boss.tile,destination,land,s);
@@ -288,8 +288,7 @@ export function createGriffinGateFlow(state,api) {
         const displaced=wasClosed&&innerLayoutDisplaced();
         const redraw=guardEntry||reprisal||displaced;
         const layout=redraw?drawTowerLayout():null;
-        if(redraw)stage.withdrawalCharging=false;
-        stage.recharge=false;
+        if(redraw)stage.recharge=false;
         if(guardEntry)clock.beginGuard({canReclose:!!layout});
         else clock.beginRound({canReclose:!redraw || !!layout,reprisal,displaced});
         let freshlyReclosed=false;
@@ -341,6 +340,11 @@ export function createGriffinGateFlow(state,api) {
     function enterGuardTurn() {
         // The first capture supersedes even a cast due on this very turn:
         // Varo must deliver his reprisal line before the new inner shield.
+        const round=clock.view.round;
+        const preparing=reprisalRound===round+1
+            || (reprisalRound===null && ((!clock.view.closed && clock.view.reopenRound===round+1)
+                || (clock.view.closed && innerLayoutDisplaced())));
+        if(preparing && canRetaliate())startShieldCharge({announce:reprisalRound===null && !clock.view.closed});
         if(reprisalRound!==null || !clock.reclosureDue())return;
         if(!canRetaliate()) {
             clock.leaveUnpowered();
@@ -350,34 +354,37 @@ export function createGriffinGateFlow(state,api) {
         }
         refreshTowers({guardEntry:true});
     }
+    function startShieldCharge({announce}) {
+        if(stage.recharge || !bossAlive())return;
+        stage.recharge=true;
+        sync();
+        // Before losing his first life Varo charges from the gate itself.
+        if(!stage.varoRetreated)return;
+        sequence.run(async s=>{
+            const boss=stage.boss, destination=stage.sites.barracks;
+            if(!fighting() || !bossAlive() || !stage.recharge)return;
+            let landed=false;
+            const land=()=>{
+                if(landed || !fighting() || !bossAlive() || !stage.recharge)return;
+                landed=recallVaro(state,boss,destination);
+                if(landed){sync();updateUI();}
+            };
+            const moved=boss.tile!==destination;
+            if(moved && fx.recallVaro)await fx.recallVaro(boss.tile,destination,land,s);
+            land();
+            const speak=landed&&announce?sayOnce('recallCharge'):null;
+            if(speak) {
+                if(!quiet())await delay(320,s);
+                await speak(s);
+            }
+        });
+    }
+
     function startPlayerRound(reprisal=false) {
         const arrival=refreshTowers({reprisal});
-        if (lastOpenRound()) {
-            warnAboutReclosure();
-            if(bossAlive()&&stage.varoRetreated)sequence.run(async()=>{
-                const boss=stage.boss, destination=stage.sites.barracks;
-                if(!fighting() || !bossAlive())return;
-                let started=false;
-                const commit=()=>{
-                    if(started || !fighting() || !bossAlive())return;
-                    started=true;
-                    // Neither remaining action points nor status can veto
-                    // this story beat; they are not restored by it either.
-                    if(!recallVaro(state,boss,destination))return;
-                    stage.recharge=true;
-                    rechargeVaro({floating:false});
-                    sync();updateUI();
-                };
-                if(boss.tile!==destination && fx.recallVaro) await fx.recallVaro(boss.tile,destination,commit,signal);
-                commit();
-                const speak=stage.recharge?sayOnce('recallCharge'):null;
-                if(speak) {
-                    if(!quiet())await delay(320,signal);
-                    await speak(signal);
-                }
-            });
-        } else if(clock.view.phase===2 && !clock.view.closed) {
-            rechargeVaro();
+        if(lastOpenRound())warnAboutReclosure();
+        if(clock.view.phase===2 && !clock.view.closed) {
+            rechargeVaro({floating:!lastOpenRound()});
             updateUI();
         }
         return arrival;
@@ -614,13 +621,13 @@ export function createGriffinGateFlow(state,api) {
     return {
         onLevelStarted() {
             stage=state._griffinGate;camera=getBoardCamera(state);
-            stage.outerBroken=false;stage.outerRaidRecaptured=false;stage.outerRejoined=false;stage.recharge=false;
-            stage.varoRetreated=false;stage.varoRetreating=false;stage.withdrawalCharging=false;
+            stage.outerBroken=false;stage.outerCapturedRound=Infinity;stage.outerRaidRecaptured=false;stage.outerRejoined=false;stage.recharge=false;
+            stage.varoRetreated=false;stage.varoRetreating=false;
             outerTiles=guardsIn(stage.sites.outwork);outerSet=new Set(outerTiles);
             barracksTiles=guardsIn(stage.sites.barracks);barracksSet=new Set(barracksTiles);
             garrison=createGriffinGarrison(state,stage);
             const initialLayout=drawTowerLayout();
-            if(initialLayout)useTowerLayout(initialLayout);
+            if(initialLayout)useTowerLayout(initialLayout,{initial:true});
             clock=createGriffinClock(stage.towers);
             if(!initialLayout) {
                 clock.leaveUnpowered();
@@ -669,7 +676,7 @@ export function createGriffinGateFlow(state,api) {
             if(unitId==='varo') {
                 bossDefeated=true;
                 if(!clock.view.closed)clock.leaveUnpowered();
-                stage.recharge=false;stage.withdrawalCharging=false;sync();
+                stage.recharge=false;sync();
             }
             winCheck();
         },
@@ -695,7 +702,7 @@ export function createGriffinGateFlow(state,api) {
                 // Native play cannot enter the occupied keep before Varo
                 // falls back; the debug/native event may bypass that siege.
                 if(!stage.varoRetreated && stage.boss.tile===cityTile)beginVaroWithdrawal();
-                stage.outerBroken=true;
+                stage.outerBroken=true;stage.outerCapturedRound=clock.view.round;
                 status('gateway','completed');
                 status('vanguard','active');
                 reprisalRound=clock.view.round+1;

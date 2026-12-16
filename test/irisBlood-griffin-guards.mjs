@@ -257,49 +257,20 @@ try {
     assert.deepEqual(await page.evaluate(()=>g.extras()),[]);
     await advance(4);
     assert.deepEqual(await page.evaluate(()=>{
-        const units=['griffin-north-relief','griffin-east-relief'].map(g.find);
-        return [g.at(-3,-1).unit.id,units.every(u=>u&&g.withinOutwork(u.tile)&&u.tile.r>=-3),
-            units[0].tile.r===units[1].tile.r,g.raiders(),g.notices()];
+        const unit=g.find('griffin-north-relief');
+        return [g.at(-3,-1).unit.id,!!unit&&g.withinOutwork(unit.tile)&&unit.tile.r>=-3,
+            !g.find('griffin-east-relief'),g.raiders(),g.notices()];
     }),['crown-center-gun',true,true,[],[]]);
     await advance(5);
     assert.deepEqual(await page.evaluate(()=>[g.raiders(),g.notices()]),[[],[]]);
-    // Occupy one preferred landing rather than let the whole flight land
-    // uncontested. Strip incidental tower escorts from the other landing
-    // cells so the randomized opening ward cannot change the fixture.
-    await page.evaluate(()=>{
-        for(const [q,r] of [[-3,-3],[-4,-3],[-5,-3],[-6,-3]]) {
-            const tile=g.at(q,r);
-            if(tile.unit?.id.startsWith('tower-escort-'))tile.unit=null;
-        }
-        g.stage('guard-pass-rider',-4,-3);
-    });
-    await page.evaluate(()=>{void g.gl.endTurn({skipConfirmation:true});});
-    await page.locator('.iris-theatre[data-cut="north-raid-1"]').waitFor();
-    assert.deepEqual(await page.evaluate(ids=>ids.map(id=>{
-        const unit=g.find(id);
-        return [unit.tile.q,unit.tile.r,unit.camp.id,unit.type,unit.specializationKey,unit._rank,unit.isNewRecruit,unit._xp];
-    }),northernRaid),[
-        [-3,-3,'guard','cavalry','lightCavalry',3,false,0],
-        [-6,-3,'guard','cavalry','lightCavalry',3,false,0],
-        [-5,-3,'guard','cavalry','lightCavalry',3,false,0]
-    ]);
-    for(const cut of ['north-raid-1','north-raid-2'])await page.locator('.iris-theatre[data-cut="'+cut+'"] .next').click();
-    await page.waitForFunction(()=>g.gate.round===6 && g.s.currentCamp===g.s.factions.crown && !g.s._campaignSequence);
-    assert.deepEqual(await page.evaluate(()=>[g.raiders(),g.notices().length,
-        // Direct city siege grants XP but does not emit unit-vs-unit combat.
-        g.raiders().every(id=>g.moves.some(([round,actor])=>round===5 && actor===id)
-            || g.find(id)._xp>0),g.gate.sites.camp.hp===g.gate.sites.camp.maxHp]),[northernRaid,1,true,true]);
-    await advance(7);
+    await advance(6);await advance(7);
     assert.deepEqual(await page.evaluate(()=>[g.find('griffin-estuary-relief').type,
         g.withinOutwork(g.find('griffin-north-gun').tile),g.extras().length]),
-        ['destroyer',true,7]);
-    // Freeing a blocked city hex does not replay a wave.
-    await page.evaluate(()=>{if(g.find('crown-center-gun'))g.stage('crown-center-gun',-7,0);});
+        ['destroyer',true,3]);
     await advance(8);await advance(9);
-    // The combat log is bounded; the previous "arrived" entry may
-    // already be gone. No advance notice about a second raid is allowed.
-    assert.deepEqual(await page.evaluate(()=>[g.extras().length,g.raiders(),
-        g.notices().filter(line=>!line.includes('已从侧翼杀入'))]),[7,northernRaid,[]]);
+    // The western cavalry cannot make a rear attack before the gate falls,
+    // even after reaching its minimum arrival round.
+    assert.deepEqual(await page.evaluate(()=>[g.extras().length,g.raiders(),g.notices()]),[3,[],[]]);
     // Open the western shallow landing to test that the south flank group
     // can reach the market over multiple orders, without water shortcuts.
     await page.evaluate(async()=>{
@@ -318,12 +289,12 @@ try {
         }
     });
     await advance(10,['south-raid-1','south-raid-2']);
-    assert.deepEqual(await page.evaluate(()=>[g.withinOutwork(g.find('griffin-east-relief').tile),g.withinOutwork(g.find('griffin-last-relief').tile),
+    assert.deepEqual(await page.evaluate(()=>[g.withinOutwork(g.find('griffin-north-relief').tile),g.withinOutwork(g.find('griffin-last-relief').tile),
         g.moves.some(([round,id])=>round===9 && id==='griffin-south-raid'),
         g.extras().length,!!g.find('griffin-north-gun')]),
-        [true,true,true,9,true]);
+        [true,true,true,5,true]);
     await advance(11);
-    assert.equal(await page.evaluate(()=>g.extras().length),9);
+    assert.equal(await page.evaluate(()=>g.extras().length),5);
     for(let round=12;round<=16;round++) {
         if(await page.evaluate(()=>g.attacks.some(([id,defender])=>id==='griffin-south-raid'&&defender==='cato')))break;
         await advance(round);
@@ -340,7 +311,7 @@ try {
         JSON.stringify(southernRaid));
     assert.ok(southernRaid.attack,JSON.stringify(southernRaid));
     assert.deepEqual(errors,[]);
-    console.log('✓ no advance raid notices; three active western raiders land even with a blocked tile; the southern raid crosses and attacks Cato');
+    console.log('✓ no premature western raid before the gate falls; single regular drops; the southern raid crosses and attacks Cato');
 } finally {
     await browser?.close();
     await vite.close();

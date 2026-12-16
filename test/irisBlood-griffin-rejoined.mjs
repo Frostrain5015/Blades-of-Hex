@@ -70,7 +70,7 @@ try {
         return [ordinary,wards(),gate.outerRaidRecaptured,gate.outerRejoined];
     }),[[false,true,false],[false,true],true,false],'only the cavalry marks the city for the next rebuild, never an immediate shield');
     await page.evaluate(()=>{
-        const {s,crown,outwork,barracks,breakWard,crownRound}=rejoin;
+        const {s,crown,outwork,barracks,breakWard,crownRound,guardEntry}=rejoin;
         const roster=s.tiles.filter(t=>t.unit?.camp===crown);
         const defenders=roster.filter(t=>!['adrian','marcus'].includes(t.unit.id)).slice(0,2);
         const targets=[outwork,barracks].map(site=>s.tiles.find(t=>t.urbanCenterKey===site.q+','+site.r&&!t.unit));
@@ -78,9 +78,10 @@ try {
             const u=t.unit;t.unit=null;targets[i].unit=u;u.tile=targets[i];
         }
         rejoin.defenders=targets.map(t=>t.unit);
-        breakWard();crownRound();crownRound();
+        breakWard();crownRound();guardEntry();
     });
     await click('recall-charge-1','recall-charge-2');
+    await page.evaluate(()=>rejoin.crownRound());
     assert.deepEqual(await page.evaluate(()=>rejoin.wards()),[false,false]);
     await page.evaluate(()=>rejoin.guardEntry());
     await click('reclosed-trapped-1','reclosed-trapped-2');

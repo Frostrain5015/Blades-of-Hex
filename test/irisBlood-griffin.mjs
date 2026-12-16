@@ -139,7 +139,7 @@ try {
             domains:resolveMovementStep(find('crown-south-rider'),at(1,5),at(1,4),s).allowed,trial:!!s._irisTrial};
     });
     assert.deepEqual([setup.size,setup.trimmedView,setup.phase,setup.round,setup.closed,setup.reserved,setup.trial],
-        [247,true,1,1,true,6,true]);
+        [247,true,1,1,true,5,true]);
     assert.deepEqual(setup.geometry,[600,600,520,0,21,7]);
     assert.deepEqual(setup.landProtected,[false,false,false,false]);
     assert.ok(setup.eligible && setup.sleeping && setup.noMine && setup.markers && setup.domains);
@@ -210,8 +210,8 @@ try {
     await ready();
     assert.deepEqual(await page.evaluate(()=>[
         g.gate.boss===g.find('varo'),g.gate.boss.tile===g.gate.sites.barracks,g.gate.boss.hp,g.gate.boss._shield,
-        g.gate.varoRetreated,g.gate.withdrawalCharging
-    ]),[true,true,520,240,true,true]);
+        g.gate.varoRetreated,g.gate.recharge
+    ]),[true,true,520,240,true,false]);
     assert.deepEqual(await page.evaluate(()=>g.primary()),['active','hidden','占领狮鹫门'],'tower breach alone does not advance the objective');
     await page.evaluate(()=>g.gl.updateDistrictColor(g.gate.sites.outwork,g.s.factions.crown,g.find('marcus')));
     await readCuts('amnesty','retreat','plea','stand');
@@ -228,6 +228,8 @@ try {
     assert.deepEqual(after,[true,false,490,0,559,561,30]);
     await page.evaluate(()=>g.end());
     await page.locator('.iris-theatre[data-cut="varo-reprisal"]').waitFor();
+    assert.deepEqual(await page.evaluate(()=>g.shieldEdges.filter(([r,c])=>r===2&&c==='guard').map(row=>row.slice(2,5))),
+        [['start',true,false],['end',true,false]],'first-capture reprisal charges on the preceding Guard turn');
     assert.deepEqual(await page.evaluate(()=>[g.s.currentCamp.id,g.gate.lastEnded,g.gate.closed,g.hp(),
         g.gate.towerLayoutVersion,g.reprisal.length,!!g.s._campaignInputLock]),
         ['crown',2,false,[0,0],1,0,true],'no reclosure or scripted bombing until Varo finishes his line');
@@ -268,7 +270,7 @@ try {
         return [heldThroughFlight,wards,recaptured,gate.sites.outwork.camp.id,gate.reopenRound];
     }),[true,[false,true],true,'crown',5]);
     await turn(4);
-    assert.deepEqual(await page.evaluate(()=>[g.reprisal.length,g.gate.closed,g.gate.reopenRound]),[3,false,5]);
+    assert.deepEqual(await page.evaluate(()=>[g.reprisal.length,g.gate.closed,g.gate.reopenRound,g.gate.recharge]),[3,false,5,false]);
     console.log('✓ first outer capture → next Crown round → Varo line → barracks reclosure → simultaneous free strikes; no repeat on recapture');
     await page.evaluate(()=>{
         const {at,gate,find,place}=g;
@@ -303,7 +305,15 @@ try {
         return ['agrius','marcus','crown-north-screen','cato','adrian'].map(id=>find(id)._imprisoned);
     });
     assert.deepEqual(preContainment,[false,false,false,false,false]);
-    await turn(6,['reclosed-trapped-1','reclosed-trapped-2','north-raid-1','north-raid-2']);
+    await turn(6,['reclosed-trapped-1','reclosed-trapped-2']);
+    assert.deepEqual(await page.evaluate(()=>g.shieldEdges.filter(([n,c,event])=>n===4)),[
+        [4,'crown','start',false,false,2,false,false],
+        [4,'crown','end',false,false,2,false,false],
+        [4,'petra','start',false,false,2,false,false],
+        [4,'petra','end',false,false,2,false,false],
+        [4,'guard','start',true,false,2,false,true],
+        [4,'guard','end',true,false,2,false,false],
+    ],'inner charge starts on the preceding Guard turn');
     assert.deepEqual(await page.evaluate(()=>g.shieldEdges.filter(([n,c,event])=>
         n===5&&!(c==='crown'&&event==='start') || n===6&&c==='crown'&&event==='start')),[
         [5,'crown','end',true,false,2,false,false],
@@ -386,6 +396,7 @@ try {
         return [g.gate.route,profile.scenarioStars['iris-14']||null,profile.variables.iris14Route||null];
     }),['south',null,null]);
     console.log('✓ ward release preserves ordinary prison; true boss defeat still requires the barracks, and the route stays local');
+    await page.emulateMedia({reducedMotion:'no-preference'});
     await page.goto(url,{waitUntil:'domcontentloaded'});
     await skipGriffinPrologue(page);
     await ready();
@@ -401,12 +412,35 @@ try {
             if(tile.unit)throw Error('Occupied fixture hex');
             unit.tile.unit=null;unit.tile=tile;tile.unit=unit;
         };
+        const {drawFxLayer}=await import('/js/fxRegistry.js');
+        const sample=document.createElement('canvas');
+        sample.width=sample.height=64;
+        const ctx=sample.getContext('2d',{willReadFrequently:true});
+        const chargePixels=()=>{
+            const {x,y}=gate.sites.outwork;
+            ctx.setTransform(1,0,0,1,0,0);
+            ctx.clearRect(0,0,64,64);
+            ctx.translate(32-x,32-y+10);
+            drawFxLayer('underUnits',ctx,performance.now()+650);
+            const pixels=ctx.getImageData(0,0,64,64).data;
+            let blue=0;
+            for(let i=0;i<pixels.length;i+=4)if(pixels[i+2]-pixels[i]>36&&pixels[i+3]>70)blue++;
+            return blue;
+        };
+        const edges=[];
+        function edge(camp,step) {
+            if(gate.round<2||gate.round>3)return;
+            edges.push([gate.round,camp.id,step,gate.recharge,gate.closed,gate.boss.tile===gate.sites.outwork,
+                gate.boss.activeShield,camp!==s.factions.guard&&chargePixels()>40]);
+        }
         on('turn:started',({camp})=>{
             if(camp!==s.factions.crown)for(const {unit} of s.tiles)if(unit?.camp===camp)unit.canAct=false;
+            edge(camp,'start');
         });
+        on('turn:ended',({camp})=>edge(camp,'end'));
         const {getCityPoolTile}=await import('/rules/citySiege.js');
         const vacantInside=city=>s.tiles.find(t=>!t.unit&&getCityPoolTile(t,s.tileMap)===city);
-        window.g={s,gate,find,at,place,vacantInside,protects:tile=>campaignProtected(s,tile),
+        window.g={s,gate,find,at,place,vacantInside,edges,chargePixels,protects:tile=>campaignProtected(s,tile),
             end:()=>{void gl.endTurn({skipConfirmation:true});}};
         withCampaignCombatAction(s,'attack',()=>{
             for(const tower of gate.towers)damageCampaignStructure(s,tower.tile,tower.hp,{attacker:find('marcus')});
@@ -418,10 +452,15 @@ try {
     for(let n=0;n<4;n++)await next();
     await ready();
     await turn(2);
+    assert.equal(await page.evaluate(()=>g.gate.recharge),false,'no early charge on the first full open round');
     await turn(3);
+    assert.deepEqual(await page.evaluate(()=>g.edges.filter(([r])=>r===2).map(([,c,e,charging])=>[c,e,charging])),[
+        ['crown','start',false],['crown','end',false],['petra','start',false],['petra','end',false],
+        ['guard','start',true],['guard','end',true]
+    ]);
     assert.deepEqual(await page.evaluate(()=>[g.gate.recharge,g.gate.boss.tile===g.gate.sites.outwork,
-        g.gate.boss._shield]),[false,true,0],
-        'Varo holds the gate without a personal shield until his first health bar is emptied');
+        g.gate.boss.activeShield,g.gate.varoRetreated,g.chargePixels()>40]),[true,true,0,false,true],
+        'before his first defeat, Varo visibly charges the city ward from the gate without a personal shield');
     await page.evaluate(()=>{
         // Already present in each ward footprint at reclosure (the latter
         // would not be reachable in regular play before the first capture).
@@ -429,6 +468,14 @@ try {
         g.place(g.find('agrius'),g.vacantInside(g.gate.sites.barracks));
     });
     await turn(4,['reclosed-trapped-1','reclosed-trapped-2']);
+    assert.deepEqual(await page.evaluate(()=>g.edges.filter(([r])=>r===3).map(row=>row.slice(1))),[
+        ['crown','start',true,false,true,0,true],
+        ['crown','end',true,false,true,0,true],
+        ['petra','start',true,false,true,0,true],
+        ['petra','end',true,false,true,0,true],
+        ['guard','start',false,true,true,0,false],
+        ['guard','end',false,true,true,0,false],
+    ],'the gate charge stays visible through all of Petra, and only closes at Guard entry');
     assert.deepEqual(await page.evaluate(()=>[g.gate.outerBroken,g.protects(g.gate.sites.outwork),
         g.protects(g.gate.sites.barracks),g.find('marcus')._imprisoned,g.find('agrius')._imprisoned,g.s.gameOver]),
         [false,true,true,true,false,false],'the permanent barracks must not newly imprison a unit when only the outer ward returns');

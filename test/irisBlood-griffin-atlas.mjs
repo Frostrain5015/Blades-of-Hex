@@ -83,6 +83,12 @@ try {
         const {gameState:s}=await import('/js/state.js');
         return [s.scenarioId,s.factions.guard.name,s.tiles.length,!!s.tiles.find(t=>t.unit?.id==='varo'),['shallowWater','deepWater'].includes(s.tileMap.get('5,4')?.surface),s.tileMap.get('1,3')?.surface];
     }),['iris-14','摄政府',247,true,true,'shallowWater']);
+    assert.deepEqual(await page.evaluate(async()=>{
+        const {gameState:s}=await import('/js/state.js');
+        const {canUnitOccupyTile}=await import('/rules/movement.js');
+        const opened=s.tileMap.get('-5,-1');
+        return [opened._campaignStructure??null,canUnitOccupyTile('infantry',opened,s)];
+    }),[null,true]);
     const coast=await page.evaluate(async({townKey,portKey})=>{
         const {gameState:s}=await import('/js/state.js');
         const {getBoardCamera}=await import('/js/boardCamera.js');
@@ -137,8 +143,6 @@ try {
         [5,'-3,4','-1,4'],[6,'-1,4','1,4'],[7,'1,4','3,4'],[8,'3,4','4,4']]) {
         if(round>2) {
             await page.evaluate(()=>{void bayTest.endTurn({skipConfirmation:true});});
-            if(round===6)for(const cut of ['north-raid-1','north-raid-2'])
-                await page.locator('.iris-theatre[data-cut="'+cut+'"] .next').click();
             await page.waitForFunction(n=>bayTest.s._griffinGate.round===n
                 && bayTest.s.currentCamp===bayTest.s.factions.crown&&!bayTest.s._campaignSequence,round);
         }

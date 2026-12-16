@@ -27,7 +27,6 @@ export const isNorthRaider=unit=>northRaidIds.has(unit?.id);
 const estuary={spawn:{q:7,r:5},fallback:{q:6,r:6}};
 const waves=[
     {round:3,id:'griffin-north-relief',type:'infantry',specialization:'assaultInfantry'},
-    {round:3,id:'griffin-east-relief',type:'cavalry',specialization:'heavyCavalry'},
     {round:6,id:'griffin-north-gun',type:'archer',specialization:'fieldGun'},
     {round:6,id:'griffin-estuary-relief',type:'destroyer',...estuary},
     {round:9,id:'griffin-last-relief',type:'infantry',specialization:'garrisonInfantry'},
@@ -40,7 +39,7 @@ export function createGriffinGarrison(state,stage) {
     const at=({q,r})=>state.tileMap.get(q+','+r);
     const canLand=(type,tile)=>tile && !tile.unit && !tile.installation && !tile._campaignStructure
         && !tile.isCity && !tile._minePlanted && canUnitOccupyTile(type,tile,state);
-    function reserveLanding(type,row) {
+    function reserveLanding(type) {
         const site=stage.outerBroken?stage.sites.barracks:stage.sites.outwork;
         if(site.camp!==guard)return;
         const interior=[], perimeter=[];
@@ -51,27 +50,27 @@ export function createGriffinGarrison(state,stage) {
             else if(!tile.isUrban && hexDistance(tile,site)<=3)perimeter.push(tile);
         }
         const legal=interior.length?interior:perimeter;
-        const byRow=new Map();
-        for(const tile of legal)byRow.set(tile.r,(byRow.get(tile.r)||0)+1);
-        return legal.sort((a,b)=>Number(b.r===row)-Number(a.r===row)
-            || Number(byRow.get(b.r)>=2)-Number(byRow.get(a.r)>=2)
-            || hexDistance(a,site)-hexDistance(b,site)
+        return legal.sort((a,b)=>hexDistance(a,site)-hexDistance(b,site)
             || b.r-a.r || a.q-b.q)[0];
     }
     function deploy(round,{onArrival}={}) {
-        let arrivals=0, reserveRow;
+        let arrivals=0;
         const breaches=new Set();
         for(const wave of waves) {
-            if(wave.round!==round || spent.has(wave.id)) continue;
+            if(spent.has(wave.id))continue;
+            if(isNorthRaider(wave)) {
+                // Strike the rear of an advancing army, not one still fighting for the gate.
+                if(stage.sites.outwork.camp!==state.factions.crown
+                    || round<Math.max(wave.round,stage.outerCapturedRound+2))continue;
+            } else if(wave.round!==round)continue;
             spent.add(wave.id);
             if(stage.sites.barracks.camp!==guard || (!isNorthRaider(wave)&&stage.sites[wave.target]?.camp===guard)) continue;
             const fixed=!!wave.spawn;
             const tile=fixed?[wave.spawn,wave.fallback,wave.alternate].filter(Boolean).map(at)
                 .filter(t=>!t?.isUrban && canLand(wave.type,t))
                 .sort((a,b)=>Number(a.r<GRIFFIN_AIRDROP_MIN_ROW)-Number(b.r<GRIFFIN_AIRDROP_MIN_ROW))[0]
-                :reserveLanding(wave.type,reserveRow);
+                :reserveLanding(wave.type);
             if(!tile) continue;
-            if(!fixed)reserveRow=tile.r;
             // Regular reserves must wait a turn; the raiders can advance
             // as soon as their arrival presentation has completed.
             const unit=new Unit(wave.type,guard,tile,!wave.target,wave.id);
@@ -122,10 +121,13 @@ export function createGriffinGarrison(state,stage) {
             return !!city.unit;
         } finally {state.selectedCityTile=previous;}
     }
-    function reinforceFreshSites(changed,{present=true,onArrival}={}) {
+    function reinforceFreshSites(changed,{present=true,onArrival,maxArrivals=Infinity}={}) {
         let arrivals=0;
         const absent=changed.filter(tower=>tower.hp>0&&tower.tile&&!state.tiles.some(({unit})=>troopOnMap(unit)
             && unit.camp===guard&&hexDistance(unit.tile,tower.tile)===1));
+        const groundBerth=tower=>state.tiles.some(tile=>!tile.unit&&!tile.isUrban
+            && towerStation(state,tower.tile,'infantry',tile,guard));
+        if(maxArrivals===1)absent.sort((a,b)=>Number(groundBerth(b))-Number(groundBerth(a)));
         for(const tower of absent) {
             // These two rotating slots are not an endless wave. A surviving
             // detachment moves to its new station and keeps all damage.
@@ -133,7 +135,7 @@ export function createGriffinGarrison(state,stage) {
             const detachment=detachments.get(tower.id);
             const order=isLandTravelTile(tower.tile)?['infantry','destroyer']:['destroyer','infantry'];
             const placed=new Set();
-            for(let i=0;i<TOWER_ESCORTS;i++) {
+            for(let i=0;i<TOWER_ESCORTS && arrivals<maxArrivals;i++) {
                 const old=detachment[i];
                 const live=troopOnMap(old);
                 const row=[...placed].find(tile=>isLandTravelTile(tile))?.r;
@@ -143,7 +145,8 @@ export function createGriffinGarrison(state,stage) {
                     .filter(tile=>!placed.has(tile) && (!tile.unit || tile.unit===old) && !tile.isUrban
                         && towerStation(state,tower.tile,type,tile,guard))
                     .map(tile=>({type,tile})))
-                    .sort((a,b)=>Number(northernDrop(a))-Number(northernDrop(b))
+                    .sort((a,b)=>(maxArrivals===1?order.indexOf(a.type)-order.indexOf(b.type):0)
+                        || Number(northernDrop(a))-Number(northernDrop(b))
                         || hexDistance(a.tile,tower.tile)-hexDistance(b.tile,tower.tile)
                         || order.indexOf(a.type)-order.indexOf(b.type)||Number(sameRow(b))-Number(sameRow(a)));
                 const choice=(live&&berths([old.type])[0])||berths(order)[0];

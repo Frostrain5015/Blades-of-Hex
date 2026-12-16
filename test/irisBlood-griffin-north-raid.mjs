@@ -85,11 +85,20 @@ try {
         await page.waitForFunction(n=>raid.gate.round===n && raid.s.currentCamp===raid.s.factions.crown
             && !raid.s._campaignSequence,n);
     }
-    for(let n=2;n<=5;n++){await clickEnd();await round(n);}
+    for(let n=2;n<=7;n++){await clickEnd();await round(n);}
+    assert.ok(await page.evaluate(()=>!raid.by('griffin-north-raid-center')));
+    await page.evaluate(()=>{
+        // Stage already entered the assault following the Crown capture.
+        raid.gate.sites.outwork.camp=raid.s.factions.crown;
+        raid.gate.outerCapturedRound=7;
+    });
+    for(let n=8;n<=9;n++){await clickEnd();await round(n);}
+    assert.ok(await page.evaluate(()=>!raid.by('griffin-north-raid-center')));
     const [gun,decoy]=await page.evaluate(()=>raid.addTargets());
     await clickEnd();
-    for(const cut of ['north-raid-1','north-raid-2'])await page.locator('.iris-theatre[data-cut="'+cut+'"] .next').click();
-    await round(6);
+    for(const cut of ['north-raid-1','north-raid-2','south-raid-1','south-raid-2'])await page.locator('.iris-theatre[data-cut="'+cut+'"] .next').click();
+    await round(10);
+    await page.evaluate(()=>{raid.gate.sites.outwork.camp=raid.s.factions.guard;});
     assert.deepEqual(await page.evaluate(([gun,decoy])=>[
         raid.attacks.some(([id,target,damage])=>target===gun&&damage>0),
         raid.attacks.some(([id,target])=>target===decoy),raid.by(decoy)?.hp,
@@ -103,7 +112,8 @@ try {
     await page.waitForFunction(()=>raid.gate.varoRetreated && raid.gate.boss.tile===raid.gate.sites.barracks
         && !raid.s._campaignSequence);
     await page.evaluate(()=>raid.yieldGate());
-    await clickEnd();await round(7);
+    await clickEnd();
+    await round(11);
     assert.deepEqual(await page.evaluate(()=>[raid.gate.sites.outwork.camp.id,raid.captures]),['guard',['griffin-north-raid-center']]);
     assert.deepEqual(errors,[]);
     console.log('✓ Stage 14 western raiders skirt the Petra decoy to hit Kingdom artillery, then retake the outwork through a native cavalry siege');

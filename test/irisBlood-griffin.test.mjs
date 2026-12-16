@@ -32,10 +32,10 @@ test('Stage 14 has exact ordinary borderless geometry, legal deployments, and au
     assert.ok(coords.every(({q,r})=>isBoardCoordinatePlayable(griffinBoard,q,r)));
     const sites=GRIFFIN_TOWER_SITES;
     const opening=sites.filter(t=>griffinTowerMatchesPhase(t,false));
-    assert.equal(opening.length,6);
+    assert.equal(opening.length,5);
     assert.equal(new Set(sites.map(key)).size,sites.length);
     assert.equal(new Set(sites.map(t=>t.id)).size,sites.length);
-    assert.deepEqual(opening.reduce((n,t)=>({...n,[t.sector]:(n[t.sector]||0)+1}),{}),{west:2,north:2,river:2});
+    assert.deepEqual(opening.reduce((n,t)=>({...n,[t.sector]:(n[t.sector]||0)+1}),{}),{west:1,north:2,river:2});
     assert.ok(sites.every(t=>t.maxHp===220));
     assert.deepEqual(griffinBoard.cities.filter(city=>city.camp==='guard').map(city=>city.hp),[600,600,200]);
     const town=griffinBoard.cities.find(city=>key(city)===key(GRIFFIN_SITES.bayTown));
@@ -67,7 +67,7 @@ test('Stage 14 has exact ordinary borderless geometry, legal deployments, and au
     const northern=GRIFFIN_RAIDS.filter(raid=>raid.target==='outwork');
     const pads=northern.flatMap(landings);
     const deployed=new Set(griffinUnits.map(key));
-    assert.deepEqual(northern.map(raid=>raid.round),[5,5,5]);
+    assert.deepEqual(northern.map(raid=>raid.round),[7,7,7]);
     assert.deepEqual(northern.map(raid=>raid.rank),[3,3,3]);
     assert.equal(new Set(pads.map(key)).size,9);
     assert.ok(pads.every(p=>!water.has(key(p))&&!deployed.has(key(p))&&!griffinBoard.cities.some(city=>
@@ -78,6 +78,8 @@ test('Stage 14 has exact ordinary borderless geometry, legal deployments, and au
     assert.equal(districts.size,landTiles.length);
     assert.ok(landTiles.every(t=>control.get(districts.get(key(t)))==='petra' ? t.r>=5 : t.r<5));
     assert.ok(landTiles.filter(t=>t.r>=5).every(t=>!isGriffinSalvoCenter(t)));
+    assert.equal(GRIFFIN_TOWER_SITES.filter(t=>t.q<0).length,3);
+    assert.ok(!GRIFFIN_TOWER_SITES.some(t=>key(t)==='-5,-1'));
     assert.ok(GRIFFIN_TOWER_SITES.every(isGriffinSalvoCenter));
     assert.ok(GRIFFIN_SALVO_BATTERIES.every(t=>control.get(districts.get(key(t)))==='petra'&&t.r>=5
         &&!griffinUnits.some(u=>key(u)===key(t))));

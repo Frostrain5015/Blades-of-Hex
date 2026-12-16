@@ -16,7 +16,6 @@ export const GRIFFIN_CITY_HP = 600;
 // Before the gate falls, one tower draws from the western approach and
 // one from the banks. The fallback line uses the two eastern districts.
 export const GRIFFIN_TOWER_SITES = Object.freeze([
-    towerSite('west',1,'门外塔',-5,-1),
     towerSite('west',2,'下游塔',-5,1),
     towerSite('north',1,'北岭塔',-6,-5),
     towerSite('north',2,'北坡塔',-4,-4),
@@ -50,9 +49,9 @@ export const GRIFFIN_ROADS = Object.freeze([
 // The playable rows start at -6. Leave three rows above transport drops.
 export const GRIFFIN_AIRDROP_MIN_ROW = -3;
 export const GRIFFIN_RAIDS = Object.freeze([
-    {id:'griffin-north-raid',round:5,spawn:cell(-3,-3),fallback:cell(-3,-4),alternate:cell(-2,-5),target:'outwork',rank:3},
-    {id:'griffin-north-raid-center',round:5,spawn:cell(-4,-3),fallback:cell(-6,-3),alternate:cell(-7,-4),target:'outwork',rank:3},
-    {id:'griffin-north-raid-flank',round:5,spawn:cell(-5,-3),fallback:cell(-5,-4),alternate:cell(-4,-2),target:'outwork',rank:3},
+    {id:'griffin-north-raid',round:7,spawn:cell(-3,-3),fallback:cell(-3,-4),alternate:cell(-2,-5),target:'outwork',rank:3},
+    {id:'griffin-north-raid-center',round:7,spawn:cell(-4,-3),fallback:cell(-6,-3),alternate:cell(-7,-4),target:'outwork',rank:3},
+    {id:'griffin-north-raid-flank',round:7,spawn:cell(-5,-3),fallback:cell(-5,-4),alternate:cell(-4,-2),target:'outwork',rank:3},
     {id:'griffin-south-raid',round:9,spawn:cell(8,0),fallback:cell(9,0),target:'market'}
 ]);
 

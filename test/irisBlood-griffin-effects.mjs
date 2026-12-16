@@ -114,7 +114,7 @@ try {
                 const eligible=s._griffinGate.towerSites.map(site=>site.tile).filter(tile=>tile._campaignReservedForTower);
                 return JSON.stringify(shown.sort())===JSON.stringify(eligible.map(({x,y})=>[x,y].join(',')).sort());
             },
-            attackProfile(stamp,ms,tile,colors,layer='underUnits') {
+            attackProfile(stamp,ms,tile,colors,layer='underUnits',housing=false) {
                 // Let the real renderer set its clip masks and transforms,
                 // but capture only the chosen world-space stroke passes.
                 const {canvas,c}=makeProbe(), native=c.stroke.bind(c);
@@ -122,8 +122,9 @@ try {
                 c.stroke=(...args)=>{if(styles.includes(c.strokeStyle))native(...args);};
                 c.fill=()=>{};c.fillRect=()=>{};c.drawImage=()=>{};c.fillText=()=>{};c.strokeRect=()=>{};
                 drawFxLayer(layer,c,stamp+ms);
-                const span=tile?44:1000, y0=0, x0=tile?Math.max(0,Math.round(tile.x)-22):0;
-                const data=c.getImageData(x0,y0,span,canvas.height).data;
+                const span=tile?44:1000, y0=housing?Math.max(0,Math.round(tile.y)-90):0, x0=tile?Math.max(0,Math.round(tile.x)-22):0;
+                const height=housing?Math.min(canvas.height-y0,118):canvas.height;
+                const data=c.getImageData(x0,y0,span,height).data;
                 let bottom=-1,top=Infinity,count=0,xSum=0,coverage=0;
                 for(let i=0;i<data.length;i+=4) {
                     if(data[i+3]<24)continue;
@@ -178,12 +179,12 @@ try {
                 const camp=s.factions.crown;
                 emit('turn:ended',{camp,campKey:camp.id,turnCounter:s.turnCounter});
                 const next=()=>emit('turn:started',{camp,campKey:camp.id,turnCounter:s.turnCounter});
-                if(!s._griffinGate.recharge){next();return;}
                 // Isolate the actual Guard entry beat from unit AI on this
                 // FX bench. The native 3-camp loop is covered by griffin.mjs.
                 const guard=s.factions.guard;
                 emit('turn:started',{camp:guard,campKey:guard.id,turnCounter:s.turnCounter});
-                s._campaignSequence.then(next);
+                if(s._campaignSequence)s._campaignSequence.then(next);
+                else next();
             }
         };
     });
@@ -368,9 +369,10 @@ try {
     await page.evaluate(()=>griffinVisualProbe.damage([0,1],999));
     await hudMode('open');
     const origin=await page.evaluate(()=>griffinVisualProbe.moveBossOffCenter());
+    await page.evaluate(()=>griffinVisualProbe.round());
+    await released();
     await page.evaluate(()=>{
         const q=griffinVisualProbe;
-        q.round();
         q.watchRecall();
         q.round();
     });
@@ -436,7 +438,7 @@ try {
                 blue:q.attackProfile(stamp,ms,tile,blue),
             }))),
             assembly:sites.map((tile,i)=>[ignition[i]+125,ignition[i]+237].map(ms=>
-                q.attackProfile(stamp,ms,tile,['#122542','#c9e1e9','#c7fcff']))),
+                q.attackProfile(stamp,ms,tile,['#122542','#c9e1e9','#c7fcff'],'underUnits',true))),
             rim:[scanAt-32,scanAt+scanMs*.36,scanAt+scanMs*.71,scanAt+scanMs+37].map(rim),
             foundation:q.foundations(),
         };
@@ -496,8 +498,10 @@ try {
         const q=griffinVisualProbe;
         q.damage([0,1],999);
         q.moveBossOffCenter();
-        q.round();q.round();
+        q.round();
     });
+    await released();
+    await page.evaluate(()=>griffinVisualProbe.round());
     await released();
     await page.waitForFunction(()=>{
         const gate=griffinVisualProbe.s._griffinGate;

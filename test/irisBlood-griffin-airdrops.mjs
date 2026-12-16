@@ -63,7 +63,7 @@ try {
     });
 
     async function patrolArrival(fixture,site) {
-        const ids=['griffin-north-relief','griffin-east-relief'];
+        const ids=['griffin-north-relief','griffin-north-gun','griffin-last-relief'];
         await page.waitForFunction(({fixture,ids})=>window[fixture].airstrikeEffects
             .some(f=>f.airdropPass&&f.results.some(x=>ids.includes(x.unitId))),{fixture,ids});
         const flight=await page.evaluate(async({fixture,site,ids})=>{
@@ -74,14 +74,21 @@ try {
             return {passes:passes.length, stops:stops.length, inside:stops.every(({q,r})=>r>=-3&&
                 getCityPoolTile(s.tileMap.get(q+','+r),s.tileMap)===gate.sites[site])};
         },{fixture,site,ids});
-        assert.deepEqual(flight,{passes:1,stops:2,inside:true});
+        assert.deepEqual(flight,{passes:1,stops:1,inside:true});
     }
-    for(let round=2;round<=5;round++) {
+    for(let round=2;round<=7;round++) {
         await page.evaluate(()=>{void drop.endTurn({skipConfirmation:true});});
         if(round===4)await patrolArrival('drop','outwork');
         await page.waitForFunction(r=>drop.gate.round===r&&drop.s.currentCamp===drop.crown&&!drop.s._campaignSequence,round);
     }
-    await page.evaluate(()=>{void drop.endTurn({skipConfirmation:true});});
+    await page.evaluate(()=>{
+        // This fixture isolates the late ambush flight from the capture
+        // cutscenes; normal advancement up to round seven cannot trigger it.
+        if(drop.ids.some(id=>drop.s.tiles.some(t=>t.unit?.id===id)))throw Error('Early western raid');
+        drop.gate.sites.outwork.camp=drop.crown;
+        drop.gate.outerCapturedRound=5;
+        void drop.endTurn({skipConfirmation:true});
+    });
     await page.waitForFunction(()=>drop.airstrikeEffects.some(f=>f.airdropPass&&f.results.some(x=>drop.ids.includes(x.unitId))));
     const observed=await page.evaluate(()=>{
         const {s,guard,ids,at,aaTile,airstrikeEffects,isUnitWaitingForAirdrop,getAntiAirReduction}=drop;
@@ -113,7 +120,7 @@ try {
     });
     assert.deepEqual(landed,{units:true,visibleDrops:true,plane:true,damage:true});
     for(const cut of ['north-raid-1','north-raid-2'])await page.locator('.iris-theatre[data-cut="'+cut+'"] .next').click();
-    await page.waitForFunction(()=>drop.gate.round===6&&drop.s.currentCamp===drop.crown&&!drop.s._campaignSequence);
+    await page.waitForFunction(()=>drop.gate.round===8&&drop.s.currentCamp===drop.crown&&!drop.s._campaignSequence);
     assert.deepEqual(errors,[]);
     console.log('✓ Real guard round: one visible lateral transport, three ordered parachutes, native AA loss on covered cavalry, no hidden unit after landing');
 
@@ -158,7 +165,7 @@ try {
         return {placements,shield:gate.closed,locked:!!s._campaignInputLock,layout:gate.towerLayoutVersion};
     });
     assert.ok(escorts.shield&&escorts.locked&&escorts.layout>1);
-    assert.ok(escorts.placements.length>=2&&escorts.placements.every(x=>x.type==='infantry'&&x.hidden));
+    assert.ok(escorts.placements.length===1&&escorts.placements.every(x=>x.type==='infantry'&&x.hidden));
     await page.waitForFunction(()=>!towerDrop.s._campaignSequence);
     assert.ok(await page.evaluate(()=>{
         const {s,ids,isUnitWaitingForAirdrop}=towerDrop;
