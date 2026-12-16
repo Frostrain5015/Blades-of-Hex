@@ -14,19 +14,26 @@ import { canDeployPetraGuns, playPetraSalvo, registerPetraSalvoReady } from './g
 const HIT=80, SUPPORT_INTERVAL=3;
 const alive=u=>u?.hp>0 && u.tile?.unit===u;
 
-// Roll again at the start of each volley, after the previous four impacts.
-// Reserve one of the two aimed shots for a live tower when in range.
-export function pickPetraTargets(tiles,effective,rng) {
+// Reserve three effective hits per volley when the live targets can absorb
+// them. Prefer distinct targets, but count a shared city pool only once.
+export function pickPetraTargets(tiles,effective,rng,damagePool=null) {
     const draw=pool=>pool.splice(rng.int(pool.length),1)[0];
-    const targets=tiles.filter(effective), result=[];
-    if(targets.length) {
-        const towers=targets.filter(tile=>tile._campaignStructure?.hp>0);
-        let first;
-        if(towers.length) {
-            first=draw(towers);
-            targets.splice(targets.indexOf(first),1);
-        } else first=draw(targets);
-        result.push(first,targets.length?draw(targets):first);
+    const candidates=tiles.filter(effective).map(tile=>({tile, pool:damagePool?.(tile)??tile}));
+    const shotsByPool=new Map(),result=[];
+    const reserve=({tile,pool})=>{
+        shotsByPool.set(pool,(shotsByPool.get(pool)||0)+1);
+        result.push(tile);
+    };
+    const towers=candidates.filter(({tile})=>tile._campaignStructure?.hp>0);
+    if(towers.length)reserve(draw(towers));
+    while(result.length<3) {
+        const viable=candidates.filter(({pool})=>{
+            const hp=damagePool?pool?.hp:Infinity;
+            return (shotsByPool.get(pool)||0)<Math.ceil(hp/HIT);
+        });
+        if(!viable.length)break;
+        const untouched=viable.filter(({pool})=>!shotsByPool.has(pool));
+        reserve(draw(untouched.length?untouched:viable));
     }
     const rest=tiles.filter(tile=>!result.includes(tile));
     while(result.length<4)result.push(draw(rest.length?rest:tiles.slice()));
@@ -117,9 +124,9 @@ export function createPetraSalvo(state,{api,sequence,fighting,finishAction,round
         updateUI();
     }
     function canTarget(tile) {
-        return isGriffinSalvoCenter(tile) && state.tileMap.get(tile.q+','+tile.r)===tile;
+        return tile!==cato.tile && isGriffinSalvoCenter(tile) && state.tileMap.get(tile.q+','+tile.r)===tile;
     }
-    const area=center=>state.tiles.filter(t=>isPlayableBoardTile(t) && isGriffinSalvoCenter(t) && hexDistance(t,center)<=2);
+    const area=center=>state.tiles.filter(t=>isPlayableBoardTile(t) && canTarget(t) && hexDistance(t,center)<=2);
 
     function target(tile) {
         if(tile._campaignStructure?.hp>0)return 'tower';
@@ -164,7 +171,8 @@ export function createPetraSalvo(state,{api,sequence,fighting,finishAction,round
             let landed=false;
             try {
                 const completed=await playPetraSalvo({state,cato,signal,
-                    pickTargets:()=>pickPetraTargets(zone,t=>target(t)&&!protectedAt(t),state.rng),
+                    pickTargets:()=>pickPetraTargets(zone,t=>target(t)&&!protectedAt(t),state.rng,
+                        t=>t._campaignStructure || t.unit || getCityPoolTile(t,state.tileMap)),
                     impact:t=>{landed=true;impact(t);}
                 });
                 if(!completed && !signal.aborted && !landed)api.showHint?.('南岸炮位被占，已保留炮援。');

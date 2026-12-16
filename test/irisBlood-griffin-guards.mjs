@@ -17,6 +17,55 @@ try {
         await skipGriffinPrologue(page);
         await page.waitForFunction(()=>!document.querySelector('.iris-sequence-lock'));
     }
+    // Keep the ferry open and take the ships out of range. Cato should
+    // decline the crossing, cover a threatened ford, then return home.
+    await enter();
+    await page.evaluate(async()=>{
+        const {gameState:s}=await import('/js/state.js');
+        const gl=await import('/js/gameLogic.js');
+        const {on}=await import('/js/eventBus.js');
+        const {isLandTile}=await import('/rules/surfaces.js');
+        const gate=s._griffinGate,home=gate.sites.market,cato=home.unit;
+        const ship=s.tileMap.get('4,5').unit;
+        function place(unit,key) {
+            const tile=s.tileMap.get(key);
+            if(!unit || !tile || tile.unit)throw Error('South bank fixture: '+key);
+            unit.tile.unit=null;unit.tile=tile;tile.unit=unit;
+        }
+        place(ship,'6,5');
+        place(s.tileMap.get('1,5').unit,'-4,5');
+        const paths=[],hits=[];
+        for(const city of [gate.sites.outwork,gate.sites.barracks])
+            city.installation.airCommandReadyRound={bombing:999,strafe:999};
+        on('turn:started',({camp})=>{
+            if(camp===s.factions.crown)return;
+            for(const {unit} of s.tiles)if(unit?.camp===camp && unit!==cato)unit.canAct=false;
+            if(camp===s.factions.petra && gate.round===1)
+                window.bank.ferryOpen=gl.getMovableTiles(cato).includes(s.tileMap.get('3,4'));
+        });
+        on('match:unitMoved',({unit,targetTile})=>{
+            if(unit===cato)paths.push(!unit.isEmbarked && isLandTile(targetTile) && targetTile.r>=home.r
+                && unit.movePath.every(({q,r})=>r>=home.r && isLandTile(s.tileMap.get(q+','+r))));
+        });
+        on('match:combatResolved',e=>{if(e.attackerId==='cato' && e.damage>0)hits.push(e.defenderId);});
+        window.bank={s,gate,home,cato,ship,place,paths,hits};
+    });
+    async function pass(nextRound) {
+        await page.locator('#endTurnBtn').click();
+        await page.locator('#confirmYes').click();
+        await page.waitForFunction(n=>bank.gate.round===n && bank.s.currentCamp===bank.s.factions.crown
+            && !bank.s._campaignSequence,nextRound);
+    }
+    await pass(2);
+    assert.deepEqual(await page.evaluate(()=>[bank.ferryOpen,bank.home.unit?.id,bank.paths,bank.hits]),[true,'cato',[],[]]);
+    await page.evaluate(()=>bank.place(bank.ship,'0,4'));
+    await pass(3);
+    assert.deepEqual(await page.evaluate(()=>[bank.paths,bank.hits]),[[true],['guard-river-cruiser']]);
+    await page.evaluate(()=>bank.place(bank.ship,'6,5'));
+    await pass(4);
+    assert.deepEqual(await page.evaluate(()=>[bank.home.unit?.id,bank.paths]),['cato',[true,true]]);
+    console.log('✓ Cato declines an open ferry, shifts on dry land to cover the ford and returns to the market');
+
     await enter();
     // Run the real opening from the player's review route, without Crown
     // movement or staged troops. Port access must not maroon the allied column.
@@ -66,12 +115,13 @@ try {
             screen:landed()&&new Set(moves.filter(m=>m.id==='petra-mill-screen')
                 .flatMap(m=>m.water)).size>=2,
             horse:!!boards('petra-market-lancers'),fords:hasNonFerryShallows&&allFordOnly,
-            catoUseful:moves.some(({id})=>id==='cato')||fired.includes('cato'),misses
+            catoFired:fired.includes('cato'),
+            catoDry:moves.filter(m=>m.id==='cato').every(m=>m.toR>=5&&!m.wet&&!m.water.length),misses
         };
     });
     assert.deepEqual(opening,{bought:[[1,true],[2,true]],cleared:true,
-        screen:true,horse:true,fords:true,catoUseful:true,misses:[]});
-    console.log('✓ two native paid hires; Petra uses only the short ferry cells, disembarks north, and Cato takes part');
+        screen:true,horse:true,fords:true,catoFired:true,catoDry:true,misses:[]});
+    console.log('✓ two native paid hires; Petra crosses at the short ferries while Cato fires from the south bank');
 
     // Leave Cato a clear shot at the covered southern garrison. The AI
     // should withhold fire, then use the very same shot once the ward falls.

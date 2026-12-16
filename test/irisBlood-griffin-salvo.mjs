@@ -44,8 +44,8 @@ try {
         };
         for(const n of [0,1,2,6])for(let trial=0;trial<50;trial++) {
             const roll=pickPetraTargets([0,1,2,3,4,5],x=>x<n,s.rng);
-            check(roll.length===4&&new Set(roll).size===(n===1?3:4),'unexpected repeat');
-            check(!n||roll.filter(x=>x<n).length>=2,'hidden guarantee');
+            check(roll.length===4&&new Set(roll).size===(n===1?2:n===2?3:4),'unexpected repeat');
+            check(!n||roll.filter(x=>x<n).length>=3,'three aimed shots when possible');
         }
         const guards=Array.from({length:4},()=>({guard:true}));
         const wreck={_campaignStructure:{hp:0}}, tower={_campaignStructure:{hp:120}};
@@ -55,7 +55,18 @@ try {
         check(withTower.includes(tower)&&withTower.some(t=>t.guard),'live tower lost to other effective targets');
         check(new Set(withTower).size===4,'tower should reserve only one shot when guards are present');
         const towerOnly=pickPetraTargets([...guards.map(()=>({})),tower],effective,firstIndex);
-        check(towerOnly.filter(t=>t===tower).length===2,'lone tower must keep the double tap');
+        check(towerOnly.filter(t=>t===tower).length===3,'lone tower still receives three aimed shots when viable');
+        const almostGone={_campaignStructure:{hp:30}},otherTarget={unit:{hp:130}};
+        const knownPool=t=>t._campaignStructure||t.unit;
+        const capacities=pickPetraTargets([almostGone,otherTarget,...guards.map(()=>({}))],
+            t=>!!knownPool(t),firstIndex,knownPool);
+        check(capacities.filter(t=>t===almostGone).length===1
+            &&capacities.filter(t=>t===otherTarget).length===2,'do not waste locked shots on already-lost HP');
+        const oneCity={hp:80},footprintA={},footprintB={},footprintC={};
+        const cityCells=[footprintA,footprintB,footprintC];
+        const shared=pickPetraTargets([...cityCells,otherTarget,{},{}],
+            t=>cityCells.includes(t)||t===otherTarget,firstIndex,t=>cityCells.includes(t)?oneCity:otherTarget.unit);
+        check(shared.filter(t=>t===otherTarget).length===2,'shared city tiles count as one pool for reserved hits');
         const anotherTower={_campaignStructure:{hp:150}};
         tower._campaignStructure.hp=0;
         const nextVolley=pickPetraTargets([...mixed,anotherTower],effective,firstIndex);
@@ -95,6 +106,15 @@ try {
         check(!!west.hp&&gate.closed&&zone.length>0,'invalid fixture');
         check(skill.area(gate.sites.outwork).length===19,'radius must be two');
         check(!skill.area(s.tileMap.get('2,4')).includes(cato.tile),'impact zone crossed the river');
+        // Even an externally relocated commander must not put his own
+        // position in the preview or the randomized impact pool.
+        const originalCatoTile=cato.tile;
+        const displacedCatoTile=skill.area(river).find(t=>t!==river&&!t.unit&&!t._campaignStructure);
+        check(!!displacedCatoTile,'Cato safety fixture missing');
+        originalCatoTile.unit=null;cato.tile=displacedCatoTile;displacedCatoTile.unit=cato;
+        check(!skill.canTarget(displacedCatoTile)&&!skill.area(river).includes(displacedCatoTile),
+            'cannot target the firing instructor');
+        displacedCatoTile.unit=null;cato.tile=originalCatoTile;originalCatoTile.unit=cato;
         for(const tile of zone)if(tile.unit?.camp===s.factions.guard&&!campaignProtected(s,tile,tile.unit)) {
             const dest=s.tiles.find(t=>t.r===-6&&!t.unit&&!t._campaignStructure&&!zone.includes(t));
             dest.unit=tile.unit;dest.unit.tile=dest;tile.unit=null;

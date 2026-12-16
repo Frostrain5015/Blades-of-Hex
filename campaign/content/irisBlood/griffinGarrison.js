@@ -12,7 +12,7 @@ import { isMechanicEnabled } from '../../../rules/mechanics.js';
 import { canUnitOccupyTile, getUnitMovementDomain, MOVEMENT_DOMAIN, resolveMovementStep } from '../../../rules/movement.js';
 import { isLandTravelTile, tileCoordinateKey } from '../../../rules/surfaces.js';
 import { UNIT_CONFIG } from '../../../rules/units.js';
-import { GRIFFIN_FERRY_CELLS, GRIFFIN_RAIDS } from './griffinGateMap.js';
+import { GRIFFIN_FERRY_CELLS, GRIFFIN_RAIDS, GRIFFIN_SALVO_BATTERIES } from './griffinGateMap.js';
 const TOWER_ESCORTS=2;
 const STATION_RADIUS=2;
 const GUARD_TRAVEL_LIMIT=6;
@@ -237,8 +237,26 @@ function griffinCrossing(state,unit,direction) {
     return {ferries,allows,passable,follows};
 }
 
-// Board in the south, take the shallow passage, then disembark north.
-export function nextPetraStep(state,unit,objective,canHit) {
+// Cato covers the market and its approaches, not the advance on the gate.
+// Only leave his post for a legal shot. Check every step of the native
+// path: a dry destination alone would still allow a shortcut by water.
+function defendSouthBank(state,unit,market,canHit) {
+    const distance=tile=>hexDistance(tile,market);
+    const posts=getMovableTiles(unit).filter(tile=>{
+        if(distance(tile)>2 || GRIFFIN_SALVO_BATTERIES.some(p=>p.q===tile.q && p.r===tile.r))return false;
+        for(let step=tile;step!==unit.tile;step=state.moveParents.get(step)?.parent) {
+            if(!step || step.r<market.r || !isLandTravelTile(step))return false;
+        }
+        return true;
+    }).sort((a,b)=>distance(a)-distance(b));
+    return posts.find(tile=>getAttackableTilesFrom(unit,tile).some(canHit))
+        || posts.find(tile=>distance(tile)<distance(unit.tile));
+}
+
+export function nextPetraStep(state,unit,stage,canHit) {
+    if(unit.id==='cato')return defendSouthBank(state,unit,stage.sites.market,canHit);
+    // The rest of the column takes the shallow passage and disembarks north.
+    const objective=stage.outerBroken?stage.sites.barracks:stage.sites.outwork;
     const crossing=griffinCrossing(state,unit,-1);
     const mobile=getMovableTiles(unit).filter(t=>!t.isCity && crossing.follows(t));
     if(!mobile.length) return;

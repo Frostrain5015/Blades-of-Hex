@@ -449,18 +449,18 @@ export function createGriffinGateFlow(state,api) {
                 const goal=raid && raid.camp!==guard()?raid:null;
                 const isVaro=unit===stage.boss;
                 const ally=camp===petra();
+                const homeGuard=ally && unit.id==='cato';
                 const hold=HOLD.has(unit.id) || !unit.config.speed
                     || (isVaro&&!varoMayRoam());
                 const escort=escorts.get(unit);
                 let target=chooseAttack(unit,goal,escort);
-                if (!hold && (escort || ally || !target || goal && getCityPoolTile(target,state.tileMap)!==goal)) {
+                if (!hold && (escort || (ally&&!homeGuard) || !target || goal && getCityPoolTile(target,state.tileMap)!==goal)) {
                     const anchor=anchors.get(unit.id);
                     if(!escort && SENTRIES.has(unit.id) && anchor && !troops(crown()).some(u=>
                         u.movementDomain!=='naval' && hexDistance(u.tile,anchor)<=2)) continue;
                     // Varo only advances one hex at a time in his courtyard;
                     // he must already be able to face a nearby Crown unit.
-                    const destination=escort?nextTowerEscortStep(state,unit,escort):ally?nextPetraStep(state,unit,
-                        stage.outerBroken?stage.sites.barracks:stage.sites.outwork,petraTarget)
+                    const destination=escort?nextTowerEscortStep(state,unit,escort):ally?nextPetraStep(state,unit,stage,petraTarget)
                         :isVaro?getMovableTiles(unit).find(tile=>
                         hexDistance(unit.tile,tile)===1 && barracksSet.has(tile)
                         && troops(crown()).some(enemy=>hexDistance(tile,enemy.tile)===1)):nextGuardStep(state,unit,goal,anchor,
@@ -478,8 +478,9 @@ export function createGriffinGateFlow(state,api) {
                 if(!(await pauseForOrder(camp,earliest))) break;
                 const legal=chooseAttack(unit,goal,escort);
                 if (!unit.canAct || !legal) continue;
-                if (legal.unit)attackUnit(unit,legal.unit,{forAiAction:true,holdPosition:hold||isVaro||!!escort||(ally&&legal.isCity)});
-                else attackCityTile(unit,legal,{forAiAction:true,holdPosition:hold||isVaro||!!escort});
+                const holdPosition=hold||isVaro||!!escort||homeGuard;
+                if (legal.unit)attackUnit(unit,legal.unit,{forAiAction:true,holdPosition:holdPosition||(ally&&legal.isCity)});
+                else attackCityTile(unit,legal,{forAiAction:true,holdPosition});
                 issued=true;await waitMovement(unit);earliest=now()+AI_ACTION_DELAY_MS;
             }
             if(camp===guard() && fighting() && garrison.reserveType() && await pauseForOrder(camp,earliest)) {
