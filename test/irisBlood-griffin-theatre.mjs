@@ -102,13 +102,24 @@ try {
                 return pan(from,to,progress);
             };
             window.towerRevealFrames=new Map();
-            const fillRect=CanvasRenderingContext2D.prototype.fillRect;
-            CanvasRenderingContext2D.prototype.fillRect=function(x,y,w,h){
-                if(this.canvas.id==='gameCanvas' && x===-33 && y===-70 && w===66 && h===69) {
-                    const frame=frameInfo.now, count=towerRevealFrames.get(frame)||0;
-                    towerRevealFrames.set(frame,count+1);
-                }
+
+            const markTower=()=>{
+                const frame=frameInfo.now;
+                towerRevealFrames.set(frame,(towerRevealFrames.get(frame)||0)+1);
+            };
+            const proto=CanvasRenderingContext2D.prototype;
+            const fillRect=proto.fillRect, drawImage=proto.drawImage;
+            proto.fillRect=function(x,y,w,h){
+                if(this.canvas.id==='gameCanvas'&&x===-33&&y===-70&&w===66&&h===69)markTower();
                 return fillRect.call(this,x,y,w,h);
+            };
+            proto.drawImage=function(...args) {
+                const [,x,y,w,h]=args;
+                // Fully raised towers use cached art, including the first
+                // visible frame under reduced motion.
+                if(this.canvas.id==='gameCanvas'&&w===62&&h===59&&
+                    state._griffinGate.towers.some(t=>x===t.tile.x-31&&y===t.tile.y-33))markTower();
+                return drawImage.apply(this,args);
             };
             window.openingContinuity={active:true,unlocked:0,blackBoard:0,preparing:0,unstyled:0};
             const sample=()=>{
@@ -144,6 +155,7 @@ try {
         await read('shieldUp', 'battleLines');
         await page.locator('.iris-theatre[data-cut="petra-relief-1"]').waitFor();
         assert.equal(await page.evaluate(()=>openingCamera.view.zoom),homeZoom);
+        await page.waitForFunction(()=>[...towerRevealFrames.values()].includes(2));
         const towerFrames=await page.evaluate(()=>[...towerRevealFrames.values()]);
         assert.ok(towerFrames.includes(2),'both towers are visible by the Petra exchange');
         assert.equal(towerFrames.includes(1),!reduced,'only animated motion staggers the two towers');

@@ -25,8 +25,8 @@ try {
         const {endTurn}=await import('/js/gameLogic.js');
         const gate=s._griffinGate, {crown,guard}=s.factions;
         const at=(q,r)=>s.tileMap.get(q+','+r);
-        const ids=GRIFFIN_RAIDS.filter(w=>w.target==='camp').map(w=>w.id);
-        const dropTiles=GRIFFIN_RAIDS.filter(w=>w.target==='camp').map(w=>at(w.spawn.q,w.spawn.r));
+        const ids=GRIFFIN_RAIDS.filter(w=>w.target==='outwork').map(w=>w.id);
+        const dropTiles=GRIFFIN_RAIDS.filter(w=>w.target==='outwork').map(w=>at(w.spawn.q,w.spawn.r));
 
         // Isolate this presentation test from randomized starting tower sentries.
         for(const tile of dropTiles)if(tile.unit) {
@@ -61,8 +61,24 @@ try {
         window.drop={s,gate,crown,guard,ids,at,aaTile,dropTiles,endTurn,airstrikeEffects,isUnitWaitingForAirdrop,
             getAntiAirReduction,parachutes,airplanes};
     });
+
+    async function patrolArrival(fixture,site) {
+        const ids=['griffin-north-relief','griffin-east-relief'];
+        await page.waitForFunction(({fixture,ids})=>window[fixture].airstrikeEffects
+            .some(f=>f.airdropPass&&f.results.some(x=>ids.includes(x.unitId))),{fixture,ids});
+        const flight=await page.evaluate(async({fixture,site,ids})=>{
+            const {s,gate,airstrikeEffects}=window[fixture];
+            const {getCityPoolTile}=await import('/rules/citySiege.js');
+            const passes=airstrikeEffects.filter(f=>f.airdropPass&&f.results.some(x=>ids.includes(x.unitId)));
+            const stops=passes.flatMap(f=>f.airdropPass.stops);
+            return {passes:passes.length, stops:stops.length, inside:stops.every(({q,r})=>r>=-3&&
+                getCityPoolTile(s.tileMap.get(q+','+r),s.tileMap)===gate.sites[site])};
+        },{fixture,site,ids});
+        assert.deepEqual(flight,{passes:1,stops:2,inside:true});
+    }
     for(let round=2;round<=5;round++) {
         await page.evaluate(()=>{void drop.endTurn({skipConfirmation:true});});
+        if(round===4)await patrolArrival('drop','outwork');
         await page.waitForFunction(r=>drop.gate.round===r&&drop.s.currentCamp===drop.crown&&!drop.s._campaignSequence,round);
     }
     await page.evaluate(()=>{void drop.endTurn({skipConfirmation:true});});
@@ -148,7 +164,14 @@ try {
         const {s,ids,isUnitWaitingForAirdrop}=towerDrop;
         return ids.every(id=>s.tiles.some(t=>t.unit?.id===id&&!isUnitWaitingForAirdrop(t.unit,performance.now())));
     }));
+
+    await page.evaluate(()=>{void towerDrop.endTurn({skipConfirmation:true});});
+    await page.waitForFunction(()=>towerDrop.gate.round===3&&!towerDrop.s._campaignSequence);
+    await page.evaluate(()=>{void towerDrop.endTurn({skipConfirmation:true});});
+    await patrolArrival('towerDrop','barracks');
+    await page.waitForFunction(()=>towerDrop.gate.round===4&&!towerDrop.s._campaignSequence);
     assert.deepEqual(errors,[]);
+    console.log('✓ Scheduled land reserves arrive inside the correct city footprint, below the three northern rows, in both phases');
     console.log('✓ Real reprisal layout: replacement tower escorts use actual transport passes and remain hidden until landing');
 } finally {
     await browser?.close();

@@ -5,32 +5,32 @@ import { getAttackableTiles, getAttackableTilesFrom, getMovableTiles, recruitUni
 import { getCommanderRecruitCost } from '../../../js/commanderInterface.js';
 import { canRecruitTypeAtSelectedSite } from '../../../js/recruitmentUi.js';
 import { logMessage } from '../../../js/state.js';
-import { isCityDisabled, isCitySiegeBlocked } from '../../../rules/citySiege.js';
+import { getCityPoolTile, isCityDisabled, isCitySiegeBlocked } from '../../../rules/citySiege.js';
 import { getHistoricalRecruitCost } from '../../../rules/cultures.js';
 import { HEX_NEIGHBORS, hexDistance } from '../../../rules/hex.js';
 import { isMechanicEnabled } from '../../../rules/mechanics.js';
 import { canUnitOccupyTile, getUnitMovementDomain, MOVEMENT_DOMAIN, resolveMovementStep } from '../../../rules/movement.js';
 import { isLandTravelTile, tileCoordinateKey } from '../../../rules/surfaces.js';
-import { UNIT_CONFIG } from '../../../rules/units.js';
-import { GRIFFIN_FERRY_CELLS, GRIFFIN_RAIDS, GRIFFIN_SALVO_BATTERIES } from './griffinGateMap.js';
+import { getUnitBaseType, UNIT_CONFIG } from '../../../rules/units.js';
+import { GRIFFIN_AIRDROP_MIN_ROW, GRIFFIN_FERRY_CELLS, GRIFFIN_RAIDS, GRIFFIN_SALVO_BATTERIES } from './griffinGateMap.js';
 const TOWER_ESCORTS=2;
 const STATION_RADIUS=2;
 const GUARD_TRAVEL_LIMIT=6;
 const ferryKeepClear=new Set([...GRIFFIN_FERRY_CELLS.map(tile=>tileCoordinateKey(tile)),'-1,2','4,2']);
 const seaUnit=unit=>getUnitMovementDomain(unit)===MOVEMENT_DOMAIN.NAVAL;
 const troopOnMap=unit=>unit?.hp>0 && unit.tile?.unit===unit;
+const northRaidIds=new Set(GRIFFIN_RAIDS.filter(raid=>raid.target==='outwork').map(raid=>raid.id));
+export const isNorthRaider=unit=>northRaidIds.has(unit?.id);
 
-// These are entrances, not rally points. If the authored cells are blocked,
-// do not search farther inland or carry a cancelled slot over.
-const north={spawn:{q:2,r:-6},fallback:{q:3,r:-6}};
-const east={spawn:{q:8,r:0},fallback:{q:9,r:0}};
+// Naval reinforcement and raids have their own entrances; ordinary land
+// reserves drop into whichever defensive position Varro is holding.
 const estuary={spawn:{q:7,r:5},fallback:{q:6,r:6}};
 const waves=[
-    {round:3,id:'griffin-north-relief',type:'infantry',specialization:'assaultInfantry',...north},
-    {round:3,id:'griffin-east-relief',type:'cavalry',specialization:'heavyCavalry',...east},
-    {round:6,id:'griffin-north-gun',type:'archer',specialization:'fieldGun',...north},
+    {round:3,id:'griffin-north-relief',type:'infantry',specialization:'assaultInfantry'},
+    {round:3,id:'griffin-east-relief',type:'cavalry',specialization:'heavyCavalry'},
+    {round:6,id:'griffin-north-gun',type:'archer',specialization:'fieldGun'},
     {round:6,id:'griffin-estuary-relief',type:'destroyer',...estuary},
-    {round:9,id:'griffin-last-relief',type:'infantry',specialization:'garrisonInfantry',...north},
+    {round:9,id:'griffin-last-relief',type:'infantry',specialization:'garrisonInfantry'},
     ...GRIFFIN_RAIDS.map(raid=>({...raid,type:'cavalry',specialization:'lightCavalry'}))
 ];
 
@@ -38,23 +38,45 @@ export function createGriffinGarrison(state,stage) {
     const spent=new Set(),raidGoals=new Map(),detachments=new Map();
     const guard=state.factions.guard;
     const at=({q,r})=>state.tileMap.get(q+','+r);
+    const canLand=(type,tile)=>tile && !tile.unit && !tile.installation && !tile._campaignStructure
+        && !tile.isCity && !tile._minePlanted && canUnitOccupyTile(type,tile,state);
+    function reserveLanding(type,row) {
+        const site=stage.outerBroken?stage.sites.barracks:stage.sites.outwork;
+        if(site.camp!==guard)return;
+        const interior=[], perimeter=[];
+        for(const tile of state.tiles) {
+            if(tile.r<GRIFFIN_AIRDROP_MIN_ROW || tile.camp!==guard || !isLandTravelTile(tile)
+                || !canLand(type,tile) || tile.isPort || tile._campaignBridgeLinks)continue;
+            if(getCityPoolTile(tile,state.tileMap)===site)interior.push(tile);
+            else if(!tile.isUrban && hexDistance(tile,site)<=3)perimeter.push(tile);
+        }
+        const legal=interior.length?interior:perimeter;
+        const byRow=new Map();
+        for(const tile of legal)byRow.set(tile.r,(byRow.get(tile.r)||0)+1);
+        return legal.sort((a,b)=>Number(b.r===row)-Number(a.r===row)
+            || Number(byRow.get(b.r)>=2)-Number(byRow.get(a.r)>=2)
+            || hexDistance(a,site)-hexDistance(b,site)
+            || b.r-a.r || a.q-b.q)[0];
+    }
     function deploy(round,{onArrival}={}) {
-        let arrivals=0;
+        let arrivals=0, reserveRow;
         const breaches=new Set();
         for(const wave of waves) {
             if(wave.round!==round || spent.has(wave.id)) continue;
             spent.add(wave.id);
-            if(stage.sites.barracks.camp!==guard || stage.sites[wave.target]?.camp===guard) continue;
-            const tile=[wave.spawn,wave.fallback,wave.alternate].filter(Boolean).map(at)
-                .find(t=>t && !t.unit && !t.installation && !t._campaignStructure
-                && !t.isCity && !t.isUrban && !t._minePlanted
-                && canUnitOccupyTile(wave.type,t,state));
+            if(stage.sites.barracks.camp!==guard || (!isNorthRaider(wave)&&stage.sites[wave.target]?.camp===guard)) continue;
+            const fixed=!!wave.spawn;
+            const tile=fixed?[wave.spawn,wave.fallback,wave.alternate].filter(Boolean).map(at)
+                .filter(t=>!t?.isUrban && canLand(wave.type,t))
+                .sort((a,b)=>Number(a.r<GRIFFIN_AIRDROP_MIN_ROW)-Number(b.r<GRIFFIN_AIRDROP_MIN_ROW))[0]
+                :reserveLanding(wave.type,reserveRow);
             if(!tile) continue;
+            if(!fixed)reserveRow=tile.r;
             // Regular reserves must wait a turn; the raiders can advance
             // as soon as their arrival presentation has completed.
             const unit=new Unit(wave.type,guard,tile,!wave.target,wave.id);
             if(wave.specialization) {
-                unit._rank=2;
+                unit._rank=wave.rank??2;
                 unit.specializationKey=wave.specialization;
                 unit._rebuildRankProfile({adjustResources:false});
                 unit.hp=unit.displayHp=unit.maxHp;
@@ -75,8 +97,10 @@ export function createGriffinGarrison(state,stage) {
     }
     // Scripted turns bypass normal AI production. Muster at the gate itself
     // after its previous recruit has marched out, never in an adjacent hex.
+    const reserveCity=()=>stage.sites.outwork.unit===stage.boss&&!stage.varoRetreated
+        ?stage.sites.barracks:stage.sites.outwork;
     function reserveType() {
-        const city=stage.sites.outwork;
+        const city=reserveCity();
         if(state.currentCamp!==guard || !isMechanicEnabled(state,'recruitment')
             || isCityDisabled(city) || city.camp!==guard || city.unit) return;
         const raiders=state.tiles.filter(t=>t.unit?.hp>0 && t.unit.camp!==guard
@@ -92,9 +116,10 @@ export function createGriffinGarrison(state,stage) {
         if(!type)return false;
         const previous=state.selectedCityTile;
         try {
-            state.selectedCityTile=stage.sites.outwork;
+            const city=reserveCity();
+            state.selectedCityTile=city;
             recruitUnit(type);
-            return !!stage.sites.outwork.unit;
+            return !!city.unit;
         } finally {state.selectedCityTile=previous;}
     }
     function reinforceFreshSites(changed,{present=true,onArrival}={}) {
@@ -111,12 +136,16 @@ export function createGriffinGarrison(state,stage) {
             for(let i=0;i<TOWER_ESCORTS;i++) {
                 const old=detachment[i];
                 const live=troopOnMap(old);
+                const row=[...placed].find(tile=>isLandTravelTile(tile))?.r;
+                const northernDrop=({type,tile})=>onArrival&&type==='infantry'&&tile.r<GRIFFIN_AIRDROP_MIN_ROW;
+                const sameRow=({type,tile})=>onArrival&&type==='infantry'&&tile.r===row;
                 const berths=types=>types.flatMap(type=>state.tiles
                     .filter(tile=>!placed.has(tile) && (!tile.unit || tile.unit===old) && !tile.isUrban
                         && towerStation(state,tower.tile,type,tile,guard))
                     .map(tile=>({type,tile})))
-                    .sort((a,b)=>hexDistance(a.tile,tower.tile)-hexDistance(b.tile,tower.tile)
-                        || order.indexOf(a.type)-order.indexOf(b.type));
+                    .sort((a,b)=>Number(northernDrop(a))-Number(northernDrop(b))
+                        || hexDistance(a.tile,tower.tile)-hexDistance(b.tile,tower.tile)
+                        || order.indexOf(a.type)-order.indexOf(b.type)||Number(sameRow(b))-Number(sameRow(a)));
                 const choice=(live&&berths([old.type])[0])||berths(order)[0];
                 if(!choice)continue;
                 const {tile,type}=choice;
@@ -178,7 +207,7 @@ export function createGriffinGarrison(state,stage) {
         }
         return duty;
     }
-    return {deploy,raidGoals,reserveType,muster,reinforceFreshSites,planTowerGuard};
+    return {deploy,raidGoals,isNorthRaider,reserveType,muster,reinforceFreshSites,planTowerGuard};
 }
 
 function towerStation(state,site,unit,tile,camp) {
@@ -294,11 +323,74 @@ export function nextPetraStep(state,unit,stage,canHit) {
     return destination;
 }
 
+export function createNorthRaidTactics(state,outwork) {
+    const crown=state.factions.crown;
+    const neighbors=tile=>HEX_NEIGHBORS.map(([dq,dr])=>state.tileMap.get((tile.q+dq)+','+(tile.r+dr))).filter(Boolean);
+    const targetable=tile=>isLandTravelTile(tile) && (tile.unit ? troopOnMap(tile.unit)&&tile.unit.camp===crown
+        : tile.camp===crown && outwork.hp>0 && getCityPoolTile(tile,state.tileMap)===outwork);
+    function priority(tile) {
+        const enemy=tile.unit;
+        if(!enemy)return tile===outwork?23:18;
+        if(getUnitBaseType(enemy)==='archer') {
+            const screen=neighbors(tile).filter(t=>troopOnMap(t.unit) && t.unit.camp===crown
+                && ['infantry','cavalry'].includes(getUnitBaseType(t.unit))).length;
+            return 40-8*screen+(1-enemy.hp/enemy.maxHp);
+        }
+        return (tile===outwork?16:10)+4*(1-enemy.hp/enemy.maxHp);
+    }
+    function pick(tiles) {
+        return tiles.filter(targetable).sort((a,b)=>priority(b)-priority(a))[0];
+    }
+    const attack=unit=>pick(getAttackableTiles(unit,{forAiAction:true}));
+    function advance(unit,current) {
+        const mobile=getMovableTiles(unit).filter(tile=>{
+            if(tile.isCity && tile!==outwork)return false;
+            for(let step=tile;step!==unit.tile;step=state.moveParents.get(step)?.parent) {
+                if(!step || !isLandTravelTile(step))return false;
+            }
+            return true;
+        });
+        if(!mobile.length)return;
+        const reclaim=outwork.camp===crown&&outwork.hp<=0&&!outwork.unit;
+        const targets=state.tiles.filter(targetable);
+        const range=unit.getEffectiveRange();
+        const remaining=tile=>state.moveParents.get(tile)?.remaining??0;
+        const actions=mobile.flatMap(tile=>{
+            if(reclaim && tile===outwork)return [{tile,score:27}];
+            if(!targets.some(t=>hexDistance(t,tile)<=range))return [];
+            const shot=pick(getAttackableTilesFrom(unit,tile));
+            return shot?[{tile,score:priority(shot)}]:[];
+        }).sort((a,b)=>b.score-a.score||remaining(b.tile)-remaining(a.tile));
+        if(actions[0] && (!current || actions[0].score>priority(current)))return actions[0].tile;
+        if(current)return;
+        const passable=t=>t && (!t.unit || t.unit===unit) && isLandTravelTile(t)
+            && canUnitOccupyTile(unit,t,state) && !isCitySiegeBlocked(t,unit.camp,state);
+        // Without a shot this turn, close on the nearest promising gun or
+        // Crown-held gate. The path must reach a real assault hex.
+        let best=-Infinity,destination;
+        for(const target of reclaim?[outwork,...targets]:targets) {
+            const stands=target===outwork&&reclaim?[outwork]:neighbors(target).filter(t=>
+                passable(t) && getAttackableTilesFrom(unit,t).includes(target));
+            if(!stands.length)continue;
+            const path=roadDistances(state,unit,stands,passable);
+            const distance=t=>path.get(t)??Infinity;
+            for(const tile of mobile) {
+                const n=distance(tile);
+                if(n>=distance(unit.tile))continue;
+                const score=(target===outwork&&reclaim?27:priority(target))-5*n+remaining(tile)*.1;
+                if(score>best) {best=score;destination=tile;}
+            }
+        }
+        return destination;
+    }
+    return {attack,advance};
+}
+
 // Find real firing positions, not a route to the enemy-occupied cell. In
 // particular, a cruiser can shell the bank but cannot sail onto it. The
 // reverse flood ignores MP; the actual order still uses native movement,
 // including terrain costs, rivers, occupied hexes and zones of control.
-export function nextGuardStep(state,unit,goal,anchor,{crossSouth=false,pressCamp=false}={}) {
+export function nextGuardStep(state,unit,goal,anchor,{crossSouth=false}={}) {
     // Only the flank raid against Petra should plan an amphibious march.
     const crossing=crossSouth?griffinCrossing(state,unit,1):null;
     const mobile=getMovableTiles(unit).filter(t=>(!anchor || hexDistance(t,anchor)<=4)
@@ -320,16 +412,7 @@ export function nextGuardStep(state,unit,goal,anchor,{crossSouth=false,pressCamp
         return mobile.filter(t=>distance(t)<distance(unit.tile))
             .sort((a,b)=>distance(a)-distance(b)||remaining(b)-remaining(a))[0];
     }
-    const route=approach(targets,goal);
-    if(route || !goal || !pressCamp)return route;
-    // The western raiders still converge on the camp, but its defenders and
-    // the first cavalry to arrive can occupy all of the actual siege spots.
-    // Fight the screen rather than leave the other two riders idle.
-    const screen=state.tiles.filter(t=>isLandTravelTile(t) && hexDistance(t,goal)<=3 && t.unit?.hp>0
-        && (t.unit.camp===state.factions.crown || t.unit.camp===state.factions.petra));
-    if(getAttackableTiles(unit,{forAiAction:true}).some(t=>t===goal||screen.includes(t)))return;
-    return (screen.length && approach(screen)) || mobile.filter(t=>isLandTravelTile(t)&&hexDistance(t,goal)<hexDistance(unit.tile,goal))
-        .sort((a,b)=>hexDistance(a,goal)-hexDistance(b,goal)||remaining(b)-remaining(a))[0];
+    return approach(targets,goal);
 }
 
 function roadDistances(state,unit,queue,passable,allowEdge=()=>true) {

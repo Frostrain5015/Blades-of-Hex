@@ -23,7 +23,7 @@ const config = scenarioFromConfig({
     diplomacy:{crown:{petra:'ally',guard:'enemy'},petra:{crown:'ally',guard:'enemy'},guard:{crown:'enemy',petra:'enemy'}},
     gold:{crown:28,petra:0,guard:22},hands:{crown:[],petra:[],guard:[]},
     storyCommanders:griffinStoryCommanders,board:griffinBoard,units:griffinUnits,unitGroups:griffinFleetGroups,objectives:griffinObjectives,
-    result:{eliminateEnemy:false,winText:'狮鹫门外郭与近卫兵营已经接管。',loseText:'王军未能接管狮鹫门。'}
+    result:{eliminateEnemy:false,winText:'狮鹫门外郭与近卫兵营已经接管。',loseText:'王国军未能接管狮鹫门。'}
 }, {storageKey:IRIS_BLOOD_STORAGE_KEY});
 
 export default {
@@ -33,7 +33,7 @@ export default {
         const result=config.calculateResult(victory,api), battle=gameState._griffinGate;
         const facts=battle?.result||{round:battle?.round,lastEnded:battle?.lastEnded,supplyLost:!!battle?.supplyLost};
         const optionals=victory?[
-            {id:'speed',text:'第 15 个王军回合结束前获胜',
+            {id:'speed',text:'第 15 个王国军回合结束前获胜',
                 done:facts.round<=GRIFFIN_SPEED_ROUND && facts.lastEnded<GRIFFIN_SPEED_ROUND},
             {id:'supply',text:'西营与粮食市场从未失守',done:!facts.supplyLost}
         ]:[];

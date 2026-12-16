@@ -71,6 +71,8 @@ import {
     AIRSTRIKE_FLIGHT,
     AIRSTRIKE_TARGET_PROGRESS,
     getAirstrikePassPlanePosition,
+    getBombardmentWedgePosition,
+    getWedgeBombPosition,
     getDiveStrafePlanePosition,
     getStukaFlightPosition,
     operationArrowStyleForAttacker,
@@ -1573,6 +1575,90 @@ function _renderAirstrikeEngineFire(planeX, planeY, angle, t, alpha, scale = 1, 
     ctx.restore();
 }
 
+const airWingQuiet=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
+
+function _paintWedgeBomber(lead) {
+    return _airstrikeSprite(lead?'air:repriseLeader':'air:repriseWing',34,c=>{
+        // Forward-facing heavy bomber silhouette in Guard livery.
+        c.fillStyle='#313044';c.strokeStyle='#c7bfd2';c.lineWidth=1.4;c.lineJoin='round';
+        c.beginPath();
+        c.moveTo(27,0);c.quadraticCurveTo(24,-6,15,-6);c.lineTo(8,-6);
+        c.lineTo(-4,-29);c.lineTo(-12,-28);c.lineTo(-9,-7);
+        c.lineTo(-22,-4);c.lineTo(-26,-11);c.lineTo(-30,-10);
+        c.lineTo(-28,0);c.lineTo(-30,10);c.lineTo(-26,11);c.lineTo(-22,4);
+        c.lineTo(-9,7);c.lineTo(-12,28);c.lineTo(-4,29);
+        c.lineTo(8,6);c.lineTo(15,6);c.quadraticCurveTo(24,6,27,0);
+        c.fill();c.stroke();
+        c.fillStyle=lead?'#ac82db':'#76608e';
+        c.fillRect(-18,-2,34,4);
+        for(const y of [-21,-12,12,21]) {
+            c.fillStyle='#a29caa';c.fillRect(-9,y-2,10,4);
+            c.strokeStyle='#eee7d5';c.lineWidth=.9;
+            c.beginPath();c.moveTo(1,y-3.5);c.lineTo(1,y+3.5);c.stroke();
+        }
+        c.fillStyle=lead?'#f3da97':'#cba673';
+        for(const y of [-16,16]) {
+            c.beginPath();c.arc(-6,y,2,0,Math.PI*2);c.fill();
+        }
+        c.fillStyle='#bbd8de';c.fillRect(16,-3,5,6);
+    });
+}
+
+function _drawWedgePayload(fx,wing,elapsed,quiet) {
+    if(elapsed<wing.releaseMs)return;
+    if(elapsed>=wing.impactMs) {
+        if(quiet||elapsed>wing.impactMs+260)return;
+        const p=(elapsed-wing.impactMs)/260;
+        ctx.save();
+        ctx.lineWidth=2.1;ctx.strokeStyle='#ffd19a';ctx.globalAlpha=.68*(1-p)**2;
+        ctx.beginPath();ctx.arc(fx.x,fx.y,7+28*p,0,Math.PI*2);ctx.stroke();
+        ctx.restore();
+        return;
+    }
+    const bomb=getWedgeBombPosition(wing,fx.x,fx.y,elapsed);
+    const prev=getWedgeBombPosition(wing,fx.x,fx.y,elapsed-18);
+    if(!quiet) {
+        const tail=getWedgeBombPosition(wing,fx.x,fx.y,elapsed-90);
+        ctx.save();ctx.lineCap='round';
+        ctx.beginPath();ctx.moveTo(tail.x,tail.y);ctx.quadraticCurveTo(prev.x,prev.y,bomb.x,bomb.y);
+        ctx.lineWidth=6;ctx.strokeStyle='rgba(245,158,85,.30)';ctx.stroke();
+        ctx.lineWidth=1.8;ctx.strokeStyle='#ffdc9bbd';ctx.stroke();
+        ctx.restore();
+    }
+    ctx.save();ctx.translate(bomb.x,bomb.y);
+    ctx.rotate(Math.atan2(bomb.y-prev.y,bomb.x-prev.x));
+    ctx.fillStyle='#ffce9f';ctx.strokeStyle='#70412b';ctx.lineWidth=1;
+    ctx.beginPath();ctx.ellipse(0,0,6,3,0,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.restore();
+}
+
+function _drawBombardmentWedge(fx,elapsed,t,engineFire,seed,camp,now) {
+    const wing=fx.bomberWing;
+    const quiet=settings.reducedMotion||airWingQuiet?.matches||settings.performanceProfile==='low';
+    const posAt=p=>getBombardmentWedgePosition(wing,p*fx.duration);
+    const plane=posAt(t),alpha=Math.min(1,t*10,(1-t)*12);
+    if(!quiet) {
+        if(engineFire)_renderAirstrikeBlackSmokeTrail(fx,posAt,t,alpha,.9,0,now);
+        else if(t>.03) {
+            const tail=posAt(Math.max(0,t-.12));
+            const sideX=Math.sin(plane.angle)*13,sideY=-Math.cos(plane.angle)*13;
+            ctx.save();ctx.lineCap='round';
+            for(const sign of [-1,1]) {
+                ctx.beginPath();ctx.moveTo(tail.x+sideX*sign,tail.y+sideY*sign);
+                ctx.lineTo(plane.x+sideX*sign,plane.y+sideY*sign);
+                ctx.lineWidth=4.8;ctx.strokeStyle='rgba(220,210,231,.19)';ctx.stroke();
+                ctx.lineWidth=1.6;ctx.strokeStyle='rgba(238,230,250,.42)';ctx.stroke();
+            }
+            ctx.restore();
+        }
+        if(t>.20&&t<.85)_renderAAFlak(plane.x,plane.y,fx.q,fx.r,t,seed,camp,false,fx);
+    }
+    ctx.save();ctx.globalAlpha*=alpha;ctx.translate(plane.x,plane.y);ctx.rotate(plane.angle);
+    ctx.drawImage(_paintWedgeBomber(wing.slot===0),-34,-34,68,68);
+    ctx.restore();
+    if(engineFire&&!quiet)_renderAirstrikeEngineFire(plane.x,plane.y,plane.angle,t,alpha,.85,1,seed,now);
+    _drawWedgePayload(fx,wing,elapsed,quiet);
+}
+
 function drawAirstrikeEffects(now) {
     for (let i = airstrikeEffects.length - 1; i >= 0; i--) {
         const fx = airstrikeEffects[i];
@@ -1586,6 +1672,11 @@ function drawAirstrikeEffects(now) {
         const engineFire = t >= AIRSTRIKE_DAMAGED_START_PROGRESS && fx.type !== 'airdrop'
             && shouldRenderAirstrikeEngineFire(fx, t, _resolveFxAirstrikeAntiAir(fx, _ac));
         const fxSeed = (fx.x | 0) * 7 + (fx.y | 0) * 13;
+
+        if(fx.bomberWing) {
+            _drawBombardmentWedge(fx,elapsed,t,engineFire,fxSeed,_ac,now);
+            continue;
+        }
 
         // 德国专属空军指令：斯图卡俯冲射击
         if (fx.type === 'stukaStrafe') {

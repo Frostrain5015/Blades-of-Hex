@@ -21,17 +21,19 @@ try {
     const normal=await page.evaluate(async()=>{
         const {gameState:s}=await import('/js/state.js');
         const gl=await import('/js/gameLogic.js');
+        const {airstrikeEffects}=await import('/js/effects.js');
         const {on}=await import('/js/eventBus.js');
         const {AIR_COMMAND_CONFIG,getAirCommandAvailability,getAirCommandRange}=await import('/rules/airCommands.js');
         const {hexDistance}=await import('/rules/hex.js');
         const {getRoundIndex}=await import('/rules/turns.js');
-        const {outwork,barracks}=s._griffinGate.sites,guard=s.factions.guard;
+        const {sites:{outwork,barracks},boss}=s._griffinGate,guard=s.factions.guard;
+        const initial=[boss.tile===outwork,boss.activeShield,!barracks.unit];
         const airports=[outwork,barracks].map(tile=>[tile.isCity,tile.installation?.type,tile.installation?.status,tile.installation?.campKey]);
         const flights=[],hires=[];
         let gold;
         on('turn:started',({camp})=>{if(camp===guard)gold=s.playerGold.guard;});
         on('match:unitRecruited',({unit})=>{
-            if(unit.camp===guard) {hires.push(unit.tile===outwork);gold=s.playerGold.guard;}
+            if(unit.camp===guard) {hires.push(unit.tile===barracks);gold=s.playerGold.guard;}
         });
         on('match:airCommandResolved',({kind,camp,launcherTile,targetTile,scripted,cost,results})=>{
             if(camp!==guard)return;
@@ -42,26 +44,32 @@ try {
                 cost:!scripted&&cost===config.cost&&gold-s.playerGold.guard===cost,
                 cooldown:launcherTile.installation.airCommandReadyRound[kind]===getRoundIndex(s)+config.cooldown+1
                     &&!getAirCommandAvailability(kind,launcherTile,s).available,
-                hit:results.some(x=>x.unitId&&x.hpDamage>0)
+                hit:results.some(x=>x.unitId&&x.hpDamage>0),
+                standardPath:airstrikeEffects.some(f=>f.camp===guard&&!f.bomberWing&&f.q===targetTile.q&&f.r===targetTile.r)
             });
         });
         await gl.endTurn({skipConfirmation:true});
-        return {airports,flights,hires};
+        return {airports,initial,flights,hires};
     });
     assert.deepEqual(normal,{
         airports:[[true,'airfield','ready','guard'],[true,'airfield','ready','guard']],
-        flights:[{controlled:true,inRange:true,cost:true,cooldown:true,hit:true}],
+        initial:[true,0,true],
+        flights:[{controlled:true,inRange:true,cost:true,cooldown:true,hit:true,standardPath:true}],
         hires:[true]
     });
-    console.log('✓ physical airports at both sites; a real guard turn recruits and launches exactly one paid native sortie');
+    console.log('✓ physical airports at both sites; Varo holds the outwork without personal shielding; a real guard turn recruits at the empty barracks and launches one paid native sortie');
 
     await enter();
+    await page.emulateMedia({reducedMotion:'no-preference'});
     const scripted=await page.evaluate(async()=>{
         const {gameState:s}=await import('/js/state.js');
         const {on}=await import('/js/eventBus.js');
         const gl=await import('/js/gameLogic.js');
         const {airstrikeEffects}=await import('/js/effects.js');
-        const {getAirCommandRange,getAirCommandAvailability}=await import('/rules/airCommands.js');
+        const {getAirCommandRange,getAirCommandAvailability,AIR_COMMAND_IMPACT_DELAY_MS}=await import('/rules/airCommands.js');
+        const {AIRSTRIKE_FLIGHT,getBombardmentWedgePosition,getWedgeBombPosition}=await import('/rules/attackPresentation.js');
+        const {ctx}=await import('/js/canvasRuntime.js');
+        const {getBoardCamera}=await import('/js/boardCamera.js');
         const {getTargetingAreaTiles}=await import('/rules/targeting.js');
         const {hexDistance}=await import('/rules/hex.js');
         const {planGriffinReprisal,launchGriffinReprisal,planGriffinGuardAir}=await import('/campaign/content/irisBlood/griffinAir.js');
@@ -107,7 +115,12 @@ try {
         const noPetra=withOnly(u=>u.camp!==petra);
         const sparse=withOnly(u=>u.id==='crown-center-screen'||u.id==='cato');
         const noTargets=withOnly(()=>false);
-        gate.outerBroken=true; // Do not kick off the authored follow-up in this isolated fixture.
+        // Fixture starts after Varo's withdrawal so the authored retreat
+        // and reprisal do not race the manually launched inspection wave.
+        gate.boss.tile.unit=null;
+        gate.boss.tile=barracks;barracks.unit=gate.boss;
+        gate.varoRetreated=true;
+        gate.outerBroken=true;
         gl.updateDistrictColor(outwork,crown);
         const owner=outwork.installation.campKey;
         const worksForCrown=getAirCommandAvailability('bombing',outwork,s).available;
@@ -120,10 +133,51 @@ try {
 
         const history=[];
         on('match:airCommandResolved',event=>history.push(event));
+        const camera=getBoardCamera(s);
+        camera.zoomAt(500,375,1.3);
+        const view={...camera.view};
+        let maxGroupedSprites=0,bombTrail=false,payloadDrawn=false;
+        const drawImage=ctx.drawImage,stroke=ctx.stroke,ellipse=ctx.ellipse;
+        let spriteCalls=[];
+        ctx.drawImage=function(bitmap,x,y,w,h,...rest){
+            if(x===-34&&y===-34&&w===68&&h===68&&this.globalAlpha>.85) {
+                const transform=this.getTransform();
+                spriteCalls.push({x:transform.e,y:transform.f});
+                if(spriteCalls.length===3) {
+                    // Every third actual draw is a rendered wedge on the map.
+                    const [left,lead,right]=[...spriteCalls].sort((a,b)=>a.x-b.x);
+                    if(lead.y>Math.max(left.y,right.y) && Math.abs(left.y-right.y)<2)
+                        maxGroupedSprites=Math.max(maxGroupedSprites,spriteCalls.length);
+                    spriteCalls=[];
+                }
+            }
+            return drawImage.apply(this,arguments);
+        };
+        ctx.stroke=function(...args){
+            if(this.strokeStyle==='#ffdc9bbd'||this.strokeStyle.startsWith('rgba(255, 220, 155,'))bombTrail=true;
+            return stroke.apply(this,args);
+        };
+        ctx.ellipse=function(x,y,rx,ry,...rest){
+            if(x===0&&y===0&&rx===6&&ry===3)payloadDrawn=true;
+            return ellipse.apply(this,arguments);
+        };
         const started=launchGriffinReprisal(s,gate);
+        const stagedImpact=cover.unit?._hpBarDelayUntil===history[0].startedAt+AIR_COMMAND_IMPACT_DELAY_MS.bombing;
         const visualWave=airstrikeEffects.filter(f=>f.camp===guard&&f.type==='carpetBomb');
         const sameTimestamp=visualWave.length===3&&new Set(visualWave.map(f=>f.startTime)).size===1;
         await started;
+        ctx.drawImage=drawImage;ctx.stroke=stroke;ctx.ellipse=ellipse;
+        const formation=visualWave.every(f=>f.bomberWing)&&visualWave.length===3;
+        const slots=[...visualWave].sort((a,b)=>a.x-b.x).map(f=>f.bomberWing?.slot);
+        const aligned=formation&&visualWave.every(f=>{
+            const wing=f.bomberWing,release=getWedgeBombPosition(wing,f.x,f.y,wing.releaseMs);
+            const pilot=getBombardmentWedgePosition(wing,wing.releaseMs);
+            const arrival=getWedgeBombPosition(wing,f.x,f.y,wing.impactMs);
+            return wing.impactMs===AIR_COMMAND_IMPACT_DELAY_MS.bombing
+                &&wing.duration===AIRSTRIKE_FLIGHT.durationMs
+                &&(release.x===pilot.x&&release.y===pilot.y)
+                &&Math.hypot(arrival.x-f.x,arrival.y-f.y)<1e-8;
+        });
         const coveredHit=history[0]?.results.find(h=>h.unitId==='crown-center-screen');
         return {
             owner,worksForCrown,noCapturedField,deniedBeforeCapture,
@@ -137,6 +191,8 @@ try {
             sparse:sparse.map(t=>getTargetingAreaTiles(s,t).some(x=>x===cover||x===at(0,5))),
             sparseSpaced:sparse.every((a,i)=>sparse.slice(i+1).every(b=>hexDistance(a,b)>=3)),
             noTargets:noTargets.length,
+            slots,aligned,drawnWedge:maxGroupedSprites===3,bombTrail,payloadDrawn,stagedImpact,
+            viewRestored:Object.keys(view).every(k=>Math.abs(camera.view[k]-view[k])<1e-6),
             usesAa:flakExpected<bareExpected&&coveredHit?.hpDamage>0&&coveredHit.hpDamage<bareExpected
                 &&history[0].aaSources.some(src=>src.q===cover.q&&src.r===cover.r),
             normalSplash:history[1]?.results.filter(hit=>hit.unitId&&hit.hpDamage>0).length===3,
@@ -148,6 +204,7 @@ try {
         owner:'crown',worksForCrown:true,noCapturedField:true,deniedBeforeCapture:true,
         counts:[4,3,2],spaced:true,beyondRange:true,three:true,sameTimestamp:true,
         noPetra:true,sparse:[true,true,false],sparseSpaced:true,noTargets:0,
+        slots:[-1,0,1],aligned:true,drawnWedge:true,bombTrail:true,payloadDrawn:true,stagedImpact:true,viewRestored:true,
         usesAa:true,normalSplash:true,resources:[0,99,99,'crown','crown']
     });
     assert.deepEqual(errors,[]);

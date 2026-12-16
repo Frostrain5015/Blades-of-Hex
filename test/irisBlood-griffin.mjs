@@ -186,7 +186,7 @@ try {
         return [shoreOrder,remaining[0],remaining[1]>0,sameStrike,g.hp(),
             [gate.phase,gate.closed,gate.reopenRound],gate.boss._shield,g.names().length];
     });
-    assert.deepEqual(opened,[true,0,true,0,[0,0],[2,false,4],240,0]);
+    assert.deepEqual(opened,[true,0,true,0,[0,0],[2,false,4],0,0]);
     await page.locator('.iris-theatre[data-cut="wounded"]').waitFor();
     for(let n=0;n<4;n++)await next();
     await ready();
@@ -195,14 +195,23 @@ try {
         const {outwork,barracks}=gate.sites;
         const escort=find('guard-barracks-screen'),escortHp=escort.hp;
         escort.applyDamage(270,{source:'ranged',attacker:find('marcus')});
-        gate.boss.applyDamage(2000,{source:'true',attacker:find('marcus')});
         rf.damageCityPool(barracks,999,s.tileMap);
         gl.updateDistrictColor(barracks,s.factions.crown);
         rf.damageCityPool(outwork,41,s.tileMap);
         return [gate.outerBroken,g.protects(outwork),g.protects(barracks),gate.boss.hp,gate.boss._shield,
             outwork.hp,barracks.hp,barracks.camp.id,escortHp-escort.hp];
     });
-    assert.deepEqual(firstOpening,[false,false,true,520,240,559,600,'guard',0]);
+    assert.deepEqual(firstOpening,[false,false,true,520,0,559,600,'guard',0]);
+    await page.evaluate(()=>{
+        const {gate,find}=g;
+        if(gate.boss.tile!==gate.sites.outwork)throw Error('Varo must stand at the outer gate in phase one');
+        gate.boss.applyDamage(2000,{source:'true',attacker:find('marcus')});
+    });
+    await ready();
+    assert.deepEqual(await page.evaluate(()=>[
+        g.gate.boss===g.find('varo'),g.gate.boss.tile===g.gate.sites.barracks,g.gate.boss.hp,g.gate.boss._shield,
+        g.gate.varoRetreated,g.gate.withdrawalCharging
+    ]),[true,true,520,240,true,true]);
     assert.deepEqual(await page.evaluate(()=>g.primary()),['active','hidden','占领狮鹫门'],'tower breach alone does not advance the objective');
     await page.evaluate(()=>g.gl.updateDistrictColor(g.gate.sites.outwork,g.s.factions.crown,g.find('marcus')));
     await readCuts('amnesty','retreat','plea','stand');
@@ -279,11 +288,13 @@ try {
     }),[true,true,true,true,false,90,490,true,true,true,1]);
     const preContainment=await page.evaluate(()=>{
         const {find,place,at,gate}=g;
-        place(find('crown-north-screen'),at(4,-4));
-        place(find('agrius'),at(2,-3));
-        place(find('marcus'),at(3,-2));
-        place(find('cato'),at(2,-2));
-        place(find('adrian'),at(1,-3));
+        // Scheduled reserves now land inside the barracks. Keep the
+        // confinement check independent of those incidental occupants.
+        for(const [id,q,r] of [['crown-north-screen',4,-4],['agrius',2,-3],['marcus',3,-2],['cato',2,-2],['adrian',1,-3]]){
+            const near=at(q,r);
+            if(near.unit?.camp===g.s.factions.guard)near.unit=null;
+            place(find(id),near);
+        }
         // Production never allows this construction; simulate one future
         // unavailable authored foundation to exercise safe layout fallback.
         const previous=gate.towers[0];
@@ -342,18 +353,16 @@ try {
     const captured=await page.evaluate(()=>{
         const {gate,s,find,gl}=g;
         find('crown-north-screen')._imprisoned=true;
-        g.fireLand();
-        // Land gun plus cruiser can attack a dry frontage even when the
-        // short-range destroyer's single adjacent berth is occupied.
-        g.fire('crown-center-gun',1);
-        g.fire('crown-river-cruiser',1);
+        // Native shore and fleet attacks were verified on the first cycle.
+        // This late-round fixture isolates prison release from a raider killing a gun.
+        g.otherFire(0);
         g.otherFire(1);
         const released=['agrius','marcus','crown-north-screen'].map(id=>{
             const unit=find(id);return [unit._imprisoned,unit.canAct,unit.remainingMP>0];
         });
         gl.updateDistrictColor(gate.sites.market,s.factions.guard);
         gl.updateDistrictColor(gate.sites.market,s.factions.petra);
-        gate.boss.applyDamage(2000,{source:'true',attacker:find('crown-center-gun')});
+        gate.boss.applyDamage(2000,{source:'true',attacker:find('marcus')});
         return [gate.supplyLost,!find('varo'),s.gameOver,gate.sites.barracks.camp.id,released,g.names().length];
     });
     assert.deepEqual(captured,[true,true,false,'guard',[[false,true,true],[false,true,true],[true,false,false]],0]);
@@ -376,7 +385,7 @@ try {
         const profile=readProgress(IRIS_BLOOD_STORAGE_KEY);
         return [g.gate.route,profile.scenarioStars['iris-14']||null,profile.variables.iris14Route||null];
     }),['south',null,null]);
-    console.log('✓ trapping both generals is still winnable with ordinary attacks; actual release preserves ordinary prison and route stays local');
+    console.log('✓ ward release preserves ordinary prison; true boss defeat still requires the barracks, and the route stays local');
     await page.goto(url,{waitUntil:'domcontentloaded'});
     await skipGriffinPrologue(page);
     await ready();
@@ -409,9 +418,10 @@ try {
     for(let n=0;n<4;n++)await next();
     await ready();
     await turn(2);
-    await turn(3,['recall-charge-1','recall-charge-2']);
-    assert.deepEqual(await page.evaluate(()=>[g.gate.recharge,g.gate.boss.tile===g.gate.sites.barracks]),[true,true],
-        'a Varo already in the barracks still enters recharge');
+    await turn(3);
+    assert.deepEqual(await page.evaluate(()=>[g.gate.recharge,g.gate.boss.tile===g.gate.sites.outwork,
+        g.gate.boss._shield]),[false,true,0],
+        'Varo holds the gate without a personal shield until his first health bar is emptied');
     await page.evaluate(()=>{
         // Already present in each ward footprint at reclosure (the latter
         // would not be reachable in regular play before the first capture).

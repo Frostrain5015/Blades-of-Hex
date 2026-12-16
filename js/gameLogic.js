@@ -4934,7 +4934,7 @@ export function executeAirCommand(kind, launcherTile, targetTile, { aiPhase = nu
 }
 /** An authored one-shot sortie may arrive out of turn and from off-map.
  *  It uses native payloads/AA, but cannot spend a real airport's cooldown or gold. */
-export function executeCampaignBombardment(launcherTile, targetTiles) {
+export function executeCampaignBombardment(launcherTile,targetTiles,{bomberWedge=null}={}) {
     if (!gameState.campaignMode || gameState.gameOver || gameState._replayMode
         || !isMechanicEnabled(gameState, 'airCommands')
         || launcherTile?.installation?.type !== 'airfield'
@@ -4943,11 +4943,11 @@ export function executeCampaignBombardment(launcherTile, targetTiles) {
     const at = performance.now();
     return withCampaignCombatAction(gameState,'air',() =>
         [...new Set(targetTiles.filter(Boolean))].slice(0,3).filter(targetTile =>
-            withMatchAction('airCommand',() => _executeAirCommand('bombing',launcherTile,targetTile,null,at))
+            withMatchAction('airCommand',() => _executeAirCommand('bombing',launcherTile,targetTile,null,at,bomberWedge?.get(targetTile)))
         ).length);
 }
 
-function _executeAirCommand(kind, launcherTile, targetTile, aiPhase, campaignStartedAt = null) {
+function _executeAirCommand(kind, launcherTile, targetTile, aiPhase, campaignStartedAt = null, bomberWing = null) {
     if (gameState._replayMode) return false;
     const scripted = campaignStartedAt !== null;
     const config = AIR_COMMAND_CONFIG[kind];
@@ -5058,7 +5058,7 @@ function _executeAirCommand(kind, launcherTile, targetTile, aiPhase, campaignSta
             targetTile.fieldFortification = null;
             invalidateBoard();
         }
-        spawnAirstrikeEffect(targetTile.x, targetTile.y, results, 'carpetBomb', targetTile.q, targetTile.r, null, null, launcherTile.camp, campaignStartedAt ?? performance.now(), { antiAir: strikeAntiAir, aaSources });
+        spawnAirstrikeEffect(targetTile.x, targetTile.y, results, 'carpetBomb', targetTile.q, targetTile.r, null, null, launcherTile.camp, campaignStartedAt ?? performance.now(), { antiAir: strikeAntiAir, aaSources, bomberWing });
         playSound('airstrike');
     } else if (kind === 'stukaDiveBomb') {
         aaSources = _collectAirStrikeAaSources([targetTile], launcherTile.camp);

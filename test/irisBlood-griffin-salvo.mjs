@@ -213,7 +213,7 @@ try {
         a.skill.onCrownTurn();
         a.skill.begin('adrian');
         return !s.cardTargeting && !s._campaignSequence && !a.skill.action(a.king).canUse
-            && a.skill.action(a.king).reason==='第 4 个王军回合补给'
+            && a.skill.action(a.king).reason==='第 4 个王国军回合补给'
             && s.objectiveStates.relief==='completed';
     }),true,'losses or repeated deaths altered the first supply round');
 
@@ -273,11 +273,11 @@ try {
     }),true,'friendly-only area should still accept impact');
     await idle();
     assert.deepEqual(await page.evaluate(()=>[a.king.canAct,a.skill.action(a.king).reason]),
-        [false,'第 7 个王军回合补给'],
+        [false,'第 7 个王国军回合补给'],
         'empty-zone cast did not preserve spent royal action or a full reserve stacked');
     await turn(6);
     await idle();
-    assert.equal(await reason(),'第 7 个王军回合补给','support replenished a turn early');
+    assert.equal(await reason(),'第 7 个王国军回合补给','support replenished a turn early');
     await turn(7);
     await idle();
     assert.equal(await reason(),'','support did not replenish on its fixed delivery round');

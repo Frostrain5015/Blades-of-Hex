@@ -47,10 +47,12 @@ export const GRIFFIN_ROADS = Object.freeze([
     {kind:'barracks',cells:[[3,0],[3,-1],[3,-2],[3,-3]]},
     {kind:'notch',cells:[[-6,-2],[-5,-2],[-4,-2],[-3,-2],[-3,-1],[-2,-1],[-2,0]]}
 ]);
+// The playable rows start at -6. Leave three rows above transport drops.
+export const GRIFFIN_AIRDROP_MIN_ROW = -3;
 export const GRIFFIN_RAIDS = Object.freeze([
-    {id:'griffin-north-raid',round:5,spawn:cell(-3,-3),fallback:cell(-3,-4),alternate:cell(-2,-5),target:'camp'},
-    {id:'griffin-north-raid-center',round:5,spawn:cell(-4,-3),fallback:cell(-6,-3),alternate:cell(-7,-4),target:'camp'},
-    {id:'griffin-north-raid-flank',round:5,spawn:cell(-5,-3),fallback:cell(-5,-4),alternate:cell(-4,-2),target:'camp'},
+    {id:'griffin-north-raid',round:5,spawn:cell(-3,-3),fallback:cell(-3,-4),alternate:cell(-2,-5),target:'outwork',rank:3},
+    {id:'griffin-north-raid-center',round:5,spawn:cell(-4,-3),fallback:cell(-6,-3),alternate:cell(-7,-4),target:'outwork',rank:3},
+    {id:'griffin-north-raid-flank',round:5,spawn:cell(-5,-3),fallback:cell(-5,-4),alternate:cell(-4,-2),target:'outwork',rank:3},
     {id:'griffin-south-raid',round:9,spawn:cell(8,0),fallback:cell(9,0),target:'market'}
 ]);
 
@@ -199,7 +201,7 @@ export const griffinUnits = [
     unit('cato','archer','petra',2,5,4,'antiAirArtillery','cato'),
     unit('petra-mill-screen','infantry','petra',-1,5,2,'garrisonInfantry'),
     unit('petra-market-lancers','cavalry','petra',0,6,2,'lightCavalry'),
-    unit('varo','infantry','guard',3,-3,4,'garrisonInfantry','varo'),
+    unit('varo','infantry','guard',outwork.q,outwork.r,4,'garrisonInfantry','varo'),
     unit('guard-north-screen','infantry','guard',-3,-2,2,'garrisonInfantry'),
     unit('guard-north-wall','infantry','guard',-2,-2,2,'garrisonInfantry'),
     unit('guard-gate-screen','infantry','guard',-4,0,2,'garrisonInfantry'),
@@ -223,7 +225,7 @@ export const griffinUnits = [
 ];
 
 export const griffinObjectives = {
-    gateway:{title:'占领狮鹫门',detail:'同一回合摧毁两座供能塔，再夺取狮鹫门外郭。',
+    gateway:{title:'占领狮鹫门',detail:'同一回合摧毁两座供能塔，击退瓦罗并占领狮鹫门外郭。',
         active:true,main:true,highlight:{tiles:[GRIFFIN_SITES.outwork]}},
     vanguard:{title:'击败瓦罗的近卫军',detail:'击败瓦罗并攻占近卫兵营。',
         active:false,main:true,highlight:{tiles:[GRIFFIN_SITES.barracks]}},

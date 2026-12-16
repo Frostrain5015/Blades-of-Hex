@@ -97,7 +97,7 @@ export function createPetraSalvo(state,{api,sequence,fighting,finishAction,round
         stocked=true;
         nextSupplyRound=round()+SUPPORT_INTERVAL;
         api.setObjectiveStatus('relief','completed');
-        logMessage('东岸炮台已毁。佩特拉炮援已就绪；下一次补给为第 '+nextSupplyRound+' 个王军回合。');
+        logMessage('东岸炮台已毁。佩特拉炮援已就绪；下一次补给为第 '+nextSupplyRound+' 个王国军回合。');
         // Resolve the rest of the attack first. During a scripted turn the
         // tutorial waits for the player's next turn.
         queueMicrotask(announce);
@@ -121,7 +121,7 @@ export function createPetraSalvo(state,{api,sequence,fighting,finishAction,round
         if(state.currentCamp!==crown)return '非己方回合';
         if(firing || state._campaignInputLock || state._campaignSequence)return '行动中';
         if(pending())return '先摧毁东岸炮台';
-        if(!ready())return nextSupplyRound===null?'无法呼叫炮援':'第 '+nextSupplyRound+' 个王军回合补给';
+        if(!ready())return nextSupplyRound===null?'无法呼叫炮援':'第 '+nextSupplyRound+' 个王国军回合补给';
         if(!canCommand())return '阿德里安无法指挥';
         if(!canDeployPetraGuns(state))return '南岸炮位被占';
         return '';
@@ -131,7 +131,7 @@ export function createPetraSalvo(state,{api,sequence,fighting,finishAction,round
         const blocked=reason();
         return {kind:'campaignSkill',key:'campaign:petra',buttonId:'boardPetraSalvo',unitId:adrian.id,
             icon:'📯',label:'呼叫炮援',kicker:'佩特拉齐射',theme:'specialization',
-            desc:`摧毁东岸炮台后获得炮援，此后每 3 个王军回合补给一次，最多保留 1 次。向指定区域齐射三轮，每轮三发。落点 ${PETRA_DIRECT_DAMAGE} 点，相邻格 ${PETRA_SPLASH_DAMAGE} 点。可摧毁能量塔，不消耗阿德里安的行动。`,
+            desc:`摧毁东岸炮台后获得炮援，此后每 3 个王国军回合补给一次，最多保留 1 次。向指定区域齐射三轮，每轮三发。落点 ${PETRA_DIRECT_DAMAGE} 点，相邻格 ${PETRA_SPLASH_DAMAGE} 点。可摧毁能量塔，不消耗阿德里安的行动。`,
             canUse:!blocked,reason:blocked,active:!blocked};
     }
     function begin(unitId) {

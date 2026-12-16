@@ -39,6 +39,7 @@
     text-indent: .1em;
     color: #e8c793;
 }
+.regent-health { position: relative; }
 .regent-track {
     position: relative;
     height: 16px;
@@ -78,6 +79,32 @@
 }
 .regent-value { position: relative; }
 .regent-percent { position: absolute; right: 10px; }
+.regent-lives {
+    position: absolute;
+    z-index: 2;
+    inset-inline-start: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 3px;
+    border-radius: 999px;
+    background: #29101ac9;
+}
+.regent-life-dot {
+    flex: none;
+    width: 7px;
+    height: 7px;
+    box-sizing: border-box;
+    border-radius: 50%;
+    border: 1px solid #976662;
+}
+.regent-life-dot[data-lit="true"] {
+    border-color: #f3c989;
+    background: #ffe7b2;
+    box-shadow: 0 0 3px #ffd57ea8;
+}
 .regent-effects {
     display: flex;
     align-items: center;
@@ -101,6 +128,8 @@
     .regent-name { font-size: 15px; line-height: 17px; }
     .regent-title { font-size: 10px; line-height: 13px; }
     .regent-track { height: 14px; }
+    .regent-lives { gap: 3px; padding: 2px; }
+    .regent-life-dot { width: 6px; height: 6px; }
     .regent-track,.iris-hp-numerals { font-size: 11px; line-height: 12px; }
     .regent-effects { font-size: 12px; height: 14px; line-height: 14px; }
 }

@@ -1,20 +1,27 @@
 import { buildUnitEffectItems } from '../../../js/effectItems.js';
+import { PHASES } from './palaceRules.js';
 
 export const campaignBossHudStyles=new URL('./regentHud.css',import.meta.url).href;
 
 // One shared view so bosses use the same flag, typography and status row.
-// The caller chooses when the view belongs in the campaign slot.
-export function createCampaignBossHud(state,boss,{id,name,title,includeStyle=true,decorateEffects=items=>items}) {
+// The caller chooses when the view belongs in the campaign slot and
+// supplies only future refills, not the HP bar the player is fighting now.
+export function createCampaignBossHud(state,boss,{
+    id,name,title,includeStyle=true,decorateEffects=items=>items,
+    extraLives=0,remainingLives=()=>extraLives,
+}) {
     const hud=document.createElement('section');
     hud.id=id;
     hud.setAttribute('aria-label',name);
     hud.innerHTML=`${includeStyle?'<link rel="stylesheet" href="'+campaignBossHudStyles+'">':''}
         <strong class="regent-name"><img class="regent-faction-flag" alt=""><span class="regent-name-label"></span></strong>
         <span class="regent-title"></span>
-        <div class="regent-track" role="meter" aria-valuemin="0">
-            <div class="regent-fill"></div>
-            <span class="regent-value"></span>
-            <span class="regent-percent"></span>
+        <div class="regent-health">
+            <div class="regent-track" role="meter" aria-valuemin="0">
+                <div class="regent-fill"></div>
+                <span class="regent-value"></span>
+                <span class="regent-percent"></span>
+            </div>
         </div>
         <div class="regent-effects" role="group" aria-label="当前效果"></div>`;
     hud.querySelector('.regent-name-label').textContent=name;
@@ -25,7 +32,23 @@ export function createCampaignBossHud(state,boss,{id,name,title,includeStyle=tru
     const value = hud.querySelector('.regent-value');
     const percent = hud.querySelector('.regent-percent');
     const icons = hud.querySelector('.regent-effects');
-    let lastHp, lastMax, lastEffects, lastFlag;
+    const lifeRail=extraLives>0?document.createElement('div'):null;
+    const lifeDots=[];
+    if(lifeRail) {
+        lifeRail.className='regent-lives';
+        lifeRail.setAttribute('role','img');
+        for(let i=0;i<extraLives;i++) {
+            const dot=document.createElement('span');
+            dot.className='regent-life-dot';
+            dot.setAttribute('aria-hidden','true');
+            lifeDots.push(dot);
+        }
+        lifeRail.append(...lifeDots);
+        // Outside the meter so assistive tech can read the extra lives
+        // separately from the health percent. CSS aligns them inside the rim.
+        track.after(lifeRail);
+    }
+    let lastHp, lastMax, lastEffects, lastFlag, lastLives;
     function sync() {
         const flagUrl = boss.camp?.flagUrl || '';
         if (flagUrl !== lastFlag) {
@@ -49,6 +72,14 @@ export function createCampaignBossHud(state,boss,{id,name,title,includeStyle=tru
             track.setAttribute('aria-valuenow', String(hp));
             track.setAttribute('aria-valuemax', String(max));
             track.setAttribute('aria-valuetext', value.textContent + '，' + percent.textContent);
+        }
+        if(lifeRail) {
+            const remaining=Math.max(0,Math.min(extraLives,Math.trunc(remainingLives(boss,state))));
+            if(remaining!==lastLives) {
+                lastLives=remaining;
+                lifeRail.setAttribute('aria-label','剩余额外命数：'+remaining+' / '+extraLives);
+                lifeDots.forEach((dot,i)=>{dot.dataset.lit=String(i>=extraLives-remaining);});
+            }
         }
         // Only unit effects, never terrain, weather, the rank or passive stats.
         // Statuses may change with no HP delta and without selecting the regent.
@@ -81,7 +112,11 @@ export function mountRegentHud(state,boss) {
         ||boss?.id!=='severus'||document.getElementById('regentHud'))return null;
     const slot=document.getElementById('campaignInfoBar');
     if(!slot)return null;
-    const view=createCampaignBossHud(state,boss,{id:'regentHud',name:'塞维鲁',title:'奥雷利亚王国摄政'});
+    const phaseCount=PHASES.length-1; // The authored phase table is 1-based.
+    const view=createCampaignBossHud(state,boss,{
+        id:'regentHud',name:'塞维鲁',title:'奥雷利亚王国摄政',
+        extraLives:phaseCount-1,remainingLives:unit=>phaseCount-(unit._regentPhase??1),
+    });
     slot.append(view.root);
     return view;
 }

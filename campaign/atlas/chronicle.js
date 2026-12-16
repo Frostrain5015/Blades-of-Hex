@@ -60,10 +60,10 @@ const BOOK_SECTIONS=[
 ];
 const PERSON_BIOS={
  A:['阿德里安','奥雷利亚国王','年少嗣位，东征凯旋之际遭逢宫廷变局，遂自蒙特行宫脱身，亲赴前线重竖王旗。'],
- M:['马库斯','王军百夫长','自授章日率新兵东征维克关与佩特拉，变乱后转战洛汀渡、伊瑟渡直至光复王都。'],
+ M:['马库斯','王国军百夫长','自授章日率新兵东征维克关与佩特拉，变乱后转战洛汀渡、伊瑟渡直至光复王都。'],
  V:['瓦罗','皇家近卫铁卫','以军纪严明著称的近卫重将，曾与马库斯并肩守御伊瑟渡，亦在狮鹫门履行最后守责。'],
  G:['阿格利乌斯','行宫近卫统领','悍勇无畏的近卫宿将，蒙特行宫夜火中率部死守接见厅，护卫国王安然突围。'],
- C:['卡托','佩特拉总督','老成持重，围城战后与王军停火议和；王室蒙难之际慨然接纳残军，合兵西进。'],
+ C:['卡托','佩特拉总督','老成持重，围城战后与王国军停火议和；王室蒙难之际慨然接纳残军，合兵西进。'],
  S:['塞维鲁','王廷谋士 · 摄政','久掌枢机的宫廷重臣，两旗分立期间主持摄政府军政大计，坐镇阿克罗斯宫。'],
  R:['鲁弗斯','河谷骑兵统领','东征时曾与马库斯竞夺维克关，乱局中受摄政府节制，驻兵伊瑟南岸与罗萨酒庄。'],
  D:['德西穆斯','摄政府军团统帅','作风冷峻凌厉，统领主力追击伊瑟渡冬营，并督率舰队死守南疆门户圣埃拉港。']
@@ -96,7 +96,7 @@ function buildBookSpreads(){
   {
    section:0,
    left:'<div class="book-emblem"><svg><use href="#iris"/></svg></div><h2 style="text-align:center">奥雷利亚王国志</h2><p style="text-align:center;color:#7a522c;font-size:12.8px">染血的鸢尾花 · 军务舆地总纂</p><p>奥雷利亚西临蔚蓝海，南控珍珠湾与琥珀海航道，伊瑟河横贯腹地，东越维克山脉与佩特拉自治领相接。</p><h3>境内三方旗号</h3><div class="book-factions">'+
-    '<div class="book-faction"><img src="'+media.flags.crown+'" alt=""><div><b>奥雷利亚王军</b>　奉王室金鸢尾旗，统辖近卫与效忠诸军团。</div></div>'+
+    '<div class="book-faction"><img src="'+media.flags.crown+'" alt=""><div><b>奥雷利亚王国军</b>　奉王室金鸢尾旗，统辖近卫与效忠诸军团。</div></div>'+
     '<div class="book-faction"><img src="'+media.flags.regent+'" alt=""><div><b>'+AURELIA_REGENT_NAME+'</b>　悬紫底鸢尾旗，控制内廷枢机与部分驻防军。</div></div>'+
     '<div class="book-faction"><img src="'+media.flags.petra+'" alt=""><div><b>佩特拉自治领</b>　东境山河重镇，凭维克天险与干渠粮仓自立。</div></div></div>',
    right:'<h2>当世战局纪要</h2><div class="book-quote"><b>【'+curStage[1]+'】</b> '+curStage[2]+'</div><p>主线战事已完成 <b>'+pad(finished.length)+' / 16</b> 役，皇家演武已习得 <b>'+drills.filter(q=>cleared(q.id)).length+' / 4</b> 课。</p><h3>五幕战局纲目</h3><div class="book-places">'+
@@ -109,7 +109,7 @@ function buildBookSpreads(){
   {
    section:1,
    left:'<h2>第一幕 · 花旗向东</h2><p class="book-region-head">春季授章礼毕，新编分队自王都东出伊瑟渡，与河谷骑兵竞夺维克山口。</p><div class="book-missions">'+byAct(0)+'</div>',
-   right:'<h2>第二幕 · 灰烬作证</h2><p class="book-region-head">王军合围佩特拉城，停战议和之际王都突起变故，东征军星夜折返北郊。</p><div class="book-missions">'+byAct(1)+'</div>'
+   right:'<h2>第二幕 · 灰烬作证</h2><p class="book-region-head">王国军合围佩特拉城，停战议和之际王都突起变故，东征军星夜折返北郊。</p><div class="book-missions">'+byAct(1)+'</div>'
   },
   // Spread 2 (Section 1: 战史编年 II)
   {

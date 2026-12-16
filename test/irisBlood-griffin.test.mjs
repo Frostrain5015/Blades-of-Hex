@@ -47,7 +47,7 @@ test('Stage 14 has exact ordinary borderless geometry, legal deployments, and au
     assert.ok(griffinBoard.surface.some(p=>key(p)===key(port)&&p.kind==='shallowWater'));
     const reserved=new Set([...Object.values(GRIFFIN_SITES),...griffinUnits,...griffinBoard.placeNames,
         ...griffinBoard.fortifications,...GRIFFIN_MINES,...GRIFFIN_BRIDGE_CELLS,...GRIFFIN_FERRY_CELLS,...GRIFFIN_RAIDS.flatMap(landings),
-        {q:2,r:-6},{q:3,r:-6},{q:7,r:5},{q:6,r:6},{q:0,r:4},{q:3,r:4}].map(key));
+        {q:7,r:5},{q:6,r:6},{q:0,r:4},{q:3,r:4}].map(key));
     assert.ok(sites.every(t=>!reserved.has(key(t))),'candidate sites must not overlap fixed placements, causeways or entry points');
     assert.ok(sites.every(t=>griffinBoard.cities.every(city=>city.footprint ? !city.footprint.some(p=>key(p)===key(t)) : distance(t,city)>city.radius)),
         'no tower may be shielded by its own closed ward');
@@ -64,10 +64,11 @@ test('Stage 14 has exact ordinary borderless geometry, legal deployments, and au
     assert.equal(guards.length,20);
     assert.equal(guards.filter(u=>u.type==='destroyer'||u.type==='warship').length,3);
     const water=new Set(griffinBoard.surface.map(({q,r})=>q+','+r));
-    const northern=GRIFFIN_RAIDS.filter(raid=>raid.target==='camp');
+    const northern=GRIFFIN_RAIDS.filter(raid=>raid.target==='outwork');
     const pads=northern.flatMap(landings);
     const deployed=new Set(griffinUnits.map(key));
     assert.deepEqual(northern.map(raid=>raid.round),[5,5,5]);
+    assert.deepEqual(northern.map(raid=>raid.rank),[3,3,3]);
     assert.equal(new Set(pads.map(key)).size,9);
     assert.ok(pads.every(p=>!water.has(key(p))&&!deployed.has(key(p))&&!griffinBoard.cities.some(city=>
         city.footprint ? city.footprint.some(cell=>key(p)===key(cell)) : distance(p,city)<=city.radius)));

@@ -71,7 +71,8 @@ export function mountGriffinGateHud(state,towers,boss) {
     });
     const bossView=boss?createCampaignBossHud(state,boss,{
         id:'griffinBossHud',name:'瓦罗',title:'奥雷利亚王国近卫军统领',includeStyle:false,
-        decorateEffects:varnishVaroEffects
+        decorateEffects:varnishVaroEffects,extraLives:1,
+        remainingLives:(_unit,gs)=>gs._griffinGate?.varoRetreated?0:1,
     }):null;
     let active=cards,bossHp,bossMax,bossShield,bossCamp,lastDetailAt=-Infinity;
     slot.append(...sheets,active);
@@ -94,10 +95,9 @@ export function mountGriffinGateHud(state,towers,boss) {
         },
         sync(view) {
             if(!view)return;
-            // A broken outer circuit is not a fully exposed Varo: the
-            // independent barracks ward still stands until the outer falls.
-            const protectedBarracks = view.coverBarracks?.length > 0;
-            const showBoss = bossView && !view.closed && view.outerBroken!==false && !protectedBarracks;
+            // Tower HP alone selects the card: shields and phase-transfer
+            // animation can remain active after both tower gauges reach zero.
+            const showBoss = bossView && towers.length===2 && towers.every(tower=>tower.hp<=0);
             const next=showBoss?bossView.root:cards;
             if(next===cards)meters.forEach(meter=>meter.sync());
             else syncBoss(performance.now());

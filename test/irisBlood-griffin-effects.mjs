@@ -308,9 +308,9 @@ try {
     assert.ok(bright>dip*1.6 && again>dip*1.55 && again>secondDip*1.55 && residual>secondDip*1.15,
         'collapsing outer ward flickers over the unchanged road before disappearing: '+JSON.stringify(failing));
     assert.ok(failing.inner[0]>5000&&failing.inner.every(n=>n===failing.inner[0]),'independent barracks perimeter does not flicker with the outer ward');
-    await hudMode('closed');
-    assert.equal(await varo.count(),0,'Varo remains warded by the independent barracks');
-    assert.deepEqual(await hud.locator('.griffin-tower-value').allTextContents(),openingSet.map(t=>'0 / '+t.max));
+    await hudMode('open');
+    assert.equal(await varo.count(),1,'Varo at the gate is exposed after the outer circuit falls');
+    assert.equal(await varo.locator('.regent-value').textContent(),'520 / 520');
     [outer,inner]=await pixels();
     assert.ok(outer.richBlue<35&&inner.richBlue>200,'only the outer footprint falls with its towers');
     for(const cut of ['wounded','passage','soldier','cover']) {
@@ -327,7 +327,13 @@ try {
     await hudMode('open');
     assert.deepEqual(await nativePlaceNames(),mapLabels,'opening a ward leaves the geography labels stable');
     [outer,inner]=await pixels();
-    assert.ok(outer.richBlue<35 && inner.richBlue<35,'no blue domes after both towers break');
+    // Retreat leaves charge particles over the barracks; distinguish
+    // those from an active ward rather than rejecting all blue pixels.
+    assert.deepEqual(await page.evaluate(async()=>{
+        const {campaignProtected}=await import('/rules/campaignCombat.js');
+        const {s}=griffinVisualProbe;
+        return ['outwork','barracks'].map(id=>campaignProtected(s,s._griffinGate.sites[id]));
+    }),[false,false]);
     assert.equal(await hud.count(),0,'Varo replaces the complete tower strip');
     assert.equal(await varo.locator('.regent-name-label').textContent(),'瓦罗');
     assert.equal(await varo.locator('.regent-title').textContent(),'奥雷利亚王国近卫军统领');

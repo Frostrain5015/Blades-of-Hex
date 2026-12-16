@@ -7,7 +7,7 @@ import { griffinPreview } from './griffinPreview.js';
 
 // 统一坐标。王国图从西北角起，城内地标和各关部署采用所在分图坐标。
 const houses={
- crown:['奥雷利亚王军','#ad2722'], regent:[AURELIA_REGENT_NAME,'#654479'],petra:['佩特拉自治领','#ad7313']
+ crown:['奥雷利亚王国军','#ad2722'], regent:[AURELIA_REGENT_NAME,'#654479'],petra:['佩特拉自治领','#ad7313']
 };
 // 原画中的人脸中心和取景宽度。
 // 预留 T 提图斯、N 妮娅，原画到位后启用。
@@ -69,7 +69,7 @@ const locations = {
     'iris-01': {"key":"ak","site":"camp","units":[["A","crown",0,-139,397,628,"camp","present"],["M","crown",168,-50,395,706,"camp","present"],["S","crown",83,-148,477,628,"camp","present"],["V","crown",87,-50,476,706,"camp","present"],["T","crown",72,-58,417,784,"camp","present"]],"stars":["通关","西营军旗未失守","7 回合内赢得比武"],"goal":"夺取校场中央训练旗，连续守住 2 轮。"},
     'iris-02': {"key":"ford","site":"bridge","units":[["M","crown",-162,6,121,298,"bridge","move"],["V","crown",62,82,425,603,"grain","defend","farBank"],["P","petra",258,81,816,599,"grain","attack"],["N","crown",-153,33,166,371,"bridge","present"]],"stars":["同时控制南北两岸渡场","瓦罗所部无阵亡","9 回合内结束战斗"],"goal":"同时控制南北两岸渡场。"},
     'iris-03': {"key":"eagle","site":"pass","units":[["M","crown",-94,62,null,null,null,"move",null],["T","crown",-104,69,null,null,null,"present",null],["R","crown",-106,-33,null,null,null,"present",null]],"stars":["攻占维克关的关楼","山地兵营全程未失守","10 回合内先于河谷队夺关"],"goal":"攻占维克关的关楼。"},
-    'iris-04': {"key":"pe","site":"gate","units":[["C","petra",44,-80,357,331,"gate","screen"],["M","crown",-145,-8,58,472,"gate","attack"]],"stars":["守住麦契门至第 9 轮停战","果菜市场未失守","击退至少 6 队王军进攻部队"],"goal":"守住麦契门至第 9 轮停战。"},
+    'iris-04': {"key":"pe","site":"gate","units":[["C","petra",44,-80,357,331,"gate","screen"],["M","crown",-145,-8,58,472,"gate","attack"]],"stars":["守住麦契门至第 9 轮停战","果菜市场未失守","击退至少 6 队王国军进攻部队"],"goal":"守住麦契门至第 9 轮停战。"},
     'iris-05': {"key":"pe","site":"castle","units":[["M","crown",-122,-4,353,415,"castle","attack"],["C","petra",99,-33,896,264,"castle","localDefend"],["N","crown",-75,42,367,505,"mart","localMove"]],"stars":["攻占埃铎堡主城","12 回合内完成破城","己方阵亡不超过 1 支部队"],"goal":"攻占埃铎堡主城。"},
     'iris-06': {"key":"fog","site":"turn","units":[["M","crown",-44,153,null,null,null,"move",null],["T","crown",-50,158,null,null,null,"present",null]],"stars":["攻占山地邮站截获通电","11 回合内取得胜利","解救林中受困的近卫分队"],"goal":"攻占山地邮站截获通电。"},
     'iris-07': {"key":"hunt","site":"hall","units":[["M","crown",-166,-12,null,null,null,"move",null],["G","crown",-28,-88,null,null,null,"screen",null]],"stars":["击退摄政府追缉主力并保住接见厅","12 回合内结束战斗","结束时马库斯与阿格利乌斯生命均 ≥ 40%"],"goal":"击退摄政府追缉主力并保住接见厅。"},
@@ -130,8 +130,8 @@ const missions = chronicle.scenarios.map(meta => {
 });
 const stages=[
  [0,"授章日","王都正在举行春季授章礼。国王、摄政和受阅队伍都已抵达校场。"],
- [3,"围城","王军进驻维克关，围困佩特拉。自治领仍控制城内与上游。"],
- [5,"东征结束","王军从佩特拉凯旋，阿克罗斯的市民正在等队伍入城。"],
+ [3,"围城","王国军进驻维克关，围困佩特拉。自治领仍控制城内与上游。"],
+ [5,"东征结束","王国军从佩特拉凯旋，阿克罗斯的市民正在等队伍入城。"],
  [7,"两旗分立","国王在蒙特行宫现身，近卫沿御道护送。摄政府握有王都与粮道。"],
  [8,"渡口集结","王党在洛汀河谷集结。摄政府仍控制阿克罗斯。"],
  [9,"伊瑟渡失守","援军换上摄政府的旗帜，辎重场与渡桥之间的道路被截断。"],
@@ -139,8 +139,8 @@ const stages=[
  [11,"东境解围","卡森堡恢复通行。两军向罗萨酒庄进发。"],
  [12,"酒庄易手","联军转向圣埃拉港。"],
  [13,"王都南郊","圣埃拉港恢复通航。瓦罗关上了狮鹫门。"],
- [14,"外城易手","王军进入狮鹫门，摄政府退守王宫和内廷。"],
- [15,"钟声响起","王军接管广场与码头。王宫仍悬着紫旗。"],
+ [14,"外城易手","王国军进入狮鹫门，摄政府退守王宫和内廷。"],
+ [15,"钟声响起","王国军接管广场与码头。王宫仍悬着紫旗。"],
  [16,"王冠归位","塞维鲁已败，阿德里安独自登阶落座。"]
 ];
 

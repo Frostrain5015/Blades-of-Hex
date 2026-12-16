@@ -43,7 +43,7 @@ const scenario = scenarioFromConfig({
     units:palaceUnits,
     objectives,
     optionalObjectives:optionals,
-    result:{eliminateEnemy:false,winText:'塞维鲁在第三阶段阵亡，王军获胜。',loseText:'王军未能击败塞维鲁。'}
+    result:{eliminateEnemy:false,winText:'塞维鲁在第三阶段阵亡，王国军获胜。',loseText:'王国军未能击败塞维鲁。'}
 },{storageKey:IRIS_BLOOD_STORAGE_KEY});
 
 export default {

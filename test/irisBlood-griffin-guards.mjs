@@ -96,7 +96,7 @@ try {
         on('turn:started',({camp})=>{if(camp===s.factions.guard)before=s.playerGold.guard;});
         on('match:unitRecruited',({unit})=>{
             bought.push({id:unit.id,round:gate.round,legal:unit.camp===s.factions.guard
-                && unit.tile===city && unit.isNewRecruit && before-s.playerGold.guard===UNIT_CONFIG[unit.type].cost});
+                && unit.tile===gate.sites.barracks && unit.isNewRecruit && before-s.playerGold.guard===UNIT_CONFIG[unit.type].cost});
         });
         on('match:unitMoved',({unit,targetTile,fromR})=>moves.push({
             r:gate.round,id:unit.id,fromR,toR:targetTile.r,wet:unit.isEmbarked,
@@ -186,6 +186,7 @@ try {
         const {gameState:s}=await import('/js/state.js');
         const gl=await import('/js/gameLogic.js');
         const {on}=await import('/js/eventBus.js');
+        const {getCityPoolTile}=await import('/rules/citySiege.js');
         const {hexDistance}=await import('/rules/hex.js');
         const {getTileSurface,isLandTravelTile,isWaterTile,SURFACE_KIND}=await import('/rules/surfaces.js');
         const {GRIFFIN_FERRY_CELLS,GRIFFIN_RAIDS}=await import('/campaign/content/irisBlood/griffinGateMap.js');
@@ -229,7 +230,7 @@ try {
         const notices=()=>s.logHistory.filter(line=>/突袭|侧袭|侧翼|逼近|预警|骑兵将/.test(line));
         const extras=()=>units().filter(u=>String(u.id).startsWith('griffin-')).map(u=>u.id).sort();
         window.g={s,gl,gate,units,find,stage,at,extras,raiders,notices,moves,attacks,cruiser,victim,before,marketHp,upstream,patrol,patrolHp,
-            hexDistance,isWaterTile,fordKeys:GRIFFIN_FERRY_CELLS.map(({q,r})=>q+','+r)};
+            hexDistance,isWaterTile,withinOutwork:t=>getCityPoolTile(t,s.tileMap)===gate.sites.outwork,fordKeys:GRIFFIN_FERRY_CELLS.map(({q,r})=>q+','+r)};
         return [!!gate.supplyLost,GRIFFIN_RAIDS.some(raid=>!!raid.label),
             raiders(),notices(),gl.getAttackableTiles(cruiser).length];
     });
@@ -250,13 +251,16 @@ try {
     ]),[true,true,2,true,true]);
     console.log('✓ real guard turn: cruiser closes on the shore; the upstream battery hits a native ship in the shallows');
 
-    // Occupy one north entrance: first wave must use its sole fallback.
-    await page.evaluate(()=>g.stage('crown-center-gun',2,-6));
+    // Occupy a city hex without forcing the next reserves onto the top rows.
+    await page.evaluate(()=>g.stage('crown-center-gun',-3,-1));
     await advance(3);
     assert.deepEqual(await page.evaluate(()=>g.extras()),[]);
     await advance(4);
-    assert.deepEqual(await page.evaluate(()=>[g.at(2,-6).unit.id,g.at(3,-6).unit.id,g.at(8,0).unit.id,
-        g.raiders(),g.notices()]),['crown-center-gun','griffin-north-relief','griffin-east-relief',[],[]]);
+    assert.deepEqual(await page.evaluate(()=>{
+        const units=['griffin-north-relief','griffin-east-relief'].map(g.find);
+        return [g.at(-3,-1).unit.id,units.every(u=>u&&g.withinOutwork(u.tile)&&u.tile.r>=-3),
+            units[0].tile.r===units[1].tile.r,g.raiders(),g.notices()];
+    }),['crown-center-gun',true,true,[],[]]);
     await advance(5);
     assert.deepEqual(await page.evaluate(()=>[g.raiders(),g.notices()]),[[],[]]);
     // Occupy one preferred landing rather than let the whole flight land
@@ -273,43 +277,53 @@ try {
     await page.locator('.iris-theatre[data-cut="north-raid-1"]').waitFor();
     assert.deepEqual(await page.evaluate(ids=>ids.map(id=>{
         const unit=g.find(id);
-        return [unit.tile.q,unit.tile.r,unit.camp.id,unit.type,unit.specializationKey,unit.isNewRecruit,unit._xp];
+        return [unit.tile.q,unit.tile.r,unit.camp.id,unit.type,unit.specializationKey,unit._rank,unit.isNewRecruit,unit._xp];
     }),northernRaid),[
-        [-3,-3,'guard','cavalry','lightCavalry',false,0],
-        [-6,-3,'guard','cavalry','lightCavalry',false,0],
-        [-5,-3,'guard','cavalry','lightCavalry',false,0]
+        [-3,-3,'guard','cavalry','lightCavalry',3,false,0],
+        [-6,-3,'guard','cavalry','lightCavalry',3,false,0],
+        [-5,-3,'guard','cavalry','lightCavalry',3,false,0]
     ]);
     for(const cut of ['north-raid-1','north-raid-2'])await page.locator('.iris-theatre[data-cut="'+cut+'"] .next').click();
     await page.waitForFunction(()=>g.gate.round===6 && g.s.currentCamp===g.s.factions.crown && !g.s._campaignSequence);
     assert.deepEqual(await page.evaluate(()=>[g.raiders(),g.notices().length,
         // Direct city siege grants XP but does not emit unit-vs-unit combat.
         g.raiders().every(id=>g.moves.some(([round,actor])=>round===5 && actor===id)
-            || g.find(id)._xp>0),g.gate.sites.camp.hp<g.gate.sites.camp.maxHp]),[northernRaid,1,true,true]);
+            || g.find(id)._xp>0),g.gate.sites.camp.hp===g.gate.sites.camp.maxHp]),[northernRaid,1,true,true]);
     await advance(7);
-    assert.deepEqual(await page.evaluate(()=>[g.at(2,-6).unit.id,g.at(3,-6).unit.id,
-        g.find('griffin-estuary-relief').type,!!g.find('griffin-north-gun'),g.extras().length]),
-        ['crown-center-gun','griffin-north-relief','destroyer',false,6]);
-    // Freeing the entrance later must not replay a cancelled wave.
-    await page.evaluate(()=>g.stage('crown-center-gun',-7,0));
+    assert.deepEqual(await page.evaluate(()=>[g.find('griffin-estuary-relief').type,
+        g.withinOutwork(g.find('griffin-north-gun').tile),g.extras().length]),
+        ['destroyer',true,7]);
+    // Freeing a blocked city hex does not replay a wave.
+    await page.evaluate(()=>{if(g.find('crown-center-gun'))g.stage('crown-center-gun',-7,0);});
     await advance(8);await advance(9);
     // The combat log is bounded; the previous "arrived" entry may
     // already be gone. No advance notice about a second raid is allowed.
     assert.deepEqual(await page.evaluate(()=>[g.extras().length,g.raiders(),
-        g.notices().filter(line=>!line.includes('已从侧翼杀入'))]),[6,northernRaid,[]]);
+        g.notices().filter(line=>!line.includes('已从侧翼杀入'))]),[7,northernRaid,[]]);
     // Open the western shallow landing to test that the south flank group
     // can reach the market over multiple orders, without water shortcuts.
-    await page.evaluate(()=>{
-        g.stage('agrius',-7,-4);
-        g.stage('petra-mill-screen',-6,-4);
-        g.stage('crown-south-rider',-8,-1);
+    await page.evaluate(async()=>{
+        const {canUnitOccupyTile}=await import('/rules/movement.js');
+        const fixtures=[['agrius',-7,-4],['petra-mill-screen',-6,-4],['crown-south-rider',-8,-1]];
+        for(const [id,q,r] of fixtures) {
+            const old=g.at(q,r).unit;
+            if(old?.id===id)continue;
+            if(old) {
+                const spare=g.s.tiles.find(t=>!t.unit&&!t.isCity&&!t.installation&&t.r<=-4
+                    &&!fixtures.some(([,x,y])=>t.q===x&&t.r===y)&&canUnitOccupyTile(old,t,g.s));
+                if(!spare)throw Error('No staging hex for displaced fixture');
+                g.stage(old.id,spare.q,spare.r);
+            }
+            g.stage(id,q,r);
+        }
     });
     await advance(10,['south-raid-1','south-raid-2']);
-    assert.deepEqual(await page.evaluate(()=>[g.at(8,0).unit.id,g.at(2,-6).unit.id,
+    assert.deepEqual(await page.evaluate(()=>[g.withinOutwork(g.find('griffin-east-relief').tile),g.withinOutwork(g.find('griffin-last-relief').tile),
         g.moves.some(([round,id])=>round===9 && id==='griffin-south-raid'),
         g.extras().length,!!g.find('griffin-north-gun')]),
-        ['griffin-east-relief','griffin-last-relief',true,8,false]);
+        [true,true,true,9,true]);
     await advance(11);
-    assert.equal(await page.evaluate(()=>g.extras().length),8);
+    assert.equal(await page.evaluate(()=>g.extras().length),9);
     for(let round=12;round<=16;round++) {
         if(await page.evaluate(()=>g.attacks.some(([id,defender])=>id==='griffin-south-raid'&&defender==='cato')))break;
         await advance(round);

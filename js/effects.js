@@ -1823,6 +1823,7 @@ export function spawnAirstrikeEffect(cx, cy, results, type = 'airstrike', q = nu
         startTime,
         duration: options?.airdropPass?.duration ?? (type === 'diveStrafe' ? 1500 : type === 'stukaStrafe' ? 1650 : AIRSTRIKE_FLIGHT.durationMs),
         airdropPass: options?.airdropPass ?? null,
+        bomberWing: options?.bomberWing ?? null,
         camp,
         antiAir: explicitAntiAir,
         aaSources: explicitAaSources
