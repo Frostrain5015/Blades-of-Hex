@@ -1,5 +1,6 @@
 import { AURELIA_REGENT_NAME } from '../aureliaRegency.js';
-import { HEX_NEIGHBORS } from '../../../rules/hex.js';
+// Keep this atlas map independent of the battle rules chunk.
+const HEX_NEIGHBORS = [[1,0],[1,-1],[0,-1],[-1,0],[-1,1],[0,1]];
 
 const cell=(q,r)=>({q,r});
 const key=({q,r})=>q+','+r;
