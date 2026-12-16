@@ -131,33 +131,6 @@ try {
     await click('king');
     await controls.click();
     await page.evaluate(()=>a.validate());
-    await page.evaluate(async()=>{
-        const {ctx}=await import('/js/canvasRuntime.js');
-        const stroke=ctx.stroke,fill=ctx.fill;
-        const strokes=[],fills=[];
-        ctx.stroke=function(...args){
-            strokes.push([this.strokeStyle,this.lineWidth,this.shadowBlur]);
-            return stroke.apply(this,args);
-        };
-        ctx.fill=function(...args){fills.push(this.fillStyle);return fill.apply(this,args);};
-        window.aimTrace={strokes,fills,stop(){ctx.stroke=stroke;ctx.fill=fill;}};
-    });
-    await page.mouse.move(...await page.evaluate(()=>a.point(a.west.tile)));
-    await page.waitForFunction(()=>aimTrace.strokes.some(([color])=>color==='#fbd65e'));
-    const aim=await page.evaluate(()=>{
-        const {strokes,fills,stop}=aimTrace;
-        stop();
-        return {
-            hover:s.hoveredTile===a.west.tile,
-            center:strokes.filter(([color])=>color==='#fbd65e').length,
-            perimeter:strokes.some(([color,width,blur])=>color.startsWith('rgba(251, 214, 94, 0.7')
-                && Math.abs(width-1.6)<0.01 && blur===2),
-            wash:fills.includes('rgba(251, 214, 94, 0.08)'),
-            red:strokes.some(([color])=>color==='#ff704b'||color==='#ed5533')||fills.includes('rgba(219, 61, 29, 0.21)')
-        };
-    });
-    assert.ok(aim.hover&&aim.center>=6&&aim.perimeter&&aim.wash&&!aim.red,
-        `Petra aim should use a yellow attack-style reticle with a quiet footprint: ${JSON.stringify(aim)}`);
     await click('cato');
     assert.equal(await page.evaluate(()=>s.cardTargeting?.cardId),'campaign_skill');
     await page.keyboard.press('Escape');

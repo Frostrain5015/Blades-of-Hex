@@ -27,6 +27,32 @@ try {
     await released();
     const settle=()=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
     await settle(); // State release can precede the next composited frame.
+    const royalPoints=await page.evaluate(async()=>{
+        const {ctx}=await import('/js/canvasRuntime.js');
+        const {getBoardCamera}=await import('/js/boardCamera.js');
+        const s=griffinTestState, camera=getBoardCamera(s);
+        const rect=ctx.canvas.getBoundingClientRect(), original=ctx.stroke;
+        const probe=window.royalPreview={brackets:0,hexGlows:0,restore:()=>{ctx.stroke=original;}};
+        ctx.stroke=function(...args){
+            if(this.strokeStyle==='#fbd65e')probe.brackets++;
+            if(this.strokeStyle==='#ffe885'&&this.shadowBlur===11)probe.hexGlows++;
+            return original.apply(this,args);
+        };
+        return ['adrian','marcus'].map(id=>{
+            const tile=s.tiles.find(t=>t.unit?.id===id);
+            const {x,y}=camera.project(tile.x,tile.y);
+            return [rect.left+x*rect.width/1000,rect.top+y*rect.height/750];
+        });
+    });
+    await page.mouse.click(...royalPoints[0]);
+    await page.mouse.move(...royalPoints[1]);
+    await page.waitForFunction(()=>royalPreview.brackets>=6);
+    assert.deepEqual(await page.evaluate(()=>{
+        royalPreview.restore();
+        const s=griffinTestState;
+        return [s.selectedUnit?.id,s.hoveredTile?.unit?.id,!!s.cardTargeting,royalPreview.hexGlows];
+    }),['adrian','marcus',false,0],'Royal Order uses the yellow unit reticle, not the ground glow or artillery aim');
+    await page.keyboard.press('Escape');
     const readSet=()=>page.evaluate(()=>griffinTestState._griffinGate.towers.map(t=>({
         id:t.id,siteId:t.siteId,name:t.name,q:t.tile.q,r:t.tile.r,max:t.maxHp,hp:t.hp
     })));

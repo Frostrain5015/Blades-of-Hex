@@ -3041,23 +3041,17 @@ function drawCardTargetingPreview(now) {
 
     if (cardTargeting.cardId === 'campaign_skill') {
         _drawTargetingRegion(preview.candidateTileKeys, now, {
-            fill: 'rgba(255,214,94,0.025)', stroke: 'rgba(255,214,94,0.48)', lineWidth: 1.2,
-            glowBlur: 0, inner: 'transparent', alpha: groupEntry.alpha
+            fill: 'rgba(255,200,75,0.045)', stroke: '#ffd977', glow: '#dd9331',
+            inner: '#fff5c3', alpha: groupEntry.alpha
         });
         if (activeKey) {
             const area = gameState._campaignCombat?.skill?.area(hovered) || [];
-            // Keep the bombardment footprint legible without flooding the board.
-            // The center inherits the normal attack marker, in Petra's yellow.
-            const yellow = '#fbd65e';
             _drawTargetingRegion(new Set(area.map(targetingTileKey)), now, {
-                fill: 'rgba(251,214,94,0.08)', stroke: 'rgba(251,214,94,0.73)', lineWidth: 1.6,
-                glow: 'rgba(251,214,94,0.36)', glowBlur: 2, inner: 'transparent', alpha: groupEntry.alpha
+                fill: 'rgba(219,61,29,0.21)', stroke: '#ff704b', glow: '#ed5a30',
+                inner: '#ffe2b7', alpha: groupEntry.alpha
             });
-            scene.unitTargets.push({
-                center: { x: hovered.x, y: hovered.y }, size: UNIT_HUD_OUTER_RADIUS * 1.55 * groupEntry.scale,
-                kind: 'attack', active: true, time: settings.reducedMotion ? 0 : time,
-                phase: hovered.q * 0.43 + hovered.r * 0.29, color: yellow, alpha: groupEntry.alpha
-            });
+            scene.areaCenters.push({ center: { x: hovered.x, y: hovered.y }, size: HEX_SIZE,
+                active: true, time, phase: 0, color: '#ed5533', alpha: groupEntry.alpha });
             renderTargetingPreview(ctx, scene);
         }
         return;

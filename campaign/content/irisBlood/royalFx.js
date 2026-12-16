@@ -1,9 +1,10 @@
 import { HEX_SIZE as H } from '../../../js/config.js';
 import { registerFxLayer } from '../../../js/fxRegistry.js';
-import { getUnitVisualPos } from '../../../js/unitRenderer.js';
+import { settings } from '../../../js/settingsRuntime.js';
+import { getUnitVisualPos, UNIT_HUD_OUTER_RADIUS } from '../../../js/unitRenderer.js';
 import { drawAureliaEmblem } from '../../../js/unitBadgeRenderer.js';
 import { buildPlayableHexRange } from '../../../js/rendering/hexRegionContours.js';
-import { strokeHexRegionContours } from '../../../js/targetingPreviewRenderer.js';
+import { drawUnitTargetPreview, strokeHexRegionContours } from '../../../js/targetingPreviewRenderer.js';
 import { drawParalysis } from './edictFx.js';
 import { drawOrderGround, drawRoyalOrder } from './royalOrderFx.js';
 
@@ -66,22 +67,8 @@ function blessingLayer(state,adrian) {
 export function royalLayers(state,adrian,effect,canGiveOrder) {
     return [
         registerFxLayer('palaceFloor',blessingLayer(state,adrian)),
-        registerFxLayer('ground',(c,now) => {
-            if (adrian.hp <= 0) return;
-            if (effect.order) drawOrderGround(c,effect.order);
-            const selected = state.selectedUnit === adrian && !state._campaignInputLock;
-            const pulse = .5+.5*Math.sin(now/310);
-            c.save();
-            for (const tile of state.tiles) {
-                const target=tile.unit;
-                if (!selected || !target || !canGiveOrder(state,adrian,target)) continue;
-                polygon(c,tile.x,tile.y,H);
-                c.strokeStyle=gold;c.lineWidth=3.2;c.shadowBlur=11;c.shadowColor=gold;c.stroke();c.shadowBlur=0;
-                if (target._irisLock || target._imprisoned || target._irisRegencyCamp) {
-                    polygon(c,tile.x,tile.y-42-pulse*5,9,3,Math.PI/2);c.fillStyle=gold;c.fill();
-                }
-            }
-            c.restore();
+        registerFxLayer('ground',c => {
+            if (adrian.hp > 0 && effect.order) drawOrderGround(c,effect.order);
         },180),
         registerFxLayer('aboveUnits',(c,now) => {
             const order = effect.order;
@@ -94,6 +81,20 @@ export function royalLayers(state,adrian,effect,canGiveOrder) {
             }
             if (order) drawRoyalOrder(c,order);
             c.restore();
+        },181),
+        registerFxLayer('aboveUnits',(c,now) => {
+            if (state.selectedUnit !== adrian || state._campaignInputLock || state.cardTargeting) return;
+            const time = settings.reducedMotion ? 0 : now/1000;
+            for (const tile of state.tiles) {
+                const target = tile.unit;
+                if (!target || target._campaignHidden || !canGiveOrder(state,adrian,target)) continue;
+                // Ordinary attack brackets and crosshair, in warm yellow for the order.
+                drawUnitTargetPreview(c,{
+                    center:getUnitVisualPos(target), size:UNIT_HUD_OUTER_RADIUS*1.72,
+                    kind:'attack', active:tile===state.hoveredTile, color:'#fbd65e',
+                    time, phase:tile.q*.43+tile.r*.29
+                });
+            }
         },181)
     ];
 }
