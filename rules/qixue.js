@@ -4,6 +4,8 @@ import { canAttack } from './diplomacy.js';
 import { isBoardWallBetween } from './movement.js';
 import { isRangedCombatAttack } from './attackPresentation.js';
 import { canNeutralAttackTile } from './neutralDefense.js';
+import { canTargetCampaignStructure } from './campaignCombat.js';
+import { getCityPoolTile, isSiegeableCityTile } from './citySiege.js';
 
 // 轴坐标投影到六条单位轴（同倍数的整数点积）。远攻恰好在两轴间时，
 // 一律取逆时针那条轴，包括 5 → 0，保证转动棋盘后扇面跟着转动。
@@ -39,4 +41,26 @@ export function* qixueTargets(state, attacker, origin, target, camp = attacker.c
             || !canAttack(state, camp, unit.camp) || !canNeutralAttackTile(state, attacker, tile)) continue;
         yield { tile, unit, multiplier };
     }
+}
+
+
+// Empty towers and living wall hexes use the same fan as units. A city
+// footprint shares one HP pool: choose its strongest exposed hex, once.
+export function* qixueStructureTargets(state, attacker, origin, target) {
+    const pools = new Map();
+    const fromPool = getCityPoolTile(origin,state.tileMap);
+    const primaryPool = getCityPoolTile(target,state.tileMap);
+    for (const { q, r, multiplier } of qixueFan(origin,target)) {
+        const tile=state.tileMap.get(q+','+r);
+        if(!tile || (!isRangedCombatAttack(attacker)&&isBoardWallBetween(state,target,tile))
+            || !canNeutralAttackTile(state,attacker,tile))continue;
+        if(tile._campaignStructure) {
+            if(canTargetCampaignStructure(state,tile,attacker,'area'))yield {tile,multiplier};
+            continue;
+        }
+        const pool=getCityPoolTile(tile,state.tileMap);
+        if(!pool || pool===fromPool || pool===primaryPool || pool.hp<=0 || !isSiegeableCityTile(attacker,tile,state))continue;
+        if(multiplier>(pools.get(pool)?.multiplier||0))pools.set(pool,{tile,pool,multiplier});
+    }
+    yield* pools.values();
 }

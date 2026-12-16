@@ -41,9 +41,10 @@ export function chooseGriffinTowerSites(sites,crownPositions,rng,previous=[]) {
     return choices.at(-1).set;
 }
 
-/** Only real Crown turn boundaries advance the tower clock. */
+/** Crown counts the rounds; only Guard entry can build or repair towers. */
 export function createGriffinClock(towers) {
     const view = { phase:1, closed:true, round:1, reopenRound:null, lastEnded:0 };
+    let guardRound=0;
     function reset(tower) { tower.hp = tower.maxHp; }
     for (const tower of towers) reset(tower);
     // The second full Crown turn and the following Petra turn are open.
@@ -56,16 +57,18 @@ export function createGriffinClock(towers) {
         view.reopenRound=null;
         if (view.closed) for (const tower of towers) reset(tower);
     }
-    function beginGuard({canReclose=true}={}) {
-        if (!reclosureDue()) return false;
-        rebuild(canReclose);
-        return view.closed;
+    function beginGuard({canReclose=true,reprisal=false,displaced=false}={}) {
+        if(view.lastEnded!==view.round || guardRound===view.round)return false;
+        guardRound=view.round;
+        if(displaced || (!view.closed && (reprisal || reclosureDue()))) {
+            rebuild(canReclose);
+            return view.closed;
+        }
+        if(view.closed)for(const tower of towers)reset(tower);
+        return false;
     }
-    function beginRound({canReclose=true,reprisal=false,displaced=false}={}) {
-        view.round = view.lastEnded + 1;
-        // Only the first capture's reprisal can shorten the ordinary window.
-        if (displaced || (reprisal && !view.closed)) rebuild(canReclose);
-        else if (view.closed) for (const tower of towers) reset(tower);
+    function beginRound() {
+        view.round=view.lastEnded+1;
         return view;
     }
     function endRound() { view.lastEnded = Math.max(view.lastEnded, view.round); }

@@ -237,10 +237,10 @@ try {
     await page.evaluate(()=>g.end());
     await page.locator('.iris-theatre[data-cut="varo-reprisal"]').waitFor();
     assert.deepEqual(await page.evaluate(()=>g.shieldEdges.filter(([r,c])=>r===2&&c==='guard').map(row=>row.slice(2,5))),
-        [['start',true,false],['end',true,false]],'first-capture reprisal charges on the preceding Guard turn');
+        [['start',false,false]],'first-capture reprisal happens inside the same round’s Guard');
     assert.deepEqual(await page.evaluate(()=>[g.s.currentCamp.id,g.gate.lastEnded,g.gate.closed,g.hp(),
-        g.gate.towerLayoutVersion,g.reprisal.length,!!g.s._campaignInputLock]),
-        ['crown',2,false,[0,0],1,0,true],'no reclosure or scripted bombing until Varo finishes his line');
+        g.gate.towerLayoutVersion,g.reprisal.length,!!g.s._campaignInputLock,g.gate.recharge]),
+        ['guard',2,false,[0,0],1,0,true,true],'no reclosure or scripted bombing until Varo finishes his Guard-turn line');
     await next();
     await page.waitForFunction(()=>g.reprisal.length===3);
     const flights=await page.evaluate(()=>g.reprisal);
@@ -253,9 +253,9 @@ try {
     assert.ok(hitCamps.includes('crown')&&hitCamps.includes('petra'),'both armies take ordinary native damage');
     for(const flight of flights){
         assert.deepEqual([flight.kind,flight.camp,flight.cost,flight.round,flight.player,flight.locked,
-            flight.shield,flight.city,flight.layout,flight.hp],['bombing','guard',0,3,'crown',true,true,'crown',2,[220,220]]);
+            flight.shield,flight.city,flight.layout,flight.hp],['bombing','guard',0,2,'guard',true,true,'crown',2,[220,220]]);
     }
-    await ready();
+    await page.waitForFunction(()=>g.gate.round===3&&g.s.currentCamp===g.s.factions.crown&&!g.s._campaignSequence);
     const counterLayout=await page.evaluate(()=>g.layout());
     assert.notDeepEqual(counterLayout,setup.ids);
     assert.ok(await page.evaluate(()=>{
@@ -279,7 +279,7 @@ try {
     }),[true,[false,true],true,'crown',5]);
     await turn(4);
     assert.deepEqual(await page.evaluate(()=>[g.reprisal.length,g.gate.closed,g.gate.reopenRound,g.gate.recharge]),[3,false,5,false]);
-    console.log('✓ first outer capture → next Crown round → Varo line → barracks reclosure → simultaneous free strikes; no repeat on recapture');
+    console.log('✓ first outer capture → same round Guard line, barracks reclosure and simultaneous free strikes; no repeat on recapture');
     await page.evaluate(()=>{
         const {at,gate,find,place}=g;
         place(gate.boss,at(2,-3));

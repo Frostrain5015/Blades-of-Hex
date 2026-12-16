@@ -69,6 +69,7 @@ import {
 } from '../rules/cultures.js';
 import { FACTION_RULE_MODE_LABELS } from '../rules/factionLabels.js';
 import { rollFactionTurnOrder } from '../rules/turns.js';
+import { clearLandingAttackLock } from '../rules/movement.js';
 import { downloadCurrentMatchLog, downloadCurrentMatchReview, getCurrentMatchLog, recordCommittedAction, resolvePendingLocalAction, startMatchRecording } from './matchRecorder.js';
 import { createReplaySession } from './matchReplay.js';
 import { initMatchStatsPanel } from './matchStatsView.js';
@@ -3901,6 +3902,7 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
                             if (applyCardSideEffects && fm && fm.unit) {
                                 fm.unit.canAct = true;
                                 fm.unit.remainingMP += 2;
+                                clearLandingAttackLock(fm.unit);
                             }
                             spawnCommanderSkillEffect(e.x, e.y, '🏃', '强行军');
                             for (const hv of e.heavyCannonVolleys || []) {
@@ -4132,10 +4134,13 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
                     });
                 } else {
                     triggerAttackFlash(e.x, e.y, _sCrit);
-                    spawnSlashMarks(e.x, e.y, _sFromX, _sFromY, _sCrit);
-                    triggerScreenShake(_sCrit ? 6 : 3, _sCrit ? 200 : 120);
+                    if(!e.berserkerQixue) {
+                        spawnSlashMarks(e.x, e.y, _sFromX, _sFromY, _sCrit);
+                        triggerScreenShake(_sCrit ? 6 : 3, _sCrit ? 200 : 120);
+                    }
                     if ((e.cityHpAfter ?? 1) > 0) triggerCharge(e.attackerUnitId ?? 0, _sFromX, _sFromY, e.x, e.y);
                 }
+                if(e.berserkerQixue) emit('fx:qixueSlash',e);
                 // 伤害数字由 e.floatTexts 统一重放
                 break;
             }

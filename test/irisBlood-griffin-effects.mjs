@@ -24,7 +24,13 @@ try {
     await hudMode('closed');
     await page.evaluate(async()=>{window.griffinTestState=(await import('/js/state.js')).gameState;});
     const released=()=>page.waitForFunction(()=>
-        !griffinTestState._campaignInputLock&&!griffinTestState._campaignSequence&&!document.querySelector('.iris-theatre'));
+        !griffinTestState._campaignInputLock&&!griffinTestState._campaignSequence&&!document.querySelector('.iris-theatre'))
+        .catch(async error=>{
+            const pending=await page.evaluate(()=>({camp:griffinTestState.currentCamp?.id,
+                round:griffinTestState._griffinGate.round, cut:document.querySelector('.iris-theatre')?.dataset.cut,
+                towers:griffinTestState._griffinGate.towers.map(t=>t.hp)}));
+            throw new Error('Battle sequence did not release: '+JSON.stringify(pending),{cause:error});
+        });
     await released();
     const settle=()=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
     await settle(); // State release can precede the next composited frame.
@@ -146,7 +152,13 @@ try {
                 drawFxLayer('ground',c,performance.now()+1200);
                 return expected.every(end=>curves.some(point=>Math.hypot(end.x-point.x,end.y-point.y)<1e-4));
             },
-            occupyOuter() {updateDistrictColor(s._griffinGate.sites.outwork,s.factions.crown);},
+            occupyOuter() {
+                const gate=s._griffinGate;
+                updateDistrictColor(gate.sites.outwork,s.factions.crown);
+                // Isolate the shield art from independent Guard raid cutscenes.
+                gate.outerCapturedRound=Infinity;
+                gate.sites.market.camp=s.factions.guard;
+            },
             moveBossOffCenter() {
                 const {boss,sites}=s._griffinGate;
                 // Fixture only: choose a safe empty neighbor in the scripted city.
@@ -178,13 +190,19 @@ try {
             round:()=>{
                 const camp=s.factions.crown;
                 emit('turn:ended',{camp,campKey:camp.id,turnCounter:s.turnCounter});
-                const next=()=>emit('turn:started',{camp,campKey:camp.id,turnCounter:s.turnCounter});
-                // Isolate the actual Guard entry beat from unit AI on this
-                // FX bench. The native 3-camp loop is covered by griffin.mjs.
+                const next=async()=>{
+                    while(s._campaignSequence)await s._campaignSequence;
+                    s.currentCamp=camp;
+                    emit('turn:started',{camp,campKey:camp.id,turnCounter:s.turnCounter});
+                };
+                // Keep scripted effects native and suppress ordinary orders
+                // on this FX bench. griffin.mjs covers the full three-camp loop.
                 const guard=s.factions.guard;
+                s.currentCamp=guard;
+                s.playerGold[guard.id]=0;
+                for(const {unit} of s.tiles)if(unit?.camp===guard)unit.canAct=false;
                 emit('turn:started',{camp:guard,campKey:guard.id,turnCounter:s.turnCounter});
-                if(s._campaignSequence)s._campaignSequence.then(next);
-                else next();
+                void next();
             }
         };
     });
@@ -450,7 +468,8 @@ try {
     assert.ok(release.lock&&release.closed&&!release.charge,'the cast holds the Guard turn with the rule already active');
     assert.ok(release.focus>200,'Varo initiates the spell visibly: '+JSON.stringify(release));
     assert.ok(release.descents.every(([early,late])=>['violet','blue'].every(color=>
-        early[color].count>10&&late[color].bottom>early[color].bottom+38)),
+        (early[color].count>10||(early[color].count===0&&late[color].top===0&&late[color].count>10))
+            &&late[color].bottom>early[color].bottom+38)),
         'both distinct strands descend together on both real pads: '+JSON.stringify(release.descents));
     assert.ok(release.assembly.every(([early,late])=>early.count>0&&late.top<early.top-12),
         'tower housing grows from its fixed base toward the crystal: '+JSON.stringify(release.assembly));

@@ -1,6 +1,7 @@
 import { isFriendly } from '../../../rules/diplomacy.js';
 import { hexDistance } from '../../../rules/hex.js';
 import { applyIrisSecondAction } from '../../../rules/irisBloodMedals.js';
+import { clearLandingAttackLock } from '../../../rules/movement.js';
 import { getRoundIndex } from '../../../rules/turns.js';
 import { on, emit } from '../../../js/eventBus.js';
 import { playSound } from '../../../js/audio.js';
@@ -103,6 +104,7 @@ export function releaseOrder(state,adrian,target) {
     }
     clearPalaceLock(target);
     target._imprisoned = false;
+    const clearsLanding=clearLandingAttackLock(target);
     target.heal(Math.round(target.maxHp*.33));
     // An independent scenario lock survives the standard card cleanse.
     target.remainingMP = target.displaySpeed = target._imprisoned ? 0 : target.getEffectiveSpeed();
@@ -113,7 +115,7 @@ export function releaseOrder(state,adrian,target) {
     target.canAct = target.morale > 0 && !target._imprisoned;
     adrian.canAct = false;
     adrian.remainingMP = 0;
-    return !!(secondAction && target.canAct && applyIrisSecondAction(state,target));
+    return !!((secondAction||clearsLanding) && target.canAct && applyIrisSecondAction(state,target));
 }
 
 export function enableRoyal(state, sequence = createSequence(state)) {

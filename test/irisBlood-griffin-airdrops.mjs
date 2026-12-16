@@ -140,12 +140,14 @@ try {
         const {isUnitWaitingForAirdrop}=await import('/rules/attackPresentation.js');
         const {on}=await import('/js/eventBus.js');
         const gate=s._griffinGate,{crown,guard}=s.factions;
+        const bombCamps=[];
+        on('match:airCommandResolved',({scripted})=>{if(scripted)bombCamps.push([s.currentCamp.id,gate.round]);});
         for(const t of s.tiles)if(t.unit?.camp===guard&&t.unit!==gate.boss)t.unit=null;
         for(const site of [gate.sites.outwork,gate.sites.barracks])site.installation.airCommandReadyRound={bombing:999,strafe:999};
         on('turn:started',({camp})=>{
             if(camp!==crown)for(const t of s.tiles)if(t.unit?.camp===camp)t.unit.canAct=false;
         });
-        window.towerDrop={s,gate,guard,airstrikeEffects,endTurn,updateDistrictColor,isUnitWaitingForAirdrop};
+        window.towerDrop={s,gate,guard,airstrikeEffects,endTurn,updateDistrictColor,isUnitWaitingForAirdrop,bombCamps};
         withCampaignCombatAction(s,'attack',()=>{
             for(const tower of gate.towers)damageCampaignStructure(s,tower.tile,999,{sourceCampKey:'crown'});
         });
@@ -154,6 +156,9 @@ try {
     await page.evaluate(()=>towerDrop.updateDistrictColor(towerDrop.gate.sites.outwork,towerDrop.s.factions.crown));
     await next(['amnesty','retreat','plea','stand']);
     await page.evaluate(()=>{void towerDrop.endTurn({skipConfirmation:true});});
+    await page.locator('.iris-theatre[data-cut="varo-reprisal"]').waitFor();
+    assert.deepEqual(await page.evaluate(()=>[towerDrop.s.currentCamp.id,towerDrop.gate.round,
+        towerDrop.gate.closed,towerDrop.bombCamps]),['guard',1,false,[]]);
     await page.locator('.iris-theatre[data-cut="varo-reprisal"] .next').click();
     await page.waitForFunction(()=>towerDrop.airstrikeEffects.some(f=>f.airdropPass&&f.results.some(x=>x.unitId.startsWith('tower-escort-'))));
     const escorts=await page.evaluate(()=>{
@@ -164,21 +169,25 @@ try {
             return {id:u.id,type:u.type,hidden:isUnitWaitingForAirdrop(u,performance.now())};
         }));
         towerDrop.ids=placements.map(x=>x.id);
-        return {placements,shield:gate.closed,locked:!!s._campaignInputLock,layout:gate.towerLayoutVersion};
+        return {placements,camp:s.currentCamp.id,shield:gate.closed,locked:!!s._campaignInputLock,layout:gate.towerLayoutVersion};
     });
-    assert.ok(escorts.shield&&escorts.locked&&escorts.layout>1);
+    assert.ok(escorts.camp==='guard'&&escorts.shield&&escorts.locked&&escorts.layout>1);
     assert.ok(escorts.placements.length===1&&escorts.placements.every(x=>x.type==='infantry'&&x.hidden));
-    await page.waitForFunction(()=>!towerDrop.s._campaignSequence);
+    await page.waitForFunction(()=>towerDrop.gate.round===2&&towerDrop.s.currentCamp===towerDrop.s.factions.crown
+        && !towerDrop.s._campaignSequence);
+    assert.deepEqual(await page.evaluate(()=>towerDrop.bombCamps),Array.from({length:3},()=>['guard',1]));
     assert.ok(await page.evaluate(()=>{
         const {s,ids,isUnitWaitingForAirdrop}=towerDrop;
         return ids.every(id=>s.tiles.some(t=>t.unit?.id===id&&!isUnitWaitingForAirdrop(t.unit,performance.now())));
     }));
 
     await page.evaluate(()=>{void towerDrop.endTurn({skipConfirmation:true});});
-    await page.waitForFunction(()=>towerDrop.gate.round===3&&!towerDrop.s._campaignSequence);
+    await page.waitForFunction(()=>towerDrop.gate.round===3&&towerDrop.s.currentCamp===towerDrop.s.factions.crown
+        && !towerDrop.s._campaignSequence);
     await page.evaluate(()=>{void towerDrop.endTurn({skipConfirmation:true});});
     await patrolArrival('towerDrop','barracks');
-    await page.waitForFunction(()=>towerDrop.gate.round===4&&!towerDrop.s._campaignSequence);
+    await page.waitForFunction(()=>towerDrop.gate.round===4&&towerDrop.s.currentCamp===towerDrop.s.factions.crown
+        && !towerDrop.s._campaignSequence);
     assert.deepEqual(errors,[]);
     console.log('✓ Scheduled land reserves arrive inside the correct city footprint, below the three northern rows, in both phases');
     console.log('✓ Real reprisal layout: replacement tower escorts use actual transport passes and remain hidden until landing');

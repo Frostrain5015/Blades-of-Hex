@@ -104,7 +104,9 @@ try {
 
         const aims=planGriffinReprisal(s);
         const count=(tile,camp)=>getTargetingAreaTiles(s,tile).filter(t=>t.unit?.camp===camp).length;
+        s.currentCamp=guard;
         const deniedBeforeCapture=gl.executeCampaignBombardment(barracks,aims)===0;
+        s.currentCamp=crown;
         const withOnly=keep=>{
             const hidden=s.tiles.filter(t=>t.unit&&t.unit!==gate.boss&&!keep(t.unit)).map(t=>[t,t.unit]);
             for(const [t] of hidden)t.unit=null;
@@ -124,11 +126,10 @@ try {
         gl.updateDistrictColor(outwork,crown);
         const owner=outwork.installation.campKey;
         const worksForCrown=getAirCommandAvailability('bombing',outwork,s).available;
-        const oldCamp=s.currentCamp;
+        const deniedOnCrown=gl.executeCampaignBombardment(barracks,aims)===0;
         s.currentCamp=guard;
         barracks.installation.airCommandReadyRound={bombing:99,strafe:99};
         const noCapturedField=planGriffinGuardAir(s,gate)===null;
-        s.currentCamp=oldCamp;
         s.playerGold.guard=0;
 
         const history=[];
@@ -203,7 +204,7 @@ try {
         });
         const coveredHit=history[0]?.results.find(h=>h.unitId==='crown-center-screen');
         return {
-            owner,worksForCrown,noCapturedField,deniedBeforeCapture,
+            owner,worksForCrown,noCapturedField,deniedBeforeCapture,deniedOnCrown,
             counts:[count(aims[0],crown),count(aims[1],petra),count(aims[2],crown)],
             spaced:aims.every((a,i)=>aims.slice(i+1).every(b=>hexDistance(a,b)>=6)),
             beyondRange:aims.some(t=>hexDistance(barracks,t)>getAirCommandRange(barracks)),
@@ -224,11 +225,11 @@ try {
         };
     });
     assert.deepEqual(scripted,{
-        owner:'crown',worksForCrown:true,noCapturedField:true,deniedBeforeCapture:true,
+        owner:'crown',worksForCrown:true,noCapturedField:true,deniedBeforeCapture:true,deniedOnCrown:true,
         counts:[4,3,2],spaced:true,beyondRange:true,three:true,sameTimestamp:true,
         noPetra:true,sparse:[true,true,false],sparseSpaced:true,noTargets:0,
         slots:[-1,0,1],aligned:true,drawnWedge:true,bombTrail:true,payloadDrawn:true,stagedImpact:true,viewRestored:true,
-        usesAa:true,normalSplash:true,resources:[0,99,99,'crown','crown']
+        usesAa:true,normalSplash:true,resources:[0,99,99,'guard','crown']
     });
     assert.deepEqual(errors,[]);
     console.log('✓ captured airport transfers; the native bomber sprite flies left-to-right in a wedge; three simultaneous separated impacts keep native AA and damage');

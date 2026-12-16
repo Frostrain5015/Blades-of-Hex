@@ -5,8 +5,10 @@ import { registerFxLayer, registerFxListener } from '../../js/fxRegistry.js';
 import { spawnCommanderSkillEffect, triggerScreenShake } from '../../js/effects.js';
 import { playSound } from '../../js/audio.js';
 import { areCommanderMechanicsSuppressed } from '../../rules/movement.js';
-import { isUnitVisibleToCamp } from '../../rules/visibility.js';
-import { qixueFacing, qixueTargets } from '../../rules/qixue.js';
+import { isTileVisible, isUnitVisibleToCamp } from '../../rules/visibility.js';
+import { campaignProtected } from '../../rules/campaignCombat.js';
+import { isSiegeableCityTile } from '../../rules/citySiege.js';
+import { qixueFacing, qixueTargets, qixueStructureTargets } from '../../rules/qixue.js';
 
 const motion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
 const quiet = () => settings.reducedMotion || motion?.matches || settings.performanceProfile === 'low';
@@ -43,9 +45,11 @@ function drawPreview(c) {
         || u.isNewRecruit || u.camp !== s.currentCamp || areCommanderMechanicsSuppressed(u)
         || s._campaignInputLock || s._replayMode || s.aiActing || s.cardTargeting || s.gameOver) return;
     const pending = s.pendingChainAttack?.unit === u ? s.pendingChainAttack : null;
-    const target = pending ? pending.targetUnit?.tile : s.hoveredTile;
+    const target = pending ? pending.targetUnit?.tile || pending.targetTile : s.hoveredTile;
     const viewer = getViewingCamp();
-    if (!target?.unit || !isUnitVisibleToCamp(target.unit, viewer, s)) return;
+    if (!target || (target.unit ? !isUnitVisibleToCamp(target.unit,viewer,s)
+        : !isTileVisible(target,viewer,s)||!isSiegeableCityTile(u,target,s))) return;
+    if(campaignProtected(s,target,target.unit))return;
     // 连招按移至落点后的攻击朝向预览，不是按行军前的起点。
     const origin = pending ? pending.viaTile : s.chainAttackTiles?.includes(target)
         ? s.chainAttackPlans?.get(target) : s.attackableTiles.includes(target) ? u.tile : null;
@@ -55,8 +59,11 @@ function drawPreview(c) {
     c.textBaseline = 'middle';
     c.font = 'bold 11px system-ui';
     c.lineJoin = 'round';
-    for (const { tile, unit, multiplier } of qixueTargets(s, u, origin, target)) {
-        if (!isUnitVisibleToCamp(unit, viewer, s)) continue;
+    for (const {tile,unit,pool,multiplier} of [
+        ...qixueTargets(s,u,origin,target), ...qixueStructureTargets(s,u,origin,target)
+    ]) {
+        if (unit ? !isUnitVisibleToCamp(unit,viewer,s)||campaignProtected(s,tile,unit)
+            : !isTileVisible(tile,viewer,s)||campaignProtected(s,tile)||campaignProtected(s,pool)) continue;
         drawHexagonOutline(c, tile.x, tile.y, HEX_SIZE - 2, '#ff715dcc', 2);
         const label = Math.round(multiplier * 100) + '%', y = tile.y + HEX_SIZE * .68;
         c.strokeStyle = '#380915';

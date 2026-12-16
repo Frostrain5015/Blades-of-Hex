@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { qixueFan, qixueFacing, qixueTargets } from '../rules/qixue.js';
+import { qixueFan, qixueFacing, qixueTargets, qixueStructureTargets } from '../rules/qixue.js';
 import { HEX_NEIGHBORS } from '../rules/hex.js';
 import { canonicalHexEdgeKey } from '../rules/surfaces.js';
 
@@ -65,4 +65,28 @@ test('宫墙挡住近战扇刃，但不挡炮兵的溅射', () => {
     const hit=type=>[...qixueTargets(state,{type,camp:'crown',tile:origin},origin,target)].map(h=>h.multiplier);
     assert.deepEqual(hit('infantry'),[.38]);
     assert.deepEqual(hit('archer'),[.66,.38]);
+});
+
+test('空城共享血池只取一个扇伤格，塔/城仍遵守阵营、寿命与宫墙',()=>{
+    const origin=shift(target,3);
+    const city={q:8,r:-7,isCity:true,hp:240,camp:'guard'};
+    const rear={...shift(target,0),isUrban:true,urbanCenterKey:key(city),camp:'guard'};
+    const side={...shift(target,1),isUrban:true,urbanCenterKey:key(city),camp:'guard'};
+    const tower={...shift(target,2),_campaignStructure:{hp:180}};
+    const friendly={...shift(target,5),isCity:true,hp:240,camp:'petra'};
+    const state={tileMap:new Map([city,rear,side,tower,friendly].map(t=>[key(t),t])), currentCamp:{id:'crown'},
+        factions:{crown:{},guard:{},petra:{}},diplomacy:{crown:{guard:'enemy',petra:'ally'}},
+        _campaignCombat:{canDamageStructure:(structure,source)=>structure===tower._campaignStructure&&source.sourceCampKey==='crown'}
+    };
+    const hits=(type='cavalry',center=target)=>[...qixueStructureTargets(state,{type,camp:'crown'},origin,center)]
+        .map(({tile,multiplier})=>[key(tile),multiplier]);
+    assert.deepEqual(hits(),[[key(tower),.44],[key(rear),.66]]);
+    state._campaignBlockedEdges=new Set([canonicalHexEdgeKey(target,rear)]);
+    assert.deepEqual(hits(),[[key(tower),.44],[key(side),.38]]);
+    assert.deepEqual(hits('archer'),[[key(tower),.44],[key(rear),.66]]);
+    state.tileMap.set(key(target),Object.assign(target,{isUrban:true,urbanCenterKey:key(city)}));
+    assert.deepEqual(hits(),[[key(tower),.44]],'primary city cannot be counted as its own splash');
+    delete target.isUrban;delete target.urbanCenterKey;
+    tower._campaignStructure.hp=0;city.hp=0;
+    assert.deepEqual(hits(),[]);
 });

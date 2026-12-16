@@ -13,6 +13,7 @@ import { campToKey } from './camps.js';
 import { isWaterTile } from './surfaces.js';
 import { canAttack } from './diplomacy.js';
 import { calculateCityStructureDamage } from './citySiege.js';
+import { clearLandingAttackLock } from './movement.js';
 
 export const TACTICAL_CARD_DATA = (() => {
     const cards = {
@@ -161,7 +162,8 @@ export const TACTICAL_CARD_CONFIG = deepFreeze({
         ...TACTICAL_CARD_DATA.forceMarch,
         execute(targetTile, gameState, helpers) {
             const unit = targetTile.unit;
-            const regainsAction = !unit.canAct || unit.remainingMP <= 0;
+            const clearsLanding = clearLandingAttackLock(unit);
+            const regainsAction = !unit.canAct || unit.remainingMP <= 0 || clearsLanding;
             unit.remainingMP += TACTICAL_CARD_DATA.forceMarch.balance.movementPoints;
             if (regainsAction) applyIrisSecondAction(gameState, unit);
             targetTile.unit.canAct = true;

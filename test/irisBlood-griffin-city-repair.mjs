@@ -55,6 +55,11 @@ try {
     async function turn(n,...cuts) {
         await page.locator('#endTurnBtn').click();
         await page.locator('#confirmYes').click();
+        if(cuts.includes('varo-reprisal')) {
+            await page.locator('.iris-theatre[data-cut="varo-reprisal"]').waitFor();
+            assert.deepEqual(await page.evaluate(()=>[repair.gate.round,repair.s.currentCamp.id,repair.gate.closed,
+                repair.gate.sites.outwork.hp]),[n-1,'guard',false,0]);
+        }
         await read(...cuts);
         await page.waitForFunction(r=>repair.gate.round===r&&repair.s.currentCamp===repair.s.factions.crown
             && !repair.s._campaignSequence,n);
@@ -68,8 +73,8 @@ try {
     assert.equal(await page.evaluate(()=>repair.occupy()),true);
     await read('amnesty','retreat','plea','stand');
     assert.deepEqual(await inspect(),['crown',0,600,false,true,true]);
-    // The reprisal rebuilds the shields at the next Crown turn. The siege
-    // turn, including any rebuild in it, must not repair the city walls.
+    // Reprisal begins on the corresponding Guard turn. Neither the siege
+    // round nor its rebuild should repair the Crown's new city walls.
     await turn(2,'varo-reprisal');
     assert.deepEqual(await inspect(),['crown',0,600,false,true,true]);
     await turn(3);

@@ -160,7 +160,11 @@ test('same-turn tower destruction opens after the whole action; failed rounds re
     assert.deepEqual(towers.map(t=>t.hp),[0,1]);
     assert.equal(clock.damage(towers[1],100),0,'cannot destroy the last tower during guard turns');
     const fixed=towers.map(t=>t.id);
-    clock.beginRound();assert.deepEqual(towers.map(t=>t.hp),[220,220]);
+    clock.beginGuard();
+    assert.deepEqual(towers.map(t=>t.hp),[220,220],'partial repairs take effect on Guard entry');
+    assert.equal(clock.beginGuard(),false,'the same Guard round cannot repair again');
+    clock.beginRound();
+    assert.deepEqual(towers.map(t=>t.hp),[220,220]);
     assert.deepEqual(towers.map(t=>t.id),fixed);
     for(const tower of towers)clock.damage(tower,999);
     assert.equal(clock.view.closed,true,'same attack splash still sees the closed ward');
@@ -199,6 +203,13 @@ test('ordinary closure is not silently performed on a Crown turn',()=>{
     assert.equal(clock.view.round,4);
     assert.equal(clock.view.closed,false);
     assert.deepEqual(towers.map(t=>t.hp),[0,0]);
+
+    const partial=[220,220].map(maxHp=>({maxHp}));
+    const damageClock=createGriffinClock(partial);
+    damageClock.damage(partial[0],120);
+    damageClock.endRound();
+    damageClock.beginRound();
+    assert.deepEqual(partial.map(t=>t.hp),[100,220],'Crown never silently repairs a damaged tower');
 });
 
 test('the capture reprisal cuts short only the current clock, even on the normal reclosure boundary',()=>{
@@ -214,10 +225,12 @@ test('the capture reprisal cuts short only the current clock, even on the normal
         clock.endRound();
         assert.equal(clock.reclosureDue(),capture===3);
         assert.deepEqual(towers.map(t=>t.hp),[0,0]);
-        clock.beginRound({reprisal:true});
+        assert.equal(clock.beginGuard({reprisal:true}),true);
+        assert.equal(clock.beginGuard({reprisal:true}),false);
         assert.equal(clock.view.reopenRound,null);
         assert.equal(clock.view.closed,true);
         assert.deepEqual(towers.map(t=>t.hp),[220,220]);
+        clock.beginRound();
         assert.equal(breakTowers().reopenRound,capture+3);
         for(let i=1;i<=3;i++) {
             clock.endRound();clock.beginGuard();
@@ -271,7 +284,7 @@ test('inner phase excludes conquered pads and never heals displaced towers in pl
     const clock=createGriffinClock(towers);
     clock.damage(towers[0],220);
     clock.endRound();
-    clock.beginRound({displaced:true,canReclose:false});
+    clock.beginGuard({displaced:true,canReclose:false});
     assert.equal(clock.view.closed,false);
     assert.equal(clock.view.reopenRound,null);
     assert.deepEqual(towers.map(t=>t.hp),[0,220]);

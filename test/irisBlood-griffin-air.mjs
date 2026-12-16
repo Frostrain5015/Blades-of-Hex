@@ -87,7 +87,10 @@ try {
     const turn=async(round,cuts=[])=>{
         await page.evaluate(()=>{void g.gl.endTurn({skipConfirmation:true});});
         for(const cut of cuts) {
-            await page.locator('.iris-theatre[data-cut="'+cut+'"] .next').click();
+            const line=page.locator('.iris-theatre[data-cut="'+cut+'"] .next');
+            await line.waitFor();
+            assert.equal(await page.evaluate(()=>s.currentCamp.id),'guard',cut+' must complete on the Guard turn');
+            await line.click();
         }
         await page.waitForFunction(n=>g.gate.round===n && s.currentCamp===s.factions.crown && !s._campaignSequence&&!s._campaignInputLock,round);
     };

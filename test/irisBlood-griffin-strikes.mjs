@@ -39,12 +39,16 @@ try {
             const from=s.tiles.find(t=>!t.unit&&canUnitOccupyTile(unit,t,s)&&gl.getAttackableTilesFrom(unit,t).includes(target));
             check(from,unit.id+' no firing hex for '+tower.siteId);
             home.unit=null; unit.tile=from; from.unit=unit;
-            const power=Math.round(unit.getEffectiveAttack());
+            const roll=unit._calcFloat;
+            if(kind==='fan')unit._calcFloat=()=>1;
+            const power=Math.round(unit.getEffectiveAttack()*(kind==='fan'?1.3:1));
             const initial=tower.hp=lethal?1:Math.max(tower.maxHp,power+1);
             const oldTime=frameInfo.now;
             const oldFlash=fx.attackFlashes.length, oldSlash=fx.meleeSlashes.length, oldFan=fans.length;
             const oldCharge=fx.charges.length, oldRecoil=fx.recoils.length;
             check(gl.attackCityTile(unit,target),unit.id+' attack rejected');
+            unit._calcFloat=roll;
+            if(kind==='fan')check(!unit._berserkerQixue,'landing a tower hit consumes 泣血');
             const dx=target.x-from.x,dy=target.y-from.y;
             const along=ms=>{
                 frameInfo.now=ms;

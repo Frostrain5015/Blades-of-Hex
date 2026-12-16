@@ -126,7 +126,7 @@ import {
     resolveMovementStep
 } from '../rules/movement.js';
 import { isCampaignBridgeDeckTile, isLandTile, isLandTravelTile, isWaterTile } from '../rules/surfaces.js';
-import { qixueFan, qixueTargets } from '../rules/qixue.js';
+import { qixueTargets, qixueStructureTargets } from '../rules/qixue.js';
 import { canNeutralAttackTile, isNeutralAi } from '../rules/neutralDefense.js';
 import { applyHistoricalNeutralAppearance } from '../rules/historicalNeutral.js';
 import { getActivePlayerKeys, getSurvivingPlayerKeys, hasFactionSurrendered } from '../rules/matchOutcome.js';
@@ -2891,8 +2891,7 @@ function _attackUnit(attackerUnit, targetUnit, options) {
     const primaryTargetTile = targetUnit.tile;
     const _hasSmite = attackerUnit.type !== 'carrier' && attackerUnit._smiteReady;
     const _smiteLabel = _hasSmite ? (attackerUnit._smiteCharged ? '至圣斩·誓约' : '至圣斩') : '';
-    const qixueActive = attackerUnit.type !== 'carrier' && !areCommanderMechanicsSuppressed(attackerUnit)
-        && attackerUnit.commander === 'berserker' && attackerUnit._berserkerQixue;
+    const qixueActive = isQixueArmed(attackerUnit);
     const qixueAttackCamp = attackerUnit.camp;
 
     // 战役模式才允许攻击触发外交变更（标准对局外交关系固定）
@@ -3048,7 +3047,7 @@ function _attackUnit(attackerUnit, targetUnit, options) {
         if (shouldDamageCityAlongsideGarrison(attackerUnit.tile, primaryTargetTile, gameState.tileMap)) {
             // 同一次攻击分别结算驻军与城市：城市重新掷浮动/暴击，只走攻击方火力与
             // 攻城增伤管线，不读取驻军兵种、地形、单位防御或城防庇护。
-            const cityResult = _resolveGroundNavalSiegeDamage(attackerUnit, primaryTargetTile);
+            const cityResult = _resolveGroundNavalSiegeDamage(attackerUnit, primaryTargetTile, { qixue: qixueActive });
             cityDamage = cityResult.damage;
             cityDamageIsCrit = cityResult.isCrit;
             if (cityDamage > 0) {
@@ -3145,40 +3144,7 @@ function _attackUnit(attackerUnit, targetUnit, options) {
         }
         if (qixueActive) {
             qixueImpactMs = strongholdImpactMs;
-            if (gameState._campaignCombat) for (const {q,r,multiplier} of qixueFan(attackerStartTile,primaryTargetTile)) {
-                const hitTile=gameState.tileMap.get(q+','+r);
-                if (hitTile?._campaignStructure && (isRangedCombatAttack(attackerUnit)||!isBoardWallBetween(gameState,primaryTargetTile,hitTile)))
-                    damageCampaignStructure(gameState,hitTile,attackerUnit.getEffectiveAttack()*multiplier,{kind:'area',attacker:attackerUnit});
-            }
-            for (const { tile: splashTile, unit: splashUnit, multiplier } of
-                qixueTargets(gameState, attackerUnit, attackerStartTile, primaryTargetTile, qixueAttackCamp)) {
-                if (campaignProtected(gameState,splashTile,splashUnit)) {
-                    if (campaignDodgesAttack(gameState,splashTile,splashUnit)) splashUnit._triggerDodge(gameState, qixueImpactMs);
-                    continue;
-                }
-                const splashResult = attackerUnit._resolveDamage(attackerUnit, splashUnit, multiplier);
-                const splashDmg = Math.round(splashResult.dmg);
-                if (splashDmg <= 0) continue;
-                if (qixueImpactMs) {
-                    splashUnit._hpBarDelayUntil = performance.now() + qixueImpactMs;
-                    splashUnit._deferImpactFxUntil = splashUnit._hpBarDelayUntil;
-                }
-                const before = splashUnit.hp;
-                const killed = splashUnit.applyDamage(splashDmg, {
-                    source: 'ranged', attacker: attackerUnit, impactDelayMs: qixueImpactMs
-                });
-                qixueSplashResults.push({
-                    unitId: splashUnit.id,
-                    x: splashTile.x, y: splashTile.y, q: splashTile.q, r: splashTile.r,
-                    dmg: splashDmg, isCrit: splashResult.isCrit, killed
-                });
-                const dealt = before - splashUnit.hp;
-                if (dealt > 0) enqueueFloatText({
-                    x: splashTile.x, y: splashTile.y, q: splashTile.q, r: splashTile.r,
-                    value: dealt, isCrit: splashResult.isCrit, timeLeft: 900, delayMs: qixueImpactMs
-                });
-                logMessage(`狂战士【泣血】溅射对${splashUnit.camp.name}${splashUnit.config.name}造成${splashDmg}伤害`);
-            }
+            qixueSplashResults.push(...resolveQixueFan(attackerUnit,attackerStartTile,primaryTargetTile,qixueImpactMs,qixueAttackCamp));
             attackerUnit._berserkerQixue = false;
         }
     } else if (qixueActive) {
@@ -4516,7 +4482,7 @@ export function estimateAirCommandDamage(kind, launcher, target, multiplier, air
  * 攻陆加成的支援型巡洋舰则会叠加超出基准，让舰船与炮兵都能担当攻城手段。
  * 同一火炮加成在标准战斗管线中已对要塞单位（城市驻军/碉堡/岸防炮）并入②增伤乘区。
  */
-function _resolveGroundNavalSiegeDamage(attacker, targetTile) {
+function _resolveGroundNavalSiegeDamage(attacker, targetTile, { qixue = false, multiplier = 1 } = {}) {
     const crossDomainBonus = getCrossDomainDamageBonus(attacker, { tile: targetTile });
     const cannonSiegeBonus = isCannonSiegeTargetTile(targetTile, gameState.tileMap)
         ? getCannonSiegeDamageBonus(attacker) : 0;
@@ -4526,11 +4492,12 @@ function _resolveGroundNavalSiegeDamage(attacker, targetTile) {
     const cmdDamageBonus = areCommanderMechanicsSuppressed(attacker) ? 0 : getCommanderDamageBonusPct(attacker);
     const damageBonus = crossDomainBonus + cannonSiegeBonus + fortificationBonus + landDamageBonus + cmdDamageBonus
         + getIrisArtillerySiegeBonus(gameState, attacker, isStrongpointTarget({ tile: targetTile }), getUnitBaseType(attacker))
-        + getKmtLinkDamageBonus(attacker, gameState);
-    const floatMult = attacker._calcFloat(false, false, attacker._rankCritBonus || 0);
+        + getKmtLinkDamageBonus(attacker, gameState) + (qixue ? QIXUE_BALANCE.qixueDamageBonus : 0);
+    const floatMult = attacker._calcFloat(false, false,
+        (attacker._rankCritBonus || 0) + (qixue ? QIXUE_BALANCE.qixueCritBonus : 0));
     // 空城无驻军、无城墙固定减伤：城市HP自身即是缓冲，伤害不再走额外防御乘区。
     return {
-        damage: calculateCityStructureDamage(attacker.getEffectiveAttack(), damageBonus, floatMult),
+        damage: calculateCityStructureDamage(attacker.getEffectiveAttack() * multiplier, damageBonus, floatMult),
         isCrit: floatMult > COMBAT_BALANCE.float.attack.critThreshold
     };
 }
@@ -4603,6 +4570,61 @@ function _creditCarrierStrafeStack(attacker) {
     gameState._colonelAirStacks[key] = Math.min(COLONEL_AIR_MAX_STACKS, (gameState._colonelAirStacks[key] || 0) + 1);
 }
 
+const QIXUE_BALANCE = COMMANDER_BALANCE_CONFIG.berserker.balance;
+
+function isQixueArmed(unit) {
+    return unit.type!=='carrier' && unit.commander==='berserker'
+        && !!unit._berserkerQixue && !areCommanderMechanicsSuppressed(unit);
+}
+
+function resolveQixueFan(attacker, from, target, impactMs, camp = attacker.camp) {
+    const hits=[];
+    const structures=[...qixueStructureTargets(gameState,attacker,from,target)];
+    const note=(tile,dmg,isCrit,extra={},visibleDamage=dmg)=>{
+        hits.push({q:tile.q,r:tile.r,x:tile.x,y:tile.y,dmg,isCrit,...extra});
+        if(visibleDamage>0)enqueueFloatText({q:tile.q,r:tile.r,x:tile.x,y:tile.y,value:visibleDamage,isCrit,
+            isCityDamage:!!extra.structure,timeLeft:900,delayMs:impactMs});
+    };
+    for(const {tile,pool,multiplier} of structures) {
+        if(pool)continue; // keep the original per-unit combat roll order
+        const power=attacker.getEffectiveAttack()*(1+QIXUE_BALANCE.qixueDamageBonus)*multiplier;
+        const dmg=damageCampaignStructure(gameState,tile,power,{kind:'area',attacker});
+        if(dmg)note(tile,dmg,false,{structure:true});
+    }
+    for(const {tile,unit,multiplier} of qixueTargets(gameState,attacker,from,target,camp)) {
+        if (campaignProtected(gameState,tile,unit)) {
+            if(campaignDodgesAttack(gameState,tile,unit))unit._triggerDodge(gameState,impactMs);
+            continue;
+        }
+        const resolved=attacker._resolveDamage(attacker,unit,multiplier);
+        const damage=Math.round(resolved.dmg);
+        if(damage<=0)continue;
+        if(impactMs) {
+            unit._hpBarDelayUntil=performance.now()+impactMs;
+            unit._deferImpactFxUntil=unit._hpBarDelayUntil;
+        }
+        const before=unit.hp;
+        const killed=unit.applyDamage(damage,{source:'ranged',attacker,impactDelayMs:impactMs});
+        note(tile,damage,resolved.isCrit,{unitId:unit.id,killed},before-unit.hp);
+        logMessage('狂战士【泣血】溅射对'+unit.camp.name+unit.config.name+'造成'+damage+'伤害');
+    }
+    for(const {tile,pool,multiplier} of structures) {
+        if(!pool||pool.hp<=0)continue;
+        if(campaignProtected(gameState,tile)||campaignProtected(gameState,pool)) {
+            if(campaignDodgesAttack(gameState,tile)||campaignDodgesAttack(gameState,pool))_showWardCityDodge(tile,impactMs);
+            continue;
+        }
+        const before=pool.hp;
+        const hit=_resolveGroundNavalSiegeDamage(attacker,tile,{qixue:true,multiplier});
+        damageCityPool(tile,hit.damage,gameState.tileMap);
+        if(pool.hp<before) {
+            pool._citySiegeDamageRound=getRoundIndex(gameState);
+            note(tile,before-pool.hp,hit.isCrit,{structure:true});
+        }
+    }
+    return hits;
+}
+
 /** 攻城：对无驻军的敌方/中立城市地块扣HP；近战单位在磨到0后就地跟进占领。 */
 export function attackCityTile(attackerUnit, targetTile, options) {
     return withMatchAction('attack', () => withCampaignCombatAction(gameState,'attack',() => perfEnabled()
@@ -4617,56 +4639,49 @@ function _attackCityTile(attackerUnit, targetTile, options) {
         return false;
     }
 
-    const fromX = attackerUnit.tile.x, fromY = attackerUnit.tile.y;
+    const siegeOrigin = attackerUnit.tile;
+    const fromX = siegeOrigin.x, fromY = siegeOrigin.y;
     attackerUnit._banzaiFollowupTurn = null;
     const toX = targetTile.x, toY = targetTile.y;
+    const qixueActive = isQixueArmed(attackerUnit);
+    const qixueImpactMs = qixueActive ? _qixueSiegeImpactDelay(attackerUnit,targetTile) : 0;
+    const qixueFan = () => {
+        if(!qixueActive)return null;
+        const hits=resolveQixueFan(attackerUnit,attackerUnit.tile,targetTile,qixueImpactMs);
+        attackerUnit._berserkerQixue=false;
+        return hits;
+    };
     if (targetTile._campaignStructure) {
         // Snapshot the tower's own flak before a lethal strike removes it.
         const carrierHit = attackerUnit.type === 'carrier' ? _resolveCarrierCityStrafeDamage(attackerUnit, targetTile) : null;
         const aaSources = carrierHit ? _collectAirStrikeAaSources([targetTile], attackerUnit.camp) : null;
-        const power = carrierHit?.damage ?? attackerUnit.getEffectiveAttack();
+        const roll = qixueActive
+            ? attackerUnit._calcFloat(false,false,(attackerUnit._rankCritBonus||0)+QIXUE_BALANCE.qixueCritBonus) : 1;
+        const power = carrierHit?.damage ?? (attackerUnit.getEffectiveAttack()*roll*(qixueActive?1+QIXUE_BALANCE.qixueDamageBonus:1));
+        const isCrit = carrierHit?.isCrit ?? (qixueActive && roll>COMBAT_BALANCE.float.attack.critThreshold);
         const dealt = damageCampaignStructure(gameState,targetTile,power,{attacker:attackerUnit,kind:carrierHit?'air':'attack'});
         if (!dealt) return false;
         if (carrierHit) _creditCarrierStrafeStack(attackerUnit);
         const barrageStartedAt = performance.now();
         const isKatyusha = attackerUnit.type === 'ru_katyusha';
         const katyushaSplash = isKatyusha ? resolveKatyushaSplash(attackerUnit, targetTile, barrageStartedAt) : null;
-        let qixueSplash = null;
-        if (attackerUnit.commander === 'berserker' && attackerUnit._berserkerQixue && !areCommanderMechanicsSuppressed(attackerUnit)) {
-            qixueSplash = [];
-            const from = attackerUnit.tile;
-            for (const { q, r, multiplier } of qixueFan(from, targetTile)) {
-                const tile = gameState.tileMap.get(q + ',' + r);
-                if (!tile?._campaignStructure || (!isRangedCombatAttack(attackerUnit) && isBoardWallBetween(gameState, targetTile, tile))) continue;
-                const splash = damageCampaignStructure(gameState, tile, power * multiplier, { kind: 'area', attacker: attackerUnit });
-                if (splash) qixueSplash.push({ x: tile.x, y: tile.y });
-            }
-            for (const { tile, unit, multiplier } of qixueTargets(gameState, attackerUnit, from, targetTile)) {
-                if (campaignProtected(gameState, tile, unit)) {
-                    if (campaignDodgesAttack(gameState,tile,unit)) unit._triggerDodge(gameState, _wardDodgeImpactDelay(attackerUnit, targetTile));
-                    continue;
-                }
-                const hit = attackerUnit._resolveDamage(attackerUnit, unit, multiplier);
-                if (hit.dmg <= 0) continue;
-                const before = unit.hp;
-                unit.applyDamage(hit.dmg, { source: 'ranged', attacker: attackerUnit });
-                if (unit.hp < before) qixueSplash.push({ x: tile.x, y: tile.y, isCrit: hit.isCrit });
-            }
-        }
+        const qixueSplash=qixueFan();
         attackerUnit.canAct = false;
         attackerUnit.addXP(1);
         enqueueAttackDamageText({
             x: toX, y: toY, q: targetTile.q, r: targetTile.r,
-            value: dealt, isCrit: carrierHit?.isCrit ?? false, isCityDamage: true, timeLeft: 900,
-            delayMs: _siegeImpactDelay(attackerUnit)
+            value: dealt, isCrit, isCityDamage: true, timeLeft: 900,
+            delayMs: qixueActive ? qixueImpactMs : _siegeImpactDelay(attackerUnit)
         }, isKatyusha);
         _presentSiegeAttack(attackerUnit, targetTile, {
-            ...carrierHit, aaSources, structure: true, damage: dealt, barrageStartedAt, katyushaSplash, qixueSplash
+            ...carrierHit, aaSources, structure: true, damage: dealt, isCrit, barrageStartedAt, katyushaSplash, qixueSplash, qixueImpactMs
         });
         updateUI();
         return true;
     }
-    if (campaignDodgesAttack(gameState, targetTile)) {
+    const poolTile = getCityPoolTile(targetTile, gameState.tileMap) || targetTile;
+    if (campaignDodgesAttack(gameState,targetTile) || campaignDodgesAttack(gameState,poolTile)) {
+        if(qixueActive)attackerUnit._berserkerQixue=false;
         _presentWardSiegeDodge(attackerUnit, targetTile, _wardDodgeImpactDelay(attackerUnit, targetTile));
         attackerUnit.canAct = false;
         updateUI();
@@ -4677,10 +4692,9 @@ function _attackCityTile(attackerUnit, targetTile, options) {
     const isCarrierStrafe = attackerUnit.type === 'carrier';
     const result = isCarrierStrafe
         ? _resolveCarrierCityStrafeDamage(attackerUnit, targetTile)
-        : _resolveGroundNavalSiegeDamage(attackerUnit, targetTile);
+        : _resolveGroundNavalSiegeDamage(attackerUnit, targetTile, {qixue:qixueActive});
     if (isCarrierStrafe) _creditCarrierStrafeStack(attackerUnit);
     // 共享血池：攻击城内任意地块都扣同一池HP，并把脱战计时记在血池宿主（中心格）上。
-    const poolTile = getCityPoolTile(targetTile, gameState.tileMap) || targetTile;
     const poolHpBeforeSiege = Math.max(0, poolTile.hp || 0);
     const barrageStartedAt = performance.now();
     damageCityPool(targetTile, result.damage, gameState.tileMap);
@@ -4696,13 +4710,14 @@ function _attackCityTile(attackerUnit, targetTile, options) {
         creditEagleSynergyDamage(_campKey(attackerUnit.camp), Math.min(result.damage, poolHpBeforeSiege));
     }
 
-    const impactDelay = _siegeImpactDelay(attackerUnit);
+    const impactDelay = qixueActive ? qixueImpactMs : _siegeImpactDelay(attackerUnit);
+    const qixueSplash=qixueFan();
     enqueueAttackDamageText({
         x: toX, y: toY, q: targetTile.q, r: targetTile.r,
         value: poolHpBeforeSiege - poolTile.hp, isCrit: result.isCrit, isCityDamage: true,
         timeLeft: 900, delayMs: impactDelay
     }, isKatyusha);
-    _presentSiegeAttack(attackerUnit, targetTile, { ...result, barrageStartedAt, katyushaSplash });
+    _presentSiegeAttack(attackerUnit, targetTile, { ...result, barrageStartedAt, katyushaSplash, qixueSplash, qixueImpactMs });
 
     let cityCaptured = false;
     const isAssault = !isRangedCombatAttack(attackerUnit);
@@ -4733,16 +4748,22 @@ function _attackCityTile(attackerUnit, targetTile, options) {
         attackerUnitId: attackerUnit.id,
         attackerType: attackerUnit.type,
         attackerIsDrone: !!attackerUnit._isDrone,
-        fromX, fromY,
+        fromX, fromY, fromQ: siegeOrigin.q, fromR: siegeOrigin.r,
         q: targetTile.q, r: targetTile.r,
         x: targetTile.x, y: targetTile.y,
         damage: result.damage, isCrit: result.isCrit,
+        ...(qixueActive && {berserkerQixue:true,berserkerSplash:qixueSplash,qixueImpactMs}),
         cityHpAfter: targetTile.hp, cityCaptured,
         specializationSplashResults: katyushaSplash?.length ? katyushaSplash : null,
         eagleSynergyEvents: siegeEagleSynergyEvents.length ? siegeEagleSynergyEvents : null,
         antiAir: isCarrierStrafe ? (result.antiAir || 0) : null
     });
     return true;
+}
+
+function _qixueSiegeImpactDelay(attacker,target) {
+    const presentation=classifyAttackPresentation(attacker);
+    return presentation===ATTACK_PRESENTATION.ASSAULT ? 0 : _wardDodgeImpactDelay(attacker,target,presentation);
 }
 
 function _siegeImpactDelay(attackerUnit) {
@@ -4778,7 +4799,7 @@ function _presentWardSiegeDodge(unit, targetTile, delayMs) {
 // Only presentation is shared. A tower is never occupied, so even its
 // last hit must lunge and return; a fallen city instead uses the capture path.
 function _presentSiegeAttack(attackerUnit, targetTile, {
-    damage, isCrit = false, antiAir, aaSources, barrageStartedAt, katyushaSplash, structure = false, qixueSplash = null, dodged = false
+    damage, isCrit = false, antiAir, aaSources, barrageStartedAt, katyushaSplash, structure = false, qixueSplash = null, qixueImpactMs = 0, dodged = false
 }) {
     const { x: fromX, y: fromY, q: fromQ, r: fromR } = attackerUnit.tile;
     const { x: toX, y: toY, q, r } = targetTile;
@@ -4840,7 +4861,7 @@ function _presentSiegeAttack(attackerUnit, targetTile, {
     }
     if (qixueSplash) emit('fx:qixueSlash', {
         fromX, fromY, fromQ, fromR, x: toX, y: toY, q, r, isCrit,
-        berserkerSplash: qixueSplash, qixueImpactMs: 0
+        berserkerSplash: qixueSplash, qixueImpactMs
     });
 }
 

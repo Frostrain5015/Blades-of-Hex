@@ -73,6 +73,22 @@ test('getCardMeta 对未知卡返回稳定空对象', () => {
     assert.deepEqual(getCardMeta('__nope__'), {});
 });
 
+test('强行军解除已登陆部队的攻击限制，不解除海上运输状态', () => {
+    const { state, tiles } = shieldSetup();
+    const ground = new Unit('infantry', state.factions.player1, tiles[0]);
+    ground._transportTransitionedThisTurn = true;
+    ground.canAct = false;
+    ground.remainingMP = 0;
+    TACTICAL_CARD_CONFIG.forceMarch.execute(tiles[0], state, {});
+    assert.deepEqual([ground._transportTransitionedThisTurn, ground.canAct, ground.remainingMP], [false, true, 2]);
+
+    tiles[1].surface = 'shallowWater';
+    const aboard = new Unit('infantry', state.factions.player1, tiles[1], false, null, null, {isEmbarked:true});
+    aboard._transportTransitionedThisTurn = true;
+    TACTICAL_CARD_CONFIG.forceMarch.execute(tiles[1], state, {});
+    assert.deepEqual([aboard._transportTransitionedThisTurn, aboard.isEmbarked], [true,true]);
+});
+
 // ===== 护盾卡：固定 60 点、永久有效 =====
 test('护盾卡数值为固定 60 点，且无时长（永久）', () => {
     assert.equal(TACTICAL_CARD_DATA.shield.balance.shield, 60);

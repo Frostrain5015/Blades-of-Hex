@@ -67,12 +67,13 @@ try {
             if(nextTowerEscortStep(s,infantry,tower)) {idlePost=t;break;}
         }
         if(!idlePost)throw Error('No legal escort approach');
-        const moves=[];
+        const moves=[],petraEntries=[];
         on('turn:started',({camp})=>{
+            if(camp===s.factions.petra)petraEntries.push(tower.hp);
             if(camp!==crown)for(const unit of units())if(unit.camp===camp&&unit!==infantry)unit.canAct=false;
         });
         on('match:unitMoved',({unit,targetTile})=>{if(unit===infantry)moves.push(targetTile);});
-        window.post={s,gl,gate,guard,tower,infantry,original,idlePost,moves,watch,units,hexDistance,legal,
+        window.post={s,gl,gate,guard,tower,infantry,original,idlePost,moves,petraEntries,watch,units,hexDistance,legal,
             createGriffinGarrison};
         return {opened,emptyOfEnemy:generals.every(u=>hexDistance(u.tile,tower.tile)>3)};
     });
@@ -80,12 +81,14 @@ try {
     await page.evaluate(async()=>{
         const {damageCampaignStructure,withCampaignCombatAction}=await import('/rules/campaignCombat.js');
         const {s,tower}=post;
-        withCampaignCombatAction(s,'attack',()=>damageCampaignStructure(s,tower.tile,10,{sourceCampKey:'crown'}));
+        withCampaignCombatAction(s,'attack',()=>damageCampaignStructure(s,tower.tile,tower.hp,{sourceCampKey:'crown'}));
         void post.gl.endTurn({skipConfirmation:true});
     });
+    await page.locator('.iris-theatre[data-cut="tower-restore-1"]').waitFor();
+    assert.deepEqual(await page.evaluate(()=>[post.s.currentCamp.id,post.gate.round,post.petraEntries]),['guard',1,[0]]);
     for(const cut of ['tower-restore-1','tower-restore-2'])
         await page.locator('.iris-theatre[data-cut="'+cut+'"] .next').click();
-    await page.waitForFunction(()=>post.gate.round===2&&!post.s._campaignSequence);
+    await page.waitForFunction(()=>post.gate.round===2&&post.s.currentCamp===post.s.factions.crown&&!post.s._campaignSequence);
     assert.deepEqual(await page.evaluate(()=>{
         const {gate,tower,infantry,idlePost,moves,watch,hexDistance}=post;
         return [gate.towerLayoutVersion===1,tower.hp===tower.maxHp,

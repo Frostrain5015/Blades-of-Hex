@@ -250,6 +250,7 @@ export function createGriffinGateFlow(state,api) {
         const boss=stage.boss, destination=stage.sites.barracks;
         // The native HP event is synchronous, before combat records a
         // death. Keep the same pawn alive while displaying the spent bar.
+        const carryingCharge=stage.recharge;
         stage.varoRetreating=true;
         boss.hp=1;boss.displayHp=0;boss.godMode=true;
         boss._campaignRefilling=true;boss._campaignTargetable=false;boss._campaignNoCounter=true;
@@ -265,7 +266,7 @@ export function createGriffinGateFlow(state,api) {
                 stage.varoRetreated=true;
                 sync();
             };
-            await fx.recallVaro(boss.tile,destination,land,s);
+            await fx.recallVaro(boss.tile,destination,land,s,{carryCharge:carryingCharge});
             land();
             if(!fighting())return;
             stage.varoRetreating=false;
@@ -275,7 +276,7 @@ export function createGriffinGateFlow(state,api) {
                 boss.hp=boss.displayHp=boss.maxHp;
                 boss._shield=boss._shieldMax=boss._displayShield=GRIFFIN_PERSONAL_SHIELD;
                 boss._shieldTurns=999;
-                logMessage('瓦罗退回近卫兵营，正在蓄力重建护盾。');
+                logMessage(carryingCharge?'瓦罗退回近卫兵营，继续为护盾蓄力。':'瓦罗退回近卫兵营。');
             }
             sync();updateUI();
         });
@@ -290,23 +291,21 @@ export function createGriffinGateFlow(state,api) {
     function warnAboutReclosure() {
         const placeName=stage.outerBroken
             ?(stage.outerRaidRecaptured?'近卫兵营与狮鹫门外郭':'近卫兵营'):'狮鹫门外郭';
-        const deadline=reprisalRound!==null?'下轮王国军行动前':'本轮近卫军行动前';
-        api.showHint?.(deadline+'撤离'+placeName+'，复盾时仍在其中的王国军将被禁锢。');
+        api.showHint?.('本轮近卫军行动前撤离'+placeName+'，复盾时仍在其中的王国军将被禁锢。');
     }
-    function refreshTowers({guardEntry=false,reprisal=false}={}) {
+    function refreshGuardTowers({reprisal=false}={}) {
         const wasClosed=clock.view.closed;
         const wasOuter=outerWard(), wasBarracks=barracksWard();
         const partial=wasClosed && stage.towers.some(t=>t.hp<t.maxHp);
         const oneTowerDown=wasClosed && stage.towers.some(t=>t.hp===0);
         // In the inner phase a foundation that changed owners cannot be
-        // repaired on the next Crown turn, even if its twin was not broken.
+        // repaired on Guard entry, even if its twin was not broken.
         const displaced=wasClosed&&innerLayoutDisplaced();
-        const redraw=guardEntry||reprisal||displaced;
-        const layout=redraw?drawTowerLayout():null;
+        const redraw=clock.reclosureDue()||reprisal||displaced;
+        const layout=redraw&&canRetaliate()?drawTowerLayout():null;
         const movedTowers=layout?.some(({id})=>!stage.towers.some(tower=>tower.siteId===id));
         if(redraw)stage.recharge=false;
-        if(guardEntry)clock.beginGuard({canReclose:!!layout});
-        else clock.beginRound({canReclose:!redraw || !!layout,reprisal,displaced});
+        clock.beginGuard({canReclose:!redraw||!!layout,reprisal,displaced});
         let freshlyReclosed=false;
         const arriving=layout&&clock.view.closed?useTowerLayout(layout):[];
         const arrival=showGuardReinforcements(arriving);
@@ -334,40 +333,58 @@ export function createGriffinGateFlow(state,api) {
             updateUI();
         }
         else if(partial)logMessage('双塔未在同一回合摧毁，已在原址恢复。');
-        sync(freshlyReclosed && guardEntry?'recast':undefined);
-        if (freshlyReclosed && guardEntry) {
-            // The ward is already authoritative for this turn. Hold the
-            // Guard's first order until both light paths have sealed it.
-            const line=wardCaptives.size?'reclosedTrapped':'reclosed';
-            sequence.run(async s=>{
-                await Promise.all([fx.ready(),arrival]);
-                await sayRecurring(line,s,{leadOnly:line==='reclosed'&&!movedTowers});
-            });
-        } else if (oneTowerDown && !redraw && bossAlive()) {
-            sequence.run(async s=>{
-                if(!quiet())await delay(220,s);
-                await sayRecurring('towerRestore',s);
-            });
-        } else if(arriving.length&&!reprisal)sequence.run(()=>arrival,{allowInspection:guardEntry});
-        return arrival;
+        sync(freshlyReclosed?'recast':undefined);
+        const line=freshlyReclosed?(wardCaptives.size?'reclosedTrapped':'reclosed')
+            :oneTowerDown&&!redraw&&bossAlive()?'towerRestore':null;
+        return {arrival,line,leadOnly:line==='reclosed'&&!movedTowers,waitFx:partial||redraw||freshlyReclosed,
+            work:partial||redraw||arriving.length>0};
+    }
+
+    async function finishGuardTowers(towers,s,{announce=true}={}) {
+        await Promise.all([towers.arrival,towers.waitFx?fx.ready({includeTowerRepairs:true}):undefined]);
+        if(announce&&towers.line)
+            await sayRecurring(towers.line,s,{leadOnly:towers.leadOnly});
     }
 
     function enterGuardTurn() {
-        // The first capture supersedes even a cast due on this very turn:
-        // Varo must deliver his reprisal line before the new inner shield.
         const round=clock.view.round;
-        const preparing=reprisalRound===round+1
-            || (reprisalRound===null && ((!clock.view.closed && clock.view.reopenRound===round+1)
-                || (clock.view.closed && innerLayoutDisplaced())));
-        if(preparing && canRetaliate())startShieldCharge({line:reprisalRound!==null?null:clock.view.closed?'towerRelocate':'recallCharge'});
-        if(reprisalRound!==null || !clock.reclosureDue())return;
-        if(!canRetaliate()) {
-            clock.leaveUnpowered();
-            stage.recharge=false;
-            sync();
+        const reprisal=reprisalRound!==null&&round>=reprisalRound;
+        const scheduledRebuild=clock.reclosureDue();
+        if(reprisal)reprisalRound=null;
+        if(reprisal&&canRetaliate()) {
+            sequence.run(async s=>{
+                // No prior warning is invented for an early first capture.
+                // This same Guard turn begins and completes the unique response.
+                if(!stage.recharge) {
+                    stage.recharge=true;
+                    sync();
+                }
+                await playGriffinBattleLine('reprisal',s);
+                if(!canRetaliate() || state.currentCamp!==guard())return;
+                const towers=refreshGuardTowers({reprisal:true});
+                await Promise.all([finishGuardTowers(towers,s,{announce:scheduledRebuild}),
+                    launchGriffinReprisal(state,stage,s)]);
+            });
             return;
         }
-        refreshTowers({guardEntry:true});
+        if (clock.view.closed&&innerLayoutDisplaced()&&canRetaliate()) {
+            sequence.run(async s=>{
+                stage.recharge=true;
+                sync();
+                await sayRecurring('towerRelocate',s);
+                if(!fighting() || state.currentCamp!==guard())return;
+                await finishGuardTowers(refreshGuardTowers(),s);
+            });
+            return;
+        }
+        const towers=refreshGuardTowers();
+        if(towers.work)sequence.run(s=>finishGuardTowers(towers,s),{allowInspection:!towers.line});
+        if(clock.view.phase===2&&!clock.view.closed) {
+            const preparing=clock.view.reopenRound===round+1;
+            rechargeVaro({floating:!preparing});
+            updateUI();
+            if(preparing&&canRetaliate())startShieldCharge({line:'recallCharge'});
+        }
     }
     function startShieldCharge({line}) {
         if(stage.recharge || !bossAlive())return;
@@ -398,35 +415,11 @@ export function createGriffinGateFlow(state,api) {
         });
     }
 
-    function startPlayerRound(reprisal=false) {
-        const arrival=refreshTowers({reprisal});
-        if(lastOpenRound())warnAboutReclosure();
-        if(clock.view.phase===2 && !clock.view.closed) {
-            rechargeVaro({floating:!lastOpenRound()});
-            updateUI();
-        }
-        return arrival;
-    }
-
     function enterCrownTurn() {
-        // Never count the intervening Guard or Petra turn. Consume this
-        // one-off before queuing the line, not on the next tower breach.
-        const due=reprisalRound===clock.view.lastEnded+1;
-        if(due)reprisalRound=null;
-        if(!due || !canRetaliate()) {
-            startPlayerRound();
-            salvo.onCrownTurn();
-            return;
-        }
-        sequence.run(async s=>{
-            if(canRetaliate())await playGriffinBattleLine('reprisal',s);
-            if(!fighting())return;
-            const retaliate=canRetaliate();
-            const arrival=startPlayerRound(retaliate);
-            if(retaliate)await Promise.all([arrival,launchGriffinReprisal(state,stage,s)]);
-            else await arrival;
-            if(fighting())salvo.onCrownTurn();
-        });
+        clock.beginRound();
+        sync();
+        if(lastOpenRound())warnAboutReclosure();
+        salvo.onCrownTurn();
     }
 
     async function opening() {
@@ -690,7 +683,7 @@ export function createGriffinGateFlow(state,api) {
                     }
                 },{allowInspection:true}),
                 authorizeBombardment:tile=>fighting()&&tile===stage.sites.barracks&&tile.camp===guard()
-                    && stage.outerBroken&&state.currentCamp===crown(),
+                    && stage.outerBroken&&state.currentCamp===guard(),
                 endAction:action=>{if(action?.kind!=='petraSalvo')finishAction();}});
             stopRoyal=enableRoyal(state,sequence);
             fx=createGriffinGateFx(state,{outwork:stage.sites.outwork,barracks:stage.sites.barracks,
@@ -712,7 +705,7 @@ export function createGriffinGateFlow(state,api) {
             if(clock.view.closed && innerLayoutDisplaced()) {
                 api.showHint?.('失守的塔址不会复原。瓦罗只能在近卫仍控制的地块重建。');
             } else if(clock.view.closed && stage.towers.some(t=>t.hp<t.maxHp)) {
-                api.showHint?.('双塔未在同回合被摧毁，下个王国军回合将在原址复原。');
+                api.showHint?.('双塔未在同回合被摧毁，本轮近卫军回合将在原址复原。');
             }
             sync();
         },
@@ -768,7 +761,7 @@ export function createGriffinGateFlow(state,api) {
                 stage.outerBroken=true;stage.outerCapturedRound=clock.view.round;
                 status('gateway','completed');
                 status('vanguard','active');
-                reprisalRound=bossAlive()?clock.view.round+1:null;
+                reprisalRound=bossAlive()?clock.view.round+Number(state.currentCamp===guard()):null;
                 sync();
                 if(canRetaliate())warnAboutReclosure();
                 queueMicrotask(()=>{if(fighting())sequence.run(async()=>{if(fighting())await playGriffinOuterTaken(signal);});});

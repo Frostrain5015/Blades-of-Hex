@@ -206,7 +206,11 @@ export function createGriffinGateFx(state,{towers,boss,signal}) {
         zone.active=!!key;
     }
 
-    const charging=()=>scene?.recharge&&!recall&&boss?.hp>0&&boss.tile&&!boss._campaignHidden;
+    // Inherit an active charge through a first-life retreat: keep the
+    // glow on visible frames, and use the recall column while the pawn
+    // is hidden. A fresh ordinary recall still charges only once landed.
+    const charging=()=>scene?.recharge&&(!recall||recall.carryCharge)
+        &&boss?.hp>0&&boss.tile&&!boss._campaignHidden;
     const layers=[
         registerFxLayer('ground',(c,now)=>{
             if(disposed) return;
@@ -350,13 +354,13 @@ export function createGriffinGateFx(state,{towers,boss,signal}) {
             const item=track.find(value=>value.tower===tower || value.tower.id===tower?.id || value.tower.id===tower);
             if(item)item.hitAt=clock();
         },
-        async recallVaro(fromTile,toTile,commit,actionSignal=signal) {
+        async recallVaro(fromTile,toTile,commit,actionSignal=signal,{carryCharge=false}={}) {
             if (disposed || actionSignal?.aborted || !boss || boss.hp<=0) return;
             if (!fromTile || !toTile || fromTile===toTile || still()) {
                 commit();
                 return;
             }
-            const shot=recall={from:fromTile,to:toTile,t:0};
+            const shot=recall={from:fromTile,to:toTile,t:0,carryCharge};
             const wasHidden=boss._campaignHidden;
             let landed=false;
             try {
@@ -373,14 +377,21 @@ export function createGriffinGateFx(state,{towers,boss,signal}) {
                 if (!wasHidden) delete boss._campaignHidden;
                 if (recall===shot) {
                     recall=null;
-                    if (scene?.recharge) chargeAt=clock();
+                    if (scene?.recharge&&!carryCharge) chargeAt=clock();
                 }
             }
         },
-        ready() {
-            const ends=zones.filter(zone=>zone.active).map(zone=>zone.riseAt+zone.riseMs);
-            if(cast)ends.push(cast.start+CAST_MS);
-            return delay(still()?0:Math.max(0,Math.max(...ends)-clock()),signal);
+        ready({includeTowerRepairs=false}={}) {
+            const quiet=still();
+            if(quiet&&!includeTowerRepairs)return delay(0,signal);
+            const ends=zones.filter(zone=>zone.active)
+                .map(zone=>quiet?zone.quietAt+QUIET_WARD_MS:zone.riseAt+zone.riseMs);
+            if(cast&&!quiet)ends.push(cast.start+CAST_MS);
+            if(includeTowerRepairs)for(const marker of track) {
+                if(Number.isFinite(marker.rebuildAt))ends.push(quiet?marker.quietAt+QUIET_TOWER_MS:marker.rebuildAt+TOWER_BUILD_MS);
+                if(!quiet&&Number.isFinite(marker.repairAt))ends.push(marker.repairAt+450);
+            }
+            return delay(Math.max(0,Math.max(...ends)-clock()),signal);
         },
         dispose
     };
