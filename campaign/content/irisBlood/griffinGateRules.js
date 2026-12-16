@@ -1,6 +1,5 @@
 export const GRIFFIN_ROUTE_VARIABLE = 'iris14Route';
 export const GRIFFIN_TOWER_COUNT = 2;
-export const GRIFFIN_VARO_HP = 520;
 export const GRIFFIN_PERSONAL_SHIELD = 240;
 export const GRIFFIN_RECOVERY = 45;
 export const GRIFFIN_SPEED_ROUND = 15;
@@ -109,6 +108,6 @@ export function persistedGriffinRoute(previous, selected) {
     return isGriffinRoute(previous) ? previous : isGriffinRoute(selected) ? selected : null;
 }
 
-export function canAdvanceGriffin({bossDefeated,outwork,barracks,crown}) {
-    return !!(bossDefeated && crown && outwork?.camp===crown && barracks?.camp===crown);
+export function canAdvanceGriffin({bossDefeated,outwork,crown}) {
+    return !!(bossDefeated && crown && outwork?.camp===crown);
 }

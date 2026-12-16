@@ -171,7 +171,7 @@ try {
     for(let i=0;i<4;i++)await page.locator('.iris-theatre[data-scene="battle"] .next').click();
     await page.waitForFunction(()=>!s._campaignSequence&&!s._campaignInputLock);
     await turn(4);
-    await turn(5);
+    await turn(5,['recall-charge-1']);
     assert.equal(await page.evaluate(()=>g.gate.recharge),true);
     await turn(6,['reclosed-1','reclosed-2']);
     await page.evaluate(()=>{

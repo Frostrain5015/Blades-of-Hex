@@ -38,8 +38,10 @@ export const GRIFFIN_FERRY_CELLS = Object.freeze([cell(-1,4),cell(-1,3),cell(0,4
 export const GRIFFIN_BRIDGE_CELLS = Object.freeze([cell(0,0),cell(1,0),cell(2,0),cell(3,0)].map(Object.freeze));
 export const GRIFFIN_MINES=Object.freeze([cell(2,-1),cell(2,2)].map(Object.freeze));
 export const GRIFFIN_SALVO_BATTERIES = Object.freeze([
-    Object.freeze(cell(-5,5)),Object.freeze(cell(-3,5))
+    Object.freeze({id:'petra-salvo-west',...cell(-5,5)}),
+    Object.freeze({id:'petra-salvo-east',...cell(-3,5)})
 ]);
+export const GRIFFIN_SALVO_BATTERY_HP=800;
 export const GRIFFIN_SALVO_SHOTS=GRIFFIN_SALVO_BATTERIES.length+1;
 export const GRIFFIN_ROADS = Object.freeze([
     {kind:'avenue',cells:[[-8,0],[-7,0],[-6,0],[-5,0],[-4,0],[-3,0],[-2,0],[-1,0],[0,0],[1,0],[2,0],[3,0]]},
@@ -49,9 +51,8 @@ export const GRIFFIN_ROADS = Object.freeze([
 // The playable rows start at -6. Leave three rows above transport drops.
 export const GRIFFIN_AIRDROP_MIN_ROW = -3;
 export const GRIFFIN_RAIDS = Object.freeze([
-    {id:'griffin-north-raid',round:7,spawn:cell(-3,-3),fallback:cell(-3,-4),alternate:cell(-2,-5),target:'outwork',rank:3},
-    {id:'griffin-north-raid-center',round:7,spawn:cell(-4,-3),fallback:cell(-6,-3),alternate:cell(-7,-4),target:'outwork',rank:3},
-    {id:'griffin-north-raid-flank',round:7,spawn:cell(-5,-3),fallback:cell(-5,-4),alternate:cell(-4,-2),target:'outwork',rank:3},
+    {id:'griffin-north-raid',round:7,spawn:cell(-3,-3),fallback:cell(-3,-4),alternate:cell(-2,-5),target:'outwork',rank:1},
+    {id:'griffin-north-raid-center',round:7,spawn:cell(-4,-3),fallback:cell(-6,-3),alternate:cell(-7,-4),target:'outwork',rank:1},
     {id:'griffin-south-raid',round:9,spawn:cell(8,0),fallback:cell(9,0),target:'market'}
 ]);
 
@@ -198,6 +199,7 @@ export const griffinUnits = [
     unit('crown-estuary-cover','destroyer','crown',2,3),
     unit('crown-yser-escort','destroyer','crown',3,3),
     unit('cato','archer','petra',2,5,4,'antiAirArtillery','cato'),
+    ...GRIFFIN_SALVO_BATTERIES.map(({id,q,r})=>unit(id,'archer','petra',q,r,2,'fieldGun')),
     unit('petra-mill-screen','infantry','petra',-1,5,2,'garrisonInfantry'),
     unit('petra-market-lancers','cavalry','petra',0,6,2,'lightCavalry'),
     unit('varo','infantry','guard',outwork.q,outwork.r,4,'garrisonInfantry','varo'),
@@ -226,8 +228,8 @@ export const griffinUnits = [
 export const griffinObjectives = {
     gateway:{title:'占领狮鹫门',detail:'同一回合摧毁两座供能塔，击退瓦罗并占领狮鹫门外郭。',
         active:true,main:true,highlight:{tiles:[GRIFFIN_SITES.outwork]}},
-    vanguard:{title:'击败瓦罗的近卫军',detail:'击败瓦罗并攻占近卫兵营。',
-        active:false,main:true,highlight:{tiles:[GRIFFIN_SITES.barracks]}},
+    vanguard:{title:'击败瓦罗的近卫军',detail:'击败瓦罗。',
+        active:false,main:true,highlight:{unit:'varo'}},
     relief:{title:'解围佩特拉炮阵',detail:'摧毁东边海岸的近卫军岸防设施，以使卡托能够利用佩特拉的炮兵部队为您提供支援。',
         active:true,main:false,highlight:{tiles:[GRIFFIN_SITES.reliefBattery]}}
 };

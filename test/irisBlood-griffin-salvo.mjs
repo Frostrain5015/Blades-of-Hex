@@ -37,6 +37,7 @@ try {
         const check=(ok,msg)=>{if(!ok)throw Error(msg);};
         const gate=s._griffinGate,skill=s._campaignCombat.skill,at=id=>s.tiles.find(t=>t.unit?.id===id).unit;
         const king=at('adrian'),cato=at('cato'),enemy=at('guard-east-screen'),victim=at('crown-north-gun-a');
+        const guns=[at('petra-salvo-west'),at('petra-salvo-east')];
         const point=tile=>{
             const pos=getBoardCamera(s).project(tile.x,tile.y);
             const rect=document.getElementById('gameCanvas').getBoundingClientRect();
@@ -157,6 +158,7 @@ try {
             check(!isResolvedTargetingCandidate(p,cato.tile),'south bank selectable');
         };
         window.a={skill,point,validate,takeLosses,king,cato,west,gate,enemy,enemyHp,salvoDamage,victim,hp,start:hp(),
+            guns,placements:guns.map(u=>u.tile),
             marker:[king.canAct,king.remainingMP,cato.canAct,cato.remainingMP,cato.hp],empty:s.tileMap.get('-7,0')};
     });
     const read=async cuts=>{
@@ -196,6 +198,8 @@ try {
     await idle();
     const volley=[...Array(3).fill('cannon.mp3'),...Array(3).fill('explosion.mp3')];
     assert.deepEqual(await page.evaluate(()=>a.shots),[...volley,...volley,...volley]);
+    assert.deepEqual(await page.evaluate(()=>a.guns.map((u,i)=>[u.tile===a.placements[i],u.tile.unit===u,u.hp,u.maxHp,u._rank])),
+        [[true,true,800,800,2],[true,true,800,800,2]],'barrage uses the starting guns without replacing or healing them');
     assert.equal(await page.evaluate(()=>a.enemy.hp<a.enemyHp),true,'second reserve should still hit the exposed guard');
     const floatTexts=await page.evaluate(()=>s._pendingFloatTexts.filter(t=>
         t.kind==='damage'&&t.x===a.salvoTextTile.x&&t.y===a.salvoTextTile.y));
@@ -228,7 +232,7 @@ try {
         const gate=s._griffinGate;
         // Isolate the turn clock from raids or city captures, while keeping
         // all round transitions in the real endTurn path.
-        const keep=['adrian','marcus','cato','petra-mill-screen','guard-bridge-battery','varo'];
+        const keep=['adrian','marcus','cato','petra-mill-screen','petra-salvo-west','petra-salvo-east','guard-bridge-battery','varo'];
         for(const tile of s.tiles)if(tile.unit&&!keep.includes(tile.unit.id))tile.unit=null;
         gate.sites.barracks.camp=s.factions.petra;
         for(const site of [gate.sites.barracks,gate.sites.outwork])

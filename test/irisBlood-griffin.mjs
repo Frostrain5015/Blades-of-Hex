@@ -140,7 +140,7 @@ try {
     });
     assert.deepEqual([setup.size,setup.trimmedView,setup.phase,setup.round,setup.closed,setup.reserved,setup.trial],
         [247,true,1,1,true,5,true]);
-    assert.deepEqual(setup.geometry,[600,600,520,0,21,7]);
+    assert.deepEqual(setup.geometry,[600,600,279,0,21,7]);
     assert.deepEqual(setup.landProtected,[false,false,false,false]);
     assert.ok(setup.eligible && setup.sleeping && setup.noMine && setup.markers && setup.domains);
     assert.equal(new Set(setup.ids).size,2);
@@ -162,7 +162,7 @@ try {
         return [raw,gate.boss.hp,gate.sites.outwork.hp,gate.sites.outwork.camp.id,g.hp(),
             gate.closed,!!tower.tile._campaignStructure,g.names().length,gate.towerLayoutVersion];
     });
-    assert.deepEqual(partial,[0,520,600,'guard',[220,0],true,false,0,1]);
+    assert.deepEqual(partial,[0,279,600,'guard',[220,0],true,false,0,1]);
     await turn(2,['tower-restore-1','tower-restore-2']);
     assert.deepEqual(await page.evaluate(()=>[g.hp(),g.layout(),g.gate.towerLayoutVersion,g.names().length]),
         [[220,220],setup.ids,1,0]);
@@ -201,7 +201,7 @@ try {
         return [gate.outerBroken,g.protects(outwork),g.protects(barracks),gate.boss.hp,gate.boss._shield,
             outwork.hp,barracks.hp,barracks.camp.id,escortHp-escort.hp];
     });
-    assert.deepEqual(firstOpening,[false,false,true,520,0,559,600,'guard',0]);
+    assert.deepEqual(firstOpening,[false,false,true,279,0,559,600,'guard',0]);
     await page.evaluate(()=>{
         const {gate,find}=g;
         if(gate.boss.tile!==gate.sites.outwork)throw Error('Varo must stand at the outer gate in phase one');
@@ -211,9 +211,17 @@ try {
     assert.deepEqual(await page.evaluate(()=>[
         g.gate.boss===g.find('varo'),g.gate.boss.tile===g.gate.sites.barracks,g.gate.boss.hp,g.gate.boss._shield,
         g.gate.varoRetreated,g.gate.recharge
-    ]),[true,true,520,240,true,false]);
+    ]),[true,true,279,240,true,false]);
     assert.deepEqual(await page.evaluate(()=>g.primary()),['active','hidden','占领狮鹫门'],'tower breach alone does not advance the objective');
-    await page.evaluate(()=>g.gl.updateDistrictColor(g.gate.sites.outwork,g.s.factions.crown,g.find('marcus')));
+    const captureMorale=await page.evaluate(async()=>{
+        const {getBaseMorale}=await import('/rules/morale.js');
+        const {gate,s,find,gl}=g;
+        const leaders=['marcus','cato','varo'].map(find);
+        for(const unit of leaders)unit.morale=2;
+        gl.updateDistrictColor(gate.sites.outwork,s.factions.crown,find('marcus'));
+        return leaders.map(getBaseMorale);
+    });
+    assert.deepEqual(captureMorale,[3,3,2]);
     await readCuts('amnesty','retreat','plea','stand');
     assert.deepEqual(await page.evaluate(()=>g.primary()),['completed','active','击败瓦罗的近卫军']);
     const after=await page.evaluate(()=>{
@@ -225,7 +233,7 @@ try {
         return [gate.outerBroken,g.protects(gate.sites.barracks),gate.boss.hp,gate.boss._shield,
             gate.sites.outwork.hp,gate.sites.barracks.hp,escortHp-escort.hp];
     });
-    assert.deepEqual(after,[true,false,490,0,559,561,30]);
+    assert.deepEqual(after,[true,false,249,0,559,561,30]);
     await page.evaluate(()=>g.end());
     await page.locator('.iris-theatre[data-cut="varo-reprisal"]').waitFor();
     assert.deepEqual(await page.evaluate(()=>g.shieldEdges.filter(([r,c])=>r===2&&c==='guard').map(row=>row.slice(2,5))),
@@ -287,7 +295,7 @@ try {
             gate.boss._campaignImprisoned,gate.boss._campaignCanMove,gate.boss._shield,gate.boss.hp,
             gate.sites.barracks.camp===oldDistrictCamp,oldOrigin.unit===null||oldOrigin.unit===displaced,
             displaced.tile.unit===displaced,hexDistance(displaced.tile,gate.sites.barracks)];
-    }),[true,true,true,true,false,90,490,true,true,true,1]);
+    }),[true,true,true,true,false,90,249,true,true,true,1]);
     const preContainment=await page.evaluate(()=>{
         const {find,place,at,gate}=g;
         // Scheduled reserves now land inside the barracks. Keep the
@@ -336,7 +344,7 @@ try {
     });
     assert.notDeepEqual(rebuilt.ids,counterLayout);
     assert.ok(rebuilt.stable && rebuilt.clean && rebuilt.skipBlocked && rebuilt.closed);
-    assert.deepEqual([rebuilt.cycle,rebuilt.levels,rebuilt.wards,rebuilt.remaining],[3,[220,220],[false,true],[490,90,559,561]]);
+    assert.deepEqual([rebuilt.cycle,rebuilt.levels,rebuilt.wards,rebuilt.remaining],[3,[220,220],[false,true],[249,90,600,561]]);
     assert.deepEqual(rebuilt.names,rebuilt.expectedNames);
     const held=await page.evaluate(()=>{
         const {find,place,at,gl,s}=g,agrius=find('agrius');
@@ -372,17 +380,18 @@ try {
         });
         gl.updateDistrictColor(gate.sites.market,s.factions.guard);
         gl.updateDistrictColor(gate.sites.market,s.factions.petra);
+        gl.updateDistrictColor(gate.sites.outwork,s.factions.guard);
         gate.boss.applyDamage(2000,{source:'true',attacker:find('marcus')});
         return [gate.supplyLost,!find('varo'),s.gameOver,gate.sites.barracks.camp.id,released,g.names().length];
     });
     assert.deepEqual(captured,[true,true,false,'guard',[[false,true,true],[false,true,true],[true,false,false]],0]);
-    assert.deepEqual(await page.evaluate(()=>g.primary()),['completed','active','击败瓦罗的近卫军'],'defeating Varo alone is insufficient');
+    assert.deepEqual(await page.evaluate(()=>g.primary()),['active','active','占领狮鹫门'],'without the gate, defeating Varo is not yet victory');
     await readCuts('varo-fallen-1','varo-fallen-2');
     await turn(8);await turn(9);
     assert.deepEqual(await page.evaluate(()=>[g.gate.recharge,g.gate.boss.hp,!!g.find('varo'),g.gate.boss.tile.unit===g.gate.boss,g.gate.closed]),
         [false,0,false,false,false],'a dead Varo must not recall or enter recharge on the last turn');
     assert.equal(await page.evaluate(()=>g.s.gameOver),false);
-    await page.evaluate(()=>g.gl.updateDistrictColor(g.gate.sites.barracks,g.s.factions.crown));
+    await page.evaluate(()=>g.gl.updateDistrictColor(g.gate.sites.outwork,g.s.factions.crown));
     await scene('griffin-steps').locator('.skip').click();
     await scene('griffin-crossing').locator('[data-route="south"]').click();
     await page.locator('#campaignResultOverlay.show').waitFor();
@@ -395,7 +404,8 @@ try {
         const profile=readProgress(IRIS_BLOOD_STORAGE_KEY);
         return [g.gate.route,profile.scenarioStars['iris-14']||null,profile.variables.iris14Route||null];
     }),['south',null,null]);
-    console.log('✓ ward release preserves ordinary prison; true boss defeat still requires the barracks, and the route stays local');
+    assert.equal(await page.evaluate(()=>g.gate.sites.barracks.camp.id),'guard');
+    console.log('✓ ward release preserves ordinary prison; true boss defeat and Griffin Gate win without taking the barracks');
     await page.emulateMedia({reducedMotion:'no-preference'});
     await page.goto(url,{waitUntil:'domcontentloaded'});
     await skipGriffinPrologue(page);
@@ -453,7 +463,7 @@ try {
     await ready();
     await turn(2);
     assert.equal(await page.evaluate(()=>g.gate.recharge),false,'no early charge on the first full open round');
-    await turn(3);
+    await turn(3,['recall-charge-1']);
     assert.deepEqual(await page.evaluate(()=>g.edges.filter(([r])=>r===2).map(([,c,e,charging])=>[c,e,charging])),[
         ['crown','start',false],['crown','end',false],['petra','start',false],['petra','end',false],
         ['guard','start',true],['guard','end',true]
@@ -480,6 +490,16 @@ try {
         g.protects(g.gate.sites.barracks),g.find('marcus')._imprisoned,g.find('agrius')._imprisoned,g.s.gameOver]),
         [false,true,true,true,false,false],'the permanent barracks must not newly imprison a unit when only the outer ward returns');
     console.log('✓ before outer capture, reclosure only imprisons Crown troops in the outer ward');
+    await page.evaluate(()=>{
+        g.s._aureliaOathUsed={crown:99};
+        g.fatal=performance.now();
+        g.find('marcus').applyDamage(9999,{source:'true'});
+    });
+    await page.waitForTimeout(1050);
+    assert.deepEqual(await page.evaluate(()=>[g.s.gameOver,!!g.find('marcus'),!!g.s._campaignInputLock]),[false,false,true]);
+    await page.locator('#campaignResultOverlay.show').waitFor();
+    assert.ok(await page.evaluate(()=>performance.now()-g.fatal>=2450),'show death in battle before defeat');
+    assert.match(await page.locator('#campaignResultText').innerText(),/马库斯阵亡/);
     assert.deepEqual(errors,[]);
 } finally {
     await browser?.close();

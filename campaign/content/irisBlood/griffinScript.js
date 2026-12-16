@@ -36,7 +36,7 @@ export const griffinScenes = {
             { cut:'wounded', name:'瓦罗', text:'前排顶住！门洞里的伤兵，从边门撤进来！' },
             { cut:'passage', name:'马库斯', text:'炮兵暂歇三息，让担架过去——谁敢趁机抢门，军法处置！' },
             { cut:'soldier', text:'（最后一副担架入了门洞。边门轻合落锁，城头炮口随即缓缓压低。）' },
-            { cut:'cover', name:'瓦罗', direction:'（按剑立于内营阵前）', text:'……多谢了。接下来，不必留手。' }
+            { cut:'cover', name:'瓦罗', direction:'（按住剑柄）', text:'……多谢了。接下来，不必留手。' }
         ]
     },
     outerTaken: {
@@ -79,6 +79,8 @@ export const griffinScenes = {
     }
 };
 
+const northRaidResponse={ cut:'north-raid-2', name:'马库斯', text:'后阵有骑兵！步兵回头，护住炮队！' };
+
 export const griffinBattleLines = {
     shieldUp: [
         { cut:'shield-up-1', name:'瓦罗', text:'近卫军，架盾！', quiet:true }
@@ -94,9 +96,12 @@ export const griffinBattleLines = {
     reprisal: [
         { cut:'varo-reprisal', name:'瓦罗', text:'马库斯老弟，别高兴得太早啊，抬头看看！' }
     ],
+    towerRelocate: [
+        { cut:'tower-relocate-1', name:'瓦罗', text:'原址守不住了。另择塔基，接续城防！' }
+    ],
     recallCharge: [
         { cut:'recall-charge-1', name:'瓦罗', text:'各塔归位，重起城防！——罩里的人，不想被困便趁早退去。' },
-        { cut:'recall-charge-2', name:'马库斯', text:'他在蓄盾！近卫一动护罩就合，抢不下来的全撤出来！' }
+        { cut:'recall-charge-2', name:'马库斯', text:'他在蓄盾。还有一轮，抢不下兵营就撤出护罩！' }
     ],
     reclosed: [
         { cut:'reclosed-1', name:'瓦罗', text:'双塔既立，铁壁重闭。' },
@@ -113,8 +118,9 @@ export const griffinBattleLines = {
     ],
     northRaid: [
         { cut:'north-raid-1', name:'瓦罗', text:'你的人都在往前赶，马库斯。回头看看。' },
-        { cut:'north-raid-2', name:'马库斯', text:'后阵有骑兵！步兵回头，护住炮队！' }
+        northRaidResponse
     ],
+    northRaidFallback: [northRaidResponse],
     southRaid: [
         { cut:'south-raid-1', name:'卡托', text:'瓦罗将军挂心王都断粮，倒先派骑兵来烧我的粮市了。', quiet:true },
         { cut:'south-raid-2', name:'卡托', text:'佩特拉各部，把他们挡在河湾外。' }
@@ -124,6 +130,6 @@ export const griffinBattleLines = {
     ],
     varoFallen: [
         { cut:'varo-fallen-1', name:'瓦罗', direction:'（单膝拄剑，盾甲尽裂）', text:'……盾碎了。近卫……守住营门……', quiet:true },
-        { cut:'varo-fallen-2', name:'马库斯', text:'别补刀，抬下去止血！余部随我拿下兵营！' }
+        { cut:'varo-fallen-2', name:'马库斯', text:'别补刀，抬下去止血！余部随我守住城门！' }
     ]
 };

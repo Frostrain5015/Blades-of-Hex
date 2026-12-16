@@ -1577,33 +1577,6 @@ function _renderAirstrikeEngineFire(planeX, planeY, angle, t, alpha, scale = 1, 
 
 const airWingQuiet=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
 
-function _paintWedgeBomber(lead) {
-    return _airstrikeSprite(lead?'air:repriseLeader':'air:repriseWing',34,c=>{
-        // Forward-facing heavy bomber silhouette in Guard livery.
-        c.fillStyle='#313044';c.strokeStyle='#c7bfd2';c.lineWidth=1.4;c.lineJoin='round';
-        c.beginPath();
-        c.moveTo(27,0);c.quadraticCurveTo(24,-6,15,-6);c.lineTo(8,-6);
-        c.lineTo(-4,-29);c.lineTo(-12,-28);c.lineTo(-9,-7);
-        c.lineTo(-22,-4);c.lineTo(-26,-11);c.lineTo(-30,-10);
-        c.lineTo(-28,0);c.lineTo(-30,10);c.lineTo(-26,11);c.lineTo(-22,4);
-        c.lineTo(-9,7);c.lineTo(-12,28);c.lineTo(-4,29);
-        c.lineTo(8,6);c.lineTo(15,6);c.quadraticCurveTo(24,6,27,0);
-        c.fill();c.stroke();
-        c.fillStyle=lead?'#ac82db':'#76608e';
-        c.fillRect(-18,-2,34,4);
-        for(const y of [-21,-12,12,21]) {
-            c.fillStyle='#a29caa';c.fillRect(-9,y-2,10,4);
-            c.strokeStyle='#eee7d5';c.lineWidth=.9;
-            c.beginPath();c.moveTo(1,y-3.5);c.lineTo(1,y+3.5);c.stroke();
-        }
-        c.fillStyle=lead?'#f3da97':'#cba673';
-        for(const y of [-16,16]) {
-            c.beginPath();c.arc(-6,y,2,0,Math.PI*2);c.fill();
-        }
-        c.fillStyle='#bbd8de';c.fillRect(16,-3,5,6);
-    });
-}
-
 function _drawWedgePayload(fx,wing,elapsed,quiet) {
     if(elapsed<wing.releaseMs)return;
     if(elapsed>=wing.impactMs) {
@@ -1631,34 +1604,6 @@ function _drawWedgePayload(fx,wing,elapsed,quiet) {
     ctx.beginPath();ctx.ellipse(0,0,6,3,0,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.restore();
 }
 
-function _drawBombardmentWedge(fx,elapsed,t,engineFire,seed,camp,now) {
-    const wing=fx.bomberWing;
-    const quiet=settings.reducedMotion||airWingQuiet?.matches||settings.performanceProfile==='low';
-    const posAt=p=>getBombardmentWedgePosition(wing,p*fx.duration);
-    const plane=posAt(t),alpha=Math.min(1,t*10,(1-t)*12);
-    if(!quiet) {
-        if(engineFire)_renderAirstrikeBlackSmokeTrail(fx,posAt,t,alpha,.9,0,now);
-        else if(t>.03) {
-            const tail=posAt(Math.max(0,t-.12));
-            const sideX=Math.sin(plane.angle)*13,sideY=-Math.cos(plane.angle)*13;
-            ctx.save();ctx.lineCap='round';
-            for(const sign of [-1,1]) {
-                ctx.beginPath();ctx.moveTo(tail.x+sideX*sign,tail.y+sideY*sign);
-                ctx.lineTo(plane.x+sideX*sign,plane.y+sideY*sign);
-                ctx.lineWidth=4.8;ctx.strokeStyle='rgba(220,210,231,.19)';ctx.stroke();
-                ctx.lineWidth=1.6;ctx.strokeStyle='rgba(238,230,250,.42)';ctx.stroke();
-            }
-            ctx.restore();
-        }
-        if(t>.20&&t<.85)_renderAAFlak(plane.x,plane.y,fx.q,fx.r,t,seed,camp,false,fx);
-    }
-    ctx.save();ctx.globalAlpha*=alpha;ctx.translate(plane.x,plane.y);ctx.rotate(plane.angle);
-    ctx.drawImage(_paintWedgeBomber(wing.slot===0),-34,-34,68,68);
-    ctx.restore();
-    if(engineFire&&!quiet)_renderAirstrikeEngineFire(plane.x,plane.y,plane.angle,t,alpha,.85,1,seed,now);
-    _drawWedgePayload(fx,wing,elapsed,quiet);
-}
-
 function drawAirstrikeEffects(now) {
     for (let i = airstrikeEffects.length - 1; i >= 0; i--) {
         const fx = airstrikeEffects[i];
@@ -1672,11 +1617,6 @@ function drawAirstrikeEffects(now) {
         const engineFire = t >= AIRSTRIKE_DAMAGED_START_PROGRESS && fx.type !== 'airdrop'
             && shouldRenderAirstrikeEngineFire(fx, t, _resolveFxAirstrikeAntiAir(fx, _ac));
         const fxSeed = (fx.x | 0) * 7 + (fx.y | 0) * 13;
-
-        if(fx.bomberWing) {
-            _drawBombardmentWedge(fx,elapsed,t,engineFire,fxSeed,_ac,now);
-            continue;
-        }
 
         // 德国专属空军指令：斯图卡俯冲射击
         if (fx.type === 'stukaStrafe') {
@@ -1790,22 +1730,25 @@ function drawAirstrikeEffects(now) {
 
         // 目标相对航线：投弹/爆炸时刻不再随目标屏幕横坐标漂移，
         // 与 AIR_COMMAND_IMPACT_DELAY_MS 的延迟扣血时刻保持对齐
-        const formation = fx.airdropPass;
+        const formation = fx.airdropPass, wing = fx.bomberWing;
+        const quietWing = wing && (settings.reducedMotion || airWingQuiet?.matches || settings.performanceProfile==='low');
         const flyStartX = formation?.startX ?? cx + AIRSTRIKE_FLIGHT.startOffsetX;
         const flyEndX = formation?.endX ?? cx + AIRSTRIKE_FLIGHT.endOffsetX;
         const totalFlyDist = flyEndX - flyStartX;
-        const passPosAt = tp => formation
-            ? {x:flyStartX+Math.min(1,tp*fx.duration/formation.travelMs)*totalFlyDist,y:formation.y,angle:0}
-            : getAirstrikePassPlanePosition(cx,cy,tp);
+        const passPosAt = tp => wing
+            ? getBombardmentWedgePosition(wing,tp*fx.duration)
+            : formation
+                ? {x:flyStartX+Math.min(1,tp*fx.duration/formation.travelMs)*totalFlyDist,y:formation.y,angle:0}
+                : getAirstrikePassPlanePosition(cx,cy,tp);
         const { x: planeX, y: planeY, angle: passAng } = passPosAt(t);
         const planeAlpha = t < 0.88 ? 1 : Math.max(0, 1 - (t - 0.88) / 0.12);
 
         ctx.save();
         ctx.globalAlpha = 1;
         // 飞行烟迹（>50%防空着火后转为浓黑尾烟，未达阈值保留淡白烟迹）
-        if (engineFire) {
+        if (engineFire && !quietWing) {
             _renderAirstrikeBlackSmokeTrail(fx, passPosAt, t, planeAlpha, 1, 5, now);
-        } else {
+        } else if (!quietWing) {
             for (let _t = 1; _t <= 3; _t++) {
                 const _tp = t - _t * 0.02;
                 if (_tp < 0) continue;
@@ -1827,13 +1770,18 @@ function drawAirstrikeEffects(now) {
         _drawAirstrikeGlyph('✈️', 54, engineFire ? '#ff3300' : (isRecon ? '#38bdf8' : '#ff8844'), engineFire ? 12 : 8);
         ctx.restore();
 
-        if (engineFire) {
+        if (engineFire && !quietWing) {
             _renderAirstrikeEngineFire(planeX, planeY, passAng, t, planeAlpha, 1, 5, fxSeed, now);
         }
 
         // 通用防空炮火（地毯轰炸 + 普通空袭 + 空降 + 侦察机）
-        if (fx.q != null && t > 0.15 && t < 0.85) {
+        if (!quietWing && fx.q != null && t > 0.15 && t < 0.85) {
             _renderAAFlak(planeX, planeY, fx.q, fx.r, t, fxSeed, _ac, isAirdrop || isRecon, fx);
+        }
+
+        if (wing) {
+            _drawWedgePayload(fx,wing,elapsed,quietWing);
+            continue;
         }
 
         // 侦察机飞越目标上空时触发雷达扫描揭示波纹
@@ -3230,7 +3178,8 @@ function drawCardTargetingPreview(now) {
                 phase,
                 alpha: entry.alpha
             });
-        } else if (preview.shape === TARGET_SHAPES.AREA_CENTER) {
+        } else if (preview.shape === TARGET_SHAPES.AREA_CENTER
+            || (preview.cardId === 'lightning' && tile._campaignStructure)) {
             scene.areaCenters.push({
                 center: { x: tile.x, y: tile.y },
                 size: HEX_SIZE * entry.scale,

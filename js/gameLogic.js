@@ -5515,6 +5515,11 @@ function _executeTacticalCard(cardId, targetTile, _fromX = 0, _fromY = 0) {
     if (!cfg) return;
     let committedActionId = null;
     const withCardCause = callback => withMatchActionCause(gameState, committedActionId, callback);
+    const structureTimeline = steps => {
+        const queue = gameState._campaignCombat?.queueStructureImpacts;
+        if (queue) queue(steps);
+        else for (const {at,run} of steps) setTimeout(run,at);
+    };
 
     // 联机下人类操作按本机角色定阵营；AI 代理执行（aiActing，含联机 AI 占位席位）时
     // 必须按当前行动阵营结算，否则目标校验、手牌、金币全部落到驱动端房主阵营上。
@@ -5830,6 +5835,24 @@ function _executeTacticalCard(cardId, targetTile, _fromX = 0, _fromY = 0) {
         }
         case 'lightning': {
             const dmg = result.dmg;
+            if (result.isCampaignStructure) {
+                const tower = targetTile._campaignStructure;
+                structureTimeline([{at:BURN_MS,run:()=>withCardCause(()=>
+                    withCampaignCombatAction(gameState,'card',() => {
+                        const dealt = tower && targetTile._campaignStructure === tower
+                            ? damageCampaignStructure(gameState,targetTile,dmg,{kind:'card',sourceCampKey:campKey}) : 0;
+                        if (dealt) {
+                            logMessage(`⚡【雷击】对${tower.name}造成${dealt}真实伤害`);
+                            enqueueFloatText({x,y,q:targetTile.q,r:targetTile.r,value:dealt,
+                                isTrueDmg:true,timeLeft:1000});
+                        }
+                        spawnLightningStrike(x,y);
+                        triggerScreenShake(10,350);
+                        playSound('lightning');
+                    })
+                )}]);
+                break;
+            }
             if (result.wardDodge) {
                 targetTile.unit._triggerDodge(gameState, BURN_MS);
                 setTimeout(() => {
@@ -5909,6 +5932,8 @@ function _executeTacticalCard(cardId, targetTile, _fromX = 0, _fromY = 0) {
         }
         case 'orbitalStrike': {
             const oResults = result.results || [];
+            const originalStructures = new Map(oResults.filter(r=>r.isCampaignStructure)
+                .map(r=>[r,gameState.tileMap.get(`${r.q},${r.r}`)?._campaignStructure]));
             logMessage(`🛰️【天基打击】天基平台对(${targetTile.q},${targetTile.r})及周边实施轨道光束打击`);
             // 分段伤害数字同步登记（含烧牌+各段节拍延迟），广播快照可捕获
             const orbitalFinalTickIndex = ORBITAL_STRIKE_TICK_DELAYS_MS.length - 1;
@@ -5941,7 +5966,14 @@ function _executeTacticalCard(cardId, targetTile, _fromX = 0, _fromY = 0) {
                     if (!tile) continue;
                     const tickDmg = r.ticks?.[tickIndex] || 0;
                     if (tickDmg <= 0) continue;
-                    if (tile.unit) {
+                    if (r.isCampaignStructure) {
+                        const original = originalStructures.get(r);
+                        if (!original || tile._campaignStructure !== original) continue;
+                        const value = damageCampaignStructure(gameState,tile,tickDmg,{kind:'card',sourceCampKey:campKey});
+                        if (!value) continue;
+                        enqueueFloatText({x:tile.x,y:tile.y,q:r.q,r:r.r,value,isCrit:isFinal,
+                            isCityDamage:true,timeLeft:isFinal?1000:800});
+                    } else if (tile.unit) {
                         // 统一伤害入口：天基打击按远程攻击结算（护盾正常吸收）
                         const dc = tile.unit.camp;
                         const killed = tile.unit.applyDamage(tickDmg, { source: 'ranged', sourceCampKey: campKey });
@@ -5966,17 +5998,27 @@ function _executeTacticalCard(cardId, targetTile, _fromX = 0, _fromY = 0) {
                 }
                 triggerScreenShake(isFinal ? 14 : 3, isFinal ? 500 : 180);
             };
-            setTimeout(() => {
-                spawnOrbitalBeam(x, y);
+            const beginOrbitalBeam = () => {
+                spawnOrbitalBeam(x,y);
                 playSound('lightning');
-                ORBITAL_STRIKE_TICK_DELAYS_MS.forEach((tickAt, tickIndex) => {
-                    const isFinal = tickIndex === ORBITAL_STRIKE_TICK_DELAYS_MS.length - 1;
-                    setTimeout(() => withCardCause(() => {
-                        if (isFinal) playSound('explosion');
-                        applyOrbitalTick(tickIndex, isFinal);
-                    }), tickAt);
-                });
-            }, ORBITAL_STRIKE_START_DELAY_MS);
+            };
+            const resolveTick = tickIndex => withCardCause(() => {
+                const isFinal = tickIndex === orbitalFinalTickIndex;
+                if (isFinal) playSound('explosion');
+                if (originalStructures.size) withCampaignCombatAction(gameState,'card',()=>applyOrbitalTick(tickIndex,isFinal));
+                else applyOrbitalTick(tickIndex,isFinal);
+            });
+            if (originalStructures.size) {
+                structureTimeline([{at:ORBITAL_STRIKE_START_DELAY_MS,run:beginOrbitalBeam},
+                    ...ORBITAL_STRIKE_TICK_DELAYS_MS.map((tickAt,index)=>({
+                        at:ORBITAL_STRIKE_START_DELAY_MS+tickAt,run:()=>resolveTick(index)
+                    }))]);
+            } else {
+                setTimeout(() => {
+                    beginOrbitalBeam();
+                    ORBITAL_STRIKE_TICK_DELAYS_MS.forEach((tickAt,index)=>setTimeout(()=>resolveTick(index),tickAt));
+                },ORBITAL_STRIKE_START_DELAY_MS);
+            }
             break;
         }
         case 'diveStrafe': {

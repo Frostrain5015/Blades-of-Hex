@@ -297,6 +297,10 @@ try {
     }
     await released();
     assert.deepEqual(await readSet(),openingSet,'incomplete ordinary turn restores the same sites');
+    await page.evaluate(()=>{griffinVisualProbe.damage([0],999);griffinVisualProbe.round();});
+    await page.locator('.iris-theatre[data-scene="battle"][data-cut="tower-restore-1"] .next').click();
+    await released();
+    assert.deepEqual(await readSet(),openingSet,'second failed attempt still announces an in-place repair');
     const failing=await page.evaluate(()=>{
         const q=griffinVisualProbe,{outwork}=q.s._griffinGate.sites;
         const east={x:Math.max(...q.envelope('barracks').map(region=>region.right))-6};
@@ -311,7 +315,7 @@ try {
     assert.ok(failing.inner[0]>5000&&failing.inner.every(n=>n===failing.inner[0]),'independent barracks perimeter does not flicker with the outer ward');
     await hudMode('open');
     assert.equal(await varo.count(),1,'Varo at the gate is exposed after the outer circuit falls');
-    assert.equal(await varo.locator('.regent-value').textContent(),'520 / 520');
+    assert.equal(await varo.locator('.regent-value').textContent(),'279 / 279');
     [outer,inner]=await pixels();
     assert.ok(outer.richBlue<35&&inner.richBlue>200,'only the outer footprint falls with its towers');
     for(const cut of ['wounded','passage','soldier','cover']) {
@@ -502,6 +506,7 @@ try {
     });
     await released();
     await page.evaluate(()=>griffinVisualProbe.round());
+    await page.locator('.iris-theatre[data-scene="battle"][data-cut="recall-charge-1"] .next').click();
     await released();
     await page.waitForFunction(()=>{
         const gate=griffinVisualProbe.s._griffinGate;
@@ -521,6 +526,8 @@ try {
         'quiet mode settles with a brief fade');
     assert.deepEqual(quietRebuild.strands,[0,0],'reduced motion avoids the high-energy downrushing beams');
     await hudMode('closed');
+    await page.locator('.iris-theatre[data-scene="battle"][data-cut="reclosed-1"] .next').click();
+    await released();
     await page.setViewportSize({width:390,height:844});
     assert.equal(await page.locator('#portraitWarning').isVisible(),true,'portrait preserves the existing rotation prompt');
     assert.equal(await hud.isVisible(),false);

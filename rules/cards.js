@@ -1,4 +1,4 @@
-import { campaignDodgesAttack, campaignProtected } from './campaignCombat.js';
+import { campaignDodgesAttack, campaignProtected, canTargetCampaignStructure } from './campaignCombat.js';
 // rules/cards.js — 对策卡与空军上校专属卡：文字、图标、目标类型、平衡数值与执行逻辑。
 // 卡牌的数值说明由 balance 派生，禁止在描述里重复写伤害、回合或金币数字。
 // 执行函数只操作传入的对局状态（targetTile/gameState/helpers），不访问 DOM。
@@ -109,12 +109,15 @@ export const TACTICAL_CARD_CONFIG = deepFreeze({
     lightning: {
         ...TACTICAL_CARD_DATA.lightning,
         execute(targetTile, gameState, helpers) {
+            const isCampaignStructure=canTargetCampaignStructure(gameState,targetTile,null,'card',helpers.getMyCamp?.()?.id);
             if (campaignDodgesAttack(gameState,targetTile,targetTile.unit)) return { targetTile, wardDodge: true, dmg: 0 };
             if (campaignProtected(gameState,targetTile,targetTile.unit)) return null;
             const balance = TACTICAL_CARD_DATA.lightning.balance;
             let dmg = gameState.rng.between(balance.minDamage, balance.maxDamage);
             if (gameState.weather === 'rain') dmg = Math.floor(dmg * balance.rainMultiplier);
             // 预演扣血：调用方随即回滚，真正结算延迟走 Unit.applyDamage（勿改用 applyDamage，否则击杀无法回滚）
+            if(isCampaignStructure)return {dmg,targetTile,isCampaignStructure};
+            if(!targetTile.unit)return null;
             targetTile.unit.hp = Math.max(0, targetTile.unit.hp - dmg);
             return { dmg, targetTile };
         }
@@ -234,6 +237,12 @@ export const TACTICAL_CARD_CONFIG = deepFreeze({
                     }
                     ht.unit.hp = Math.max(0, ht.unit.hp - remaining);
                     results.push({ q: ht.q, r: ht.r, dmg, ticks, isCrit: resolved.isCrit, killed: ht.unit.hp <= 0 });
+                } else if (canTargetCampaignStructure(gameState,ht,null,'card',myCamp?.id)) {
+                    const attackPower=dq===0&&dr===0?balance.centerAttack:balance.splashAttack;
+                    const dmg=Math.max(1,Math.round(calculateCityStructureDamage(attackPower,0,COMBAT_BALANCE.float.attack.max)));
+                    const ticks=balance.tickRatios.slice(0,-1).map(ratio=>Math.round(dmg*ratio));
+                    ticks.push(dmg-ticks.reduce((sum,tick)=>sum+tick,0));
+                    results.push({q:ht.q,r:ht.r,dmg,ticks,isCampaignStructure:true});
                 } else if ((ht.isCity || ht.isUrban) && (Number(ht.hp) || 0) > 0
                     && canAttack(gameState, myCamp, ht.camp)) {
                     // 无驻军但HP>0的敌方/中立城市：天基光束削减城市结构HP

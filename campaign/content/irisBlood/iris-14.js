@@ -7,9 +7,10 @@ import { createRng } from '../../../core/rng.js';
 import { IRIS_BLOOD_ID, IRIS_BLOOD_STORAGE_KEY } from './chronicle.js';
 import {
     griffinBoard,griffinUnits,griffinFleetGroups,griffinFactions,griffinStoryCommanders,griffinObjectives,
-    GRIFFIN_BRIDGE_CELLS,GRIFFIN_CITY_HP,GRIFFIN_MINES,GRIFFIN_SITES,GRIFFIN_TOWER_SITES
+    GRIFFIN_BRIDGE_CELLS,GRIFFIN_CITY_HP,GRIFFIN_MINES,GRIFFIN_SALVO_BATTERIES,GRIFFIN_SALVO_BATTERY_HP,
+    GRIFFIN_SITES,GRIFFIN_TOWER_SITES
 } from './griffinGateMap.js';
-import { GRIFFIN_PERSONAL_SHIELD, GRIFFIN_SPEED_ROUND, GRIFFIN_TOWER_COUNT, GRIFFIN_VARO_HP, griffinStars } from './griffinGateRules.js';
+import { GRIFFIN_PERSONAL_SHIELD, GRIFFIN_SPEED_ROUND, GRIFFIN_TOWER_COUNT, griffinStars } from './griffinGateRules.js';
 import { createGriffinGateFlow } from './griffinGateFlow.js';
 import { prepareKing } from './royal.js';
 
@@ -23,7 +24,7 @@ const config = scenarioFromConfig({
     diplomacy:{crown:{petra:'ally',guard:'enemy'},petra:{crown:'ally',guard:'enemy'},guard:{crown:'enemy',petra:'enemy'}},
     gold:{crown:28,petra:0,guard:22},hands:{crown:[],petra:[],guard:[]},
     storyCommanders:griffinStoryCommanders,board:griffinBoard,units:griffinUnits,unitGroups:griffinFleetGroups,objectives:griffinObjectives,
-    result:{eliminateEnemy:false,winText:'狮鹫门外郭与近卫兵营已经接管。',loseText:'王国军未能接管狮鹫门。'}
+    result:{eliminateEnemy:false,winText:'瓦罗已倒下，狮鹫门已由王国军接管。',loseText:'王国军未能接管狮鹫门。'}
 }, {storageKey:IRIS_BLOOD_STORAGE_KEY});
 
 export default {
@@ -90,13 +91,16 @@ export default {
             if (!unit) continue;
             unit.hp=unit.displayHp=unit.maxHp;
             unit.remainingMP=unit.displaySpeed=unit.getEffectiveSpeed();
-            if (unit.id==='adrian') {
+            if (GRIFFIN_SALVO_BATTERIES.some(site=>site.id===unit.id)) {
+                unit.hp=unit.displayHp=unit.maxHp=GRIFFIN_SALVO_BATTERY_HP;
+                unit._campaignCanMove=false;
+                unit._rankLocked=true;
+            } else if (unit.id==='adrian') {
                 prepareKing(unit);
                 unit._campaignNameplate='阿德里安';
                 unit._campaignUnitPassive.desc='为 3 格内一支友军恢复 33% 最大生命及全部行动力并解除普通禁锢。阿德里安不能普攻。';
             } else if (unit.id==='varo') {
                 boss=unit;
-                unit.hp=unit.displayHp=unit.maxHp=GRIFFIN_VARO_HP;
                 unit._campaignCanMove=false;
                 // Keep losses between windows: the authored 45-point shield
                 // recharge is the only automatic recovery, not rank or city HP.

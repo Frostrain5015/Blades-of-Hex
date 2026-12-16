@@ -1,4 +1,4 @@
-import { campaignDodgesAttack, campaignProtected } from './campaignCombat.js';
+import { campaignDodgesAttack, campaignProtected, canTargetCampaignStructure } from './campaignCombat.js';
 // rules/targeting.js — 对策卡与主动技能选点的唯一纯规则入口。
 //
 // 该模块只派生本地预览 DTO，不修改对局状态、不访问 DOM，也不发送协议动作。
@@ -242,7 +242,8 @@ function isBaseTargetingCandidate(gameState, cardTargeting, tile, myCamp, source
             && hexDistance(sources.colonel.tile, tile) <= COLONEL_CARD_DATA.range;
     }
 
-    if (targeting === 'enemyGlobal') return !!unit && !sameCamp(unit.camp, myCamp);
+    if (targeting === 'enemyGlobal') return (!!unit && !sameCamp(unit.camp, myCamp))
+        || (cardId==='lightning' && canTargetCampaignStructure(gameState,tile,null,'card',campToKey(myCamp)));
     if (targeting === 'friendlyAlive') return !!unit && sameCamp(unit.camp, myCamp) && unit.canAct;
     if (targeting === 'friendlyAny') {
         if (!unit || !sameCamp(unit.camp, myCamp)) return false;

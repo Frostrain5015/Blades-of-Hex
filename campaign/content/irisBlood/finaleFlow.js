@@ -21,7 +21,7 @@ import { createFinaleFx } from './finaleFx.js';
 import { palaceWalkDistances } from './palaceWalls.js';
 import { at, alive, PHASES, TREASURY_REWARD, selectTargets, applyWhisperHits, resetPalaceMorale, planBodyguard,
     markRegentPressure, turnToRegent, clearRegentPressure,
-    relocate, setPhase, takeTreasury, reinforceWings, springPalaceAmbushes } from './palaceRules.js';
+    relocate, setPhase, takeTreasury, reinforceWings, springPalaceAmbushes, absorbPetraAfterCato } from './palaceRules.js';
 
 function deploy(state,spec,tile,id) {
     const [type,specializationKey,rank]=spec;
@@ -386,9 +386,9 @@ export function createFinaleFlow(state,api) {
         // Match the standard AI: pause before every visible order, including a
         // follow-up attack by the same unit, and respect queued hero animations.
         await delay(Math.max(0,Math.ceil(earliest-performance.now())),signal);
-        if (!valid() || transitioning || defeated) return false;
+        if (!valid() || transitioning || defeated || camp.active===false) return false;
         await waitForFactionSynergyPresentations();
-        return valid() && !transitioning && !defeated && state.currentCamp===camp;
+        return valid() && !transitioning && !defeated && camp.active!==false && state.currentCamp===camp;
     }
 
     async function waitForGuardMovement(unit) {
@@ -411,7 +411,7 @@ export function createFinaleFlow(state,api) {
             .filter(tile=>tile.unit?.camp===guard() && (!hold || chapelDistance(tile)<=3))
             .sort((a,b)=>(hold ? chapelDistance(a)-chapelDistance(b) : b.q-a.q)||a.unit.hp-b.unit.hp);
         for(const unit of alive(state,petra())) {
-            if(!valid() || transitioning || defeated)break;
+            if(!valid() || transitioning || defeated || !petra().active)break;
             if(!unit.canAct)continue;
             const cato=unit.id==='cato';
             const hold=cato || raided;
@@ -442,6 +442,7 @@ export function createFinaleFlow(state,api) {
                     earliest=performance.now()+AI_ACTION_DELAY_MS;
                 }
             }
+            if(!petra().active)break;
             if(!valid() || !unit.canAct || !choose())continue;
             if(!(await scriptedActionReady(earliest,petra())))break;
             const target=choose();
@@ -456,7 +457,7 @@ export function createFinaleFlow(state,api) {
             }
             earliest=performance.now()+AI_ACTION_DELAY_MS;
         }
-        if(issued && valid() && !transitioning && !defeated)await scriptedActionReady(earliest,petra());
+        if(issued && valid() && !transitioning && !defeated && petra().active)await scriptedActionReady(earliest,petra());
     }
 
     async function guardTurn() {
@@ -552,7 +553,7 @@ export function createFinaleFlow(state,api) {
         },
         onTurnStarted({campKey}) {
             if(!valid())return;
-            if(campKey==='petra' && !defeated)sequence.run(petraTurn,{allowInspection:true});
+            if(campKey==='petra' && !defeated && petra().active)sequence.run(petraTurn,{allowInspection:true});
             if(campKey==='guard' && !defeated)sequence.run(guardTurn,{allowInspection:true});
         },
         onTurnEnded({camp}) {
@@ -579,6 +580,12 @@ export function createFinaleFlow(state,api) {
                 // even if the same attack has already killed the phase-3 boss.
                 if(state._campaignFlags.has(CATO_FALLEN))return;
                 state._campaignFlags.add(CATO_FALLEN);
+                if(absorbPetraAfterCato(state)) {
+                    state.campBorderEdges=computeCampBorders(state.tiles,state.tileMap);
+                    refreshPhaseBoard();
+                    invalidateBoard();
+                    updateUI();
+                }
                 if(state.objectiveStates.petra==='active')status('petra','failed');
                 logMessage('卡托阵亡 · 胜利时扣一星，最低一星。');
                 if(!defeated) {

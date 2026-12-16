@@ -212,14 +212,13 @@ try {
         updateDistrictColor(s._griffinGate.sites.outwork,s.factions.crown);
     });
     await cuts('amnesty','retreat','plea','stand');
-    await released.evaluate(async()=>{
+    assert.deepEqual(await released.evaluate(async()=>{
         const {gameState:s}=await import('/js/state.js');
-        const {updateDistrictColor}=await import('/js/gameLogic.js');
         const {boss,sites}=s._griffinGate;
         const marcus=s.tiles.find(t=>t.unit?.id==='marcus').unit;
         boss.applyDamage(boss.hp+boss.activeShield+1,{source:'true',attacker:marcus});
-        updateDistrictColor(sites.barracks,s.factions.crown);
-    });
+        return [sites.outwork.camp.id,sites.barracks.camp.id];
+    }),['crown','guard']);
     await released.locator('.iris-theatre[data-scene="griffin-steps"] .skip').click();
     await released.locator('.iris-theatre[data-scene="griffin-crossing"] [data-route="south"]').click();
     await released.locator('#campaignResultOverlay.show').waitFor();

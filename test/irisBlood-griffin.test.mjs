@@ -67,9 +67,9 @@ test('Stage 14 has exact ordinary borderless geometry, legal deployments, and au
     const northern=GRIFFIN_RAIDS.filter(raid=>raid.target==='outwork');
     const pads=northern.flatMap(landings);
     const deployed=new Set(griffinUnits.map(key));
-    assert.deepEqual(northern.map(raid=>raid.round),[7,7,7]);
-    assert.deepEqual(northern.map(raid=>raid.rank),[3,3,3]);
-    assert.equal(new Set(pads.map(key)).size,9);
+    assert.deepEqual(northern.map(raid=>raid.round),[7,7]);
+    assert.deepEqual(northern.map(raid=>raid.rank),[1,1]);
+    assert.equal(new Set(pads.map(key)).size,6);
     assert.ok(pads.every(p=>!water.has(key(p))&&!deployed.has(key(p))&&!griffinBoard.cities.some(city=>
         city.footprint ? city.footprint.some(cell=>key(p)===key(cell)) : distance(p,city)<=city.radius)));
     const control=new Map(griffinBoard.cities.map(city=>[city.districtId,city.camp]));
@@ -82,7 +82,8 @@ test('Stage 14 has exact ordinary borderless geometry, legal deployments, and au
     assert.ok(!GRIFFIN_TOWER_SITES.some(t=>key(t)==='-5,-1'));
     assert.ok(GRIFFIN_TOWER_SITES.every(isGriffinSalvoCenter));
     assert.ok(GRIFFIN_SALVO_BATTERIES.every(t=>control.get(districts.get(key(t)))==='petra'&&t.r>=5
-        &&!griffinUnits.some(u=>key(u)===key(t))));
+        &&griffinUnits.some(u=>u.id===t.id&&key(u)===key(t)&&u.camp==='petra'
+            &&u.type==='archer'&&u.rank===2&&u.specializationKey==='fieldGun')));
     for(const city of griffinBoard.cities) {
         const group=landTiles.filter(t=>districts.get(key(t))===city.districtId);
         const seen=new Set([key(city)]);
@@ -276,12 +277,13 @@ test('inner phase excludes conquered pads and never heals displaced towers in pl
     assert.deepEqual(towers.map(t=>t.hp),[0,220]);
 });
 
-test('mission outcome needs both captures and real boss defeat, independent stars and a non-overwriting route',()=>{
+test('mission outcome needs Griffin Gate and real boss defeat, not the barracks, independent stars and a non-overwriting route',()=>{
     assert.deepEqual(Object.keys(GRIFFIN_REQUIRED),['adrian','marcus']);
     const side={},outwork={camp:side},barracks={camp:side};
     assert.equal(canAdvanceGriffin({bossDefeated:false,outwork,barracks,crown:side}),false);
-    assert.equal(canAdvanceGriffin({bossDefeated:true,outwork,barracks:{camp:{}},crown:side}),false);
+    assert.equal(canAdvanceGriffin({bossDefeated:true,outwork,barracks:{camp:{}},crown:side}),true);
     assert.equal(canAdvanceGriffin({bossDefeated:true,outwork,barracks,crown:side}),true);
+    assert.equal(canAdvanceGriffin({bossDefeated:true,outwork:{camp:{}},barracks,crown:side}),false);
     assert.equal(griffinStars(true,{round:15,lastEnded:14,supplyLost:false}),3);
     assert.equal(griffinStars(true,{round:15,lastEnded:15,supplyLost:false}),2);
     assert.equal(griffinStars(true,{round:16,lastEnded:15,supplyLost:true}),1);

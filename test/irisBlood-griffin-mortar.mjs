@@ -53,6 +53,8 @@ try {
             const {ctx}=await import('/js/canvasRuntime.js');
             const camera=getBoardCamera(s);
             const cato=s.tiles.find(t=>t.unit?.id==='cato').unit;
+            const guns=s.tiles.map(t=>t.unit).filter(u=>u?.id.startsWith('petra-salvo-'));
+            const firingGuns=()=>[cato,...guns];
             const targets=[[-2,0],[0,0],[-1,-1]].map(x=>s.tileMap.get(x.join(',')));
             const ordered=targets.slice().sort((a,b)=>a.x-b.x || a.y-b.y);
             const out={events:[],kick:[],hits:[],rounds:[],before:getFxRegistryStats(),images:[]};
@@ -120,14 +122,14 @@ try {
             },210);
             camera.zoomAt(405,314,1.42);
             out.origin={...camera.view};
-            out.ok=await playPetraSalvo({state:s,cato,signal:new AbortController().signal,
+            out.ok=await playPetraSalvo({state:s,firingGuns,signal:new AbortController().signal,
                 pickTargets:r=>{out.rounds.push(r);return targets;},
                 impact:(tile,r,i)=>out.hits.push([r,i,tile===ordered[i],out.events.length])});
             out.restored={...camera.view};
             out.historical=historical;
             unframe();unwatch();
             const controller=new AbortController();
-            out.cancelled=await playPetraSalvo({state:s,cato,signal:controller.signal,
+            out.cancelled=await playPetraSalvo({state:s,firingGuns,signal:controller.signal,
                 pickTargets:()=>{queueMicrotask(()=>controller.abort());return targets;},
                 impact:()=>{throw Error('cancelled shot did damage');}});
             out.after=getFxRegistryStats();

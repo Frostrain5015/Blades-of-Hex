@@ -77,15 +77,15 @@ export function createAirdropPass(tiles) {
     };
 }
 
-// Scripted reprise: fixed longitudinal approach with a leader and two
-// wingmen. Slot the left/right aircraft by actual impact coordinates.
+// Scripted reprisal: left-to-right pass, with the lead bomber ahead and
+// the upper/lower wingmen aligned to their respective impact rows.
 export function createBombardmentWedge(tiles,bounds,impactMs) {
     if(tiles.length!==3)return null;
-    const leftToRight=[...tiles].sort((a,b)=>a.x-b.x||a.y-b.y);
-    const centerX=(bounds.left+bounds.right)/2;
-    const startY=bounds.top-50,endY=bounds.bottom+150;
-    return new Map(leftToRight.map((tile,index)=>[tile,{
-        slot:index-1,centerX,startY,endY,releaseMs:Math.max(0,impactMs-365),impactMs,
+    const topToBottom=[...tiles].sort((a,b)=>a.y-b.y||a.x-b.x);
+    const centerY=(bounds.top+bounds.bottom)/2;
+    const startX=bounds.left-90,endX=bounds.right+162;
+    return new Map(topToBottom.map((tile,index)=>[tile,{
+        slot:index-1,centerY,startX,endX,releaseMs:Math.max(0,impactMs-365),impactMs,
         duration:AIRSTRIKE_FLIGHT.durationMs
     }]));
 }
@@ -93,9 +93,9 @@ export function createBombardmentWedge(tiles,bounds,impactMs) {
 export function getBombardmentWedgePosition(wing,elapsed) {
     const p=Math.max(0,Math.min(1,elapsed/wing.duration));
     return {
-        x:wing.centerX+(p-.5)*64+wing.slot*81,
-        y:wing.startY+(wing.endY-wing.startY)*p-(wing.slot?70:0),
-        angle:Math.atan2(wing.endY-wing.startY,64)
+        x:wing.startX+(wing.endX-wing.startX)*p-(wing.slot?72:0),
+        y:wing.centerY+wing.slot*78,
+        angle:0
     };
 }
 

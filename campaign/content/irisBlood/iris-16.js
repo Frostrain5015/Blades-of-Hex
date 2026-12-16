@@ -90,6 +90,9 @@ export default {
             }
             if (unit.id === 'cato') {
                 unit._campaignHpLossCapRatio = .25;
+                // Damage without an attacker cannot credit the allied player
+                // with a commander kill and cancel Cato's native morale loss.
+                unit._campaignRequireHostileMoraleCredit = true;
                 unit._campaignCanMove = false;
                 unit._campaignEffects.push({id:'petra',name:'佩特拉盟军',
                     emoji:'⚜️',desc:'卡托留守王室圣堂，屯田收入归佩特拉。'});

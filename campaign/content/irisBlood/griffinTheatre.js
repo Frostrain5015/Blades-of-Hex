@@ -14,8 +14,8 @@ export function playGriffinOuterTaken(signal) {
     return playTheatre({ ...griffinScenes.outerTaken, signal });
 }
 
-export function playGriffinBattleLine(key, signal, { agriusAlive = true } = {}) {
-    const raw = griffinBattleLines[key];
+export function playGriffinBattleLine(key, signal, { agriusAlive = true, leadOnly = false } = {}) {
+    const raw = leadOnly ? griffinBattleLines[key]?.slice(0,1) : griffinBattleLines[key];
     if (!raw?.length) return Promise.resolve();
     const beats = agriusAlive ? raw : raw.map(beat => beat.name === '阿格利乌斯'
         ? { ...beat, name: '马库斯', text: beat.text.replace(/^啧，/, '').replace(/马库斯，/, '各队听令，') }

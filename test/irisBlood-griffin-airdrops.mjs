@@ -96,7 +96,8 @@ try {
         const mark=fx[0];
         const entries=fx.flatMap(f=>f.results.map(x=>{
             const t=at(x.q,x.r),u=t.unit;
-            return {id:u.id,hidden:isUnitWaitingForAirdrop(u,performance.now()),expected:Math.round(u.maxHp*
+            return {id:u.id,rank:u._rank,specialization:u.specializationKey,
+                hidden:isUnitWaitingForAirdrop(u,performance.now()),expected:Math.round(u.maxHp*
                 getAntiAirReduction(t,guard,s.tileMap,{state:s,airspace:true})),actual:u.maxHp-u.hp,record:x.aaDamage};
         }));
         drop.mark=mark;
@@ -104,12 +105,13 @@ try {
             stops:mark.airdropPass.stops, hold:s.currentCamp===guard&&!!s._campaignSequence};
     });
     assert.equal(observed.rows,1);
-    assert.equal(observed.stops.length,3);
+    assert.equal(observed.stops.length,2);
     assert.equal(new Set(observed.stops.map(x=>x.y)).size,1);
     assert.ok(observed.stops.every((x,i,a)=>!i||x.x>a[i-1].x&&x.dropAtMs>a[i-1].dropAtMs));
     assert.ok(observed.hold&&observed.sources);
     assert.deepEqual(observed.entries.map(x=>x.id).sort(),await page.evaluate(()=>drop.ids.slice().sort()));
-    assert.ok(observed.entries.every(x=>x.hidden&&x.expected===x.actual&&x.actual===x.record),JSON.stringify(observed.entries));
+    assert.ok(observed.entries.every(x=>x.rank===1&&x.specialization==='lightCavalry'
+        &&x.hidden&&x.expected===x.actual&&x.actual===x.record),JSON.stringify(observed.entries));
     assert.ok(observed.entries.some(x=>x.actual>0)&&observed.entries.some(x=>x.actual===0),JSON.stringify(observed.entries));
     await page.locator('.iris-theatre[data-cut="north-raid-1"]').waitFor();
     const landed=await page.evaluate(()=>{
@@ -122,7 +124,7 @@ try {
     for(const cut of ['north-raid-1','north-raid-2'])await page.locator('.iris-theatre[data-cut="'+cut+'"] .next').click();
     await page.waitForFunction(()=>drop.gate.round===8&&drop.s.currentCamp===drop.crown&&!drop.s._campaignSequence);
     assert.deepEqual(errors,[]);
-    console.log('✓ Real guard round: one visible lateral transport, three ordered parachutes, native AA loss on covered cavalry, no hidden unit after landing');
+    console.log('✓ Real guard round: one lateral transport, two rank-one light cavalry parachute in order, native AA losses, no hidden unit after landing');
 
     await page.goto(vite.resolvedUrls.local[0]+'iris-blood?stage=iris-14');
     await skipGriffinPrologue(page);

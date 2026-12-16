@@ -1,15 +1,19 @@
 import { invalidateBoard } from '../../../js/config.js';
 import { presentCombatDodge } from '../../../js/dodgePresentation.js';
 import { enqueueFloatText } from '../../../js/floatTexts.js';
+import { recalcAllFlankingMorale } from '../../../js/gameLogic.js';
+import { computeCampBorders, computeDistrictBorders } from '../../../js/HexTile.js';
 import { clearselection, hideTargetingBanner, logMessage, showTargetingBanner, updateUI } from '../../../js/state.js';
 import { isPlayableBoardTile } from '../../../rules/boardLayout.js';
 import { campaignProtected, damageCampaignStructure, withCampaignCombatAction } from '../../../rules/campaignCombat.js';
 import { damageCityPool, getCityPoolTile } from '../../../rules/citySiege.js';
 import { HEX_NEIGHBORS, hexDistance } from '../../../rules/hex.js';
-import { GRIFFIN_SALVO_SHOTS, isGriffinSalvoCenter } from './griffinGateMap.js';
+import { resolveUnitRankProfile } from '../../../rules/units.js';
+import { GRIFFIN_SALVO_BATTERIES, GRIFFIN_SALVO_SHOTS, isGriffinSalvoCenter } from './griffinGateMap.js';
 import { playGriffinBattleLine } from './griffinTheatre.js';
 import { delay } from './sequence.js';
-import { canDeployPetraGuns, playPetraSalvo, registerPetraSalvoReady } from './griffinPetraSalvoFx.js';
+import { playPetraSalvo, registerPetraSalvoReady } from './griffinPetraSalvoFx.js';
+import { retirePetraToCrown } from './petraSuccession.js';
 
 export const PETRA_DIRECT_DAMAGE=88, PETRA_SPLASH_DAMAGE=9;
 const SUPPORT_INTERVAL=3;
@@ -17,7 +21,7 @@ const alive=u=>u?.hp>0 && u.tile?.unit===u;
 
 // Reserve three effective hits per volley when the live targets can absorb
 // them. Prefer distinct targets, but count a shared city pool only once.
-export function pickPetraTargets(tiles,effective,rng,damagePool=null) {
+export function pickPetraTargets(tiles,effective,rng,damagePool=null,shotCount=GRIFFIN_SALVO_SHOTS) {
     const draw=pool=>pool.splice(rng.int(pool.length),1)[0];
     const candidates=tiles.filter(effective).map(tile=>({tile, pool:damagePool?.(tile)??tile}));
     const shotsByPool=new Map(),result=[];
@@ -27,7 +31,7 @@ export function pickPetraTargets(tiles,effective,rng,damagePool=null) {
     };
     const towers=candidates.filter(({tile})=>tile._campaignStructure?.hp>0);
     if(towers.length)reserve(draw(towers));
-    while(result.length<GRIFFIN_SALVO_SHOTS) {
+    while(result.length<shotCount) {
         const viable=candidates.filter(({pool})=>{
             const hp=damagePool?pool?.hp:Infinity;
             return (shotsByPool.get(pool)||0)<Math.ceil(hp/PETRA_DIRECT_DAMAGE);
@@ -37,7 +41,7 @@ export function pickPetraTargets(tiles,effective,rng,damagePool=null) {
         reserve(draw(untouched.length?untouched:viable));
     }
     const rest=tiles.filter(tile=>!result.includes(tile));
-    while(result.length<GRIFFIN_SALVO_SHOTS)result.push(draw(rest.length?rest:tiles.slice()));
+    while(result.length<shotCount)result.push(draw(rest.length?rest:tiles.slice()));
     return result;
 }
 
@@ -65,15 +69,17 @@ export function createPetraSalvo(state,{api,sequence,fighting,finishAction,round
     const {crown,guard,petra}=state.factions;
     const find=id=>state.tiles.find(t=>t.unit?.id===id)?.unit;
     const adrian=find('adrian'),cato=find('cato'),battery=find('guard-bridge-battery');
-    let stocked=false,nextSupplyRound=null,announced=false,firing=false;
-    const available=()=>fighting() && alive(adrian) && adrian.camp===crown && alive(cato) && cato.camp===petra;
+    const fieldGuns=GRIFFIN_SALVO_BATTERIES.map(({id})=>find(id));
+    let stocked=false,nextSupplyRound=null,announced=false,firing=false,retired=false;
+    const available=()=>!retired && fighting() && alive(adrian) && adrian.camp===crown && alive(cato) && cato.camp===petra;
+    const firingGuns=()=>available()?[cato,...fieldGuns.filter(gun=>alive(gun)&&gun.camp===petra)]:[];
     const pending=()=>state.objectiveStates.relief==='active';
     const ready=()=>available() && stocked;
     const isSuppressor=unit=>unit===battery && pending() && available();
     const canCommand=()=>!adrian._imprisoned && adrian.morale>0;
     const removeReadySeal=registerPetraSalvoReady({adrian,cato,battery,
         underFire:()=>isSuppressor(battery) && alive(battery),
-        visible:()=>ready() && !firing && canCommand() && canDeployPetraGuns(state)
+        visible:()=>ready() && !firing && canCommand()
     });
     function announce() {
         if(announced || state.currentCamp!==crown || !ready())return;
@@ -86,11 +92,36 @@ export function createPetraSalvo(state,{api,sequence,fighting,finishAction,round
         });
     }
     function onUnitKilled(unitId) {
-        if(!pending() || !fighting())return;
+        if(!fighting())return;
         if(unitId===cato.id) {
-            api.setObjectiveStatus('relief','failed');
+            if(retired)return;
+            retired=true;
+            stocked=false;nextSupplyRound=null;
+            if(pending())api.setObjectiveStatus('relief','failed');
+            if(state.cardTargeting?.cardId==='campaign_skill' && state.cardTargeting.unitId===adrian.id) {
+                state.cardTargeting=null;
+                hideTargetingBanner();
+            }
+            if(retirePetraToCrown(state)) {
+                for(const gun of fieldGuns)if(alive(gun)) {
+                    // Preserve the damage already sustained. A half-health
+                    // emplaced gun becomes a half-health mobile gun.
+                    const fraction=Math.min(1,gun.hp/gun.maxHp);
+                    gun.maxHp=resolveUnitRankProfile(gun.type,gun._rank,gun.specializationKey).hp;
+                    gun.hp=gun.displayHp=Math.max(1,Math.round(gun.maxHp*fraction));
+                    delete gun._campaignCanMove;
+                    gun._rankLocked=false;
+                }
+                state.campBorderEdges=computeCampBorders(state.tiles,state.tileMap);
+                state.districtBorderEdges=computeDistrictBorders(state.tiles,state.tileMap);
+                recalcAllFlankingMorale();
+                logMessage('卡托阵亡。佩特拉余部编入王国军，炮援停止。');
+                invalidateBoard();
+                updateUI();
+            }
             return;
         }
+        if(!pending())return;
         // Inspect the actual emplacement, not the last hit or its source:
         // a counterattack, ally or card can finish the same objective.
         if(unitId!==battery.id || alive(battery) || !available())return;
@@ -123,7 +154,6 @@ export function createPetraSalvo(state,{api,sequence,fighting,finishAction,round
         if(pending())return '先摧毁东岸炮台';
         if(!ready())return nextSupplyRound===null?'无法呼叫炮援':'第 '+nextSupplyRound+' 个王国军回合补给';
         if(!canCommand())return '阿德里安无法指挥';
-        if(!canDeployPetraGuns(state))return '南岸炮位被占';
         return '';
     }
     function action(unit) {
@@ -131,7 +161,7 @@ export function createPetraSalvo(state,{api,sequence,fighting,finishAction,round
         const blocked=reason();
         return {kind:'campaignSkill',key:'campaign:petra',buttonId:'boardPetraSalvo',unitId:adrian.id,
             icon:'📯',label:'呼叫炮援',kicker:'佩特拉齐射',theme:'specialization',
-            desc:`摧毁东岸炮台后获得炮援，此后每 3 个王国军回合补给一次，最多保留 1 次。向指定区域齐射三轮，每轮三发。落点 ${PETRA_DIRECT_DAMAGE} 点，相邻格 ${PETRA_SPLASH_DAMAGE} 点。可摧毁能量塔，不消耗阿德里安的行动。`,
+            desc:`摧毁东岸炮台后获得炮援，此后每 3 个王国军回合补给一次，最多保留 1 次。向指定区域齐射三轮，每门存活的炮每轮发射一次。落点 ${PETRA_DIRECT_DAMAGE} 点，相邻格 ${PETRA_SPLASH_DAMAGE} 点。可摧毁能量塔，不消耗阿德里安的行动。`,
             canUse:!blocked,reason:blocked,active:!blocked};
     }
     function begin(unitId) {
@@ -170,8 +200,8 @@ export function createPetraSalvo(state,{api,sequence,fighting,finishAction,round
         }
         let loss;
         if(kind==='tower') {
-            // This is a Crown command. The south-bank props never receive
-            // attack authority. The ward closes out only after all nine shots.
+            // Give siege credit to the Crown commander who directed the shot.
+            // The ward closes out only after the entire salvo.
             loss=withCampaignCombatAction(state,{kind:'petraSalvo'},()=>
                 damageCampaignStructure(state,tile,damage,{kind:'area',attacker:adrian,sourceCampKey:crown.id}));
         } else if(kind==='unit') {
@@ -196,8 +226,8 @@ export function createPetraSalvo(state,{api,sequence,fighting,finishAction,round
         sequence.run(async signal=>{
             let landed=false;
             try {
-                const completed=await playPetraSalvo({state,cato,signal,
-                    pickTargets:()=>pickPetraTargets(zone,t=>target(t)&&!protectedAt(t),state.rng,poolAt),
+                await playPetraSalvo({state,firingGuns,signal,
+                    pickTargets:(round,shots)=>pickPetraTargets(zone,t=>target(t)&&!protectedAt(t),state.rng,poolAt,shots),
                     splashAt,
                     impact:t=>{
                         landed=true;
@@ -206,7 +236,6 @@ export function createPetraSalvo(state,{api,sequence,fighting,finishAction,round
                         if(target(t) && protectedAt(t))presentCombatDodge(state,t,0,t.unit?.id,true);
                     }
                 });
-                if(!completed && !signal.aborted && !landed)api.showHint?.('南岸炮位被占，已保留炮援。');
             } finally {
                 firing=false;
                 if(!signal.aborted) {

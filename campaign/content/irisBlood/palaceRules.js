@@ -2,6 +2,7 @@ import { hexDistance } from '../../../rules/hex.js';
 import { getRound, getRoundIndex } from '../../../rules/turns.js';
 import { getBaseMorale, lowerBaseMorale } from '../../../rules/morale.js';
 import { palaceWalkDistances } from './palaceWalls.js';
+import { retirePetraToCrown } from './petraSuccession.js';
 import { UNIT_CONFIG } from '../../../rules/units.js';
 
 export const TREASURY_REWARD = 15;
@@ -95,6 +96,21 @@ export function applyWhisperHits(state,targets) {
         affected.push(unit);
     }
     return affected;
+}
+
+// Palace-only consequences before the common faction retirement.
+export function absorbPetraAfterCato(state) {
+    const {crown,petra}=state.factions;
+    if(!petra.active)return false;
+    const expiry=getRoundIndex(state)+2+Number(state.currentCamp!==crown);
+    for(const unit of alive(state)) {
+        const original=unit._irisRegencyCamp||unit.camp;
+        // Even a coerced Petra soldier changes to Crown, and later cleansing
+        // cannot return that soldier to the defeated faction.
+        if(unit._irisRegencyCamp===petra)clearRegentPressure(unit);
+        if(original===crown||original===petra)lowerBaseMorale(unit,expiry);
+    }
+    return retirePetraToCrown(state);
 }
 
 export function resetPalaceMorale(unit) {

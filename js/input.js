@@ -207,7 +207,7 @@ function _getInputTargetingPreview(cardTargeting, myCamp) {
 function _isLocalActionTurn() {
     // The palace timeline can remain active while the camera and private
     // inspection HUD are free. It never gives control of a scripted faction.
-    if (gameState._campaignCamera && (gameState._campaignSequence || gameState._campaignInputLock)) return false;
+    if ((gameState._campaignCamera || gameState._griffinGate) && (gameState._campaignSequence || gameState._campaignInputLock)) return false;
     if (gameState._replayMode || gameState.gameOver || campToKey(gameState.currentCamp) === 'neutral') return false;
     const myCamp = _getMyCampInput();
     if (!myCamp) return false;

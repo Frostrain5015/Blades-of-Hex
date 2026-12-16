@@ -1,6 +1,10 @@
+import { raiseBaseMorale } from '../../../rules/morale.js';
+import { getRoundIndex } from '../../../rules/turns.js';
+import { COMMANDER_CONFIG } from '../../../rules/commanders.js';
 import { getBoardCamera } from '../../../js/boardCamera.js';
 import { invalidateBoard } from '../../../js/config.js';
 import { spawnRecruitEffect } from '../../../js/effects.js';
+import { emit } from '../../../js/eventBus.js';
 import { enqueueFloatText } from '../../../js/floatTexts.js';
 import { playSound, stopBattleBGM } from '../../../js/audio.js';
 import { settings } from '../../../js/settingsRuntime.js';
@@ -63,7 +67,8 @@ function recallVaro(state,boss,destination) {
 export function createGriffinGateFlow(state,api) {
     const sequence=createSequence(state), {signal}=sequence;
     let stage,clock,camera,fx,stopRoyal,unbind,active=false,failed=false,closing=false,visible=false;
-    let bossDefeated=false,queuedCheck=false,reprisalRound=null;
+    let bossDefeated=false,queuedCheck=false,reprisalRound=null,defeatScene;
+    const fallenLeaders=new Map();
     const anchors=new Map();
     const wardCaptives=new Set();
     const spoken=new Set();
@@ -76,11 +81,20 @@ export function createGriffinGateFlow(state,api) {
     const guardsIn=centre=>state.tiles.filter(tile=>getCityPoolTile(tile,state.tileMap)===centre);
     const bossAlive=()=>!bossDefeated && stage.boss?.hp>0 && stage.boss.tile?.unit===stage.boss;
     const unitAlive=id=>state.tiles.some(({unit})=>unit?.id===id && unit.hp>0);
+    const speakBattle=(key,s,options={})=>playGriffinBattleLine(key,s,{agriusAlive:unitAlive('agrius'),...options});
     const sayOnce=(key,lineKey=key)=>{
         if(spoken.has(key) || !fighting())return null;
         spoken.add(key);
-        return s=>fighting()?playGriffinBattleLine(lineKey,s,{agriusAlive:unitAlive('agrius')}):undefined;
+        return s=>fighting()?speakBattle(lineKey,s):undefined;
     };
+    // Repeated battle mechanics still need their lead cue. The follow-up
+    // teaches the response only once per scenario/variant.
+    const coached=new Set();
+    async function sayRecurring(key,s,{leadOnly=false}={}) {
+        if(s.aborted || !fighting())return;
+        await speakBattle(key,s,{leadOnly:leadOnly||coached.has(key)});
+        if(!s.aborted && !leadOnly)coached.add(key);
+    }
     const lastOpenRound=()=>!clock.view.closed && clock.view.reopenRound===clock.view.round;
     const varoMayRoam=()=>stage.outerBroken && !reprisalRound && !clock.view.closed && !stage.recharge && !lastOpenRound();
     const canRetaliate=()=>fighting() && bossAlive() && stage.sites.barracks.camp===guard();
@@ -99,7 +113,7 @@ export function createGriffinGateFlow(state,api) {
         // These are real, impassable structures, not invisible blockers on
         // future roads. Never close a dormant pad underneath an occupant.
         for(const site of stage.towerSites) {
-            if(availableTowerSite(site))site.tile._campaignReservedForTower=true;
+            if(!bossDefeated&&availableTowerSite(site))site.tile._campaignReservedForTower=true;
             else delete site.tile._campaignReservedForTower;
         }
     }
@@ -283,11 +297,13 @@ export function createGriffinGateFlow(state,api) {
         const wasClosed=clock.view.closed;
         const wasOuter=outerWard(), wasBarracks=barracksWard();
         const partial=wasClosed && stage.towers.some(t=>t.hp<t.maxHp);
+        const oneTowerDown=wasClosed && stage.towers.some(t=>t.hp===0);
         // In the inner phase a foundation that changed owners cannot be
         // repaired on the next Crown turn, even if its twin was not broken.
         const displaced=wasClosed&&innerLayoutDisplaced();
         const redraw=guardEntry||reprisal||displaced;
         const layout=redraw?drawTowerLayout():null;
+        const movedTowers=layout?.some(({id})=>!stage.towers.some(tower=>tower.siteId===id));
         if(redraw)stage.recharge=false;
         if(guardEntry)clock.beginGuard({canReclose:!!layout});
         else clock.beginRound({canReclose:!redraw || !!layout,reprisal,displaced});
@@ -322,16 +338,15 @@ export function createGriffinGateFlow(state,api) {
         if (freshlyReclosed && guardEntry) {
             // The ward is already authoritative for this turn. Hold the
             // Guard's first order until both light paths have sealed it.
-            const speak=sayOnce('reclosed',wardCaptives.size?'reclosedTrapped':'reclosed');
+            const line=wardCaptives.size?'reclosedTrapped':'reclosed';
             sequence.run(async s=>{
                 await Promise.all([fx.ready(),arrival]);
-                if(speak && fighting())await speak(s);
+                await sayRecurring(line,s,{leadOnly:line==='reclosed'&&!movedTowers});
             });
-        } else if (partial && !displaced && bossAlive()) {
-            const speak=sayOnce('towerRestore');
-            if(speak)sequence.run(async s=>{
+        } else if (oneTowerDown && !redraw && bossAlive()) {
+            sequence.run(async s=>{
                 if(!quiet())await delay(220,s);
-                await speak(s);
+                await sayRecurring('towerRestore',s);
             });
         } else if(arriving.length&&!reprisal)sequence.run(()=>arrival,{allowInspection:guardEntry});
         return arrival;
@@ -344,7 +359,7 @@ export function createGriffinGateFlow(state,api) {
         const preparing=reprisalRound===round+1
             || (reprisalRound===null && ((!clock.view.closed && clock.view.reopenRound===round+1)
                 || (clock.view.closed && innerLayoutDisplaced())));
-        if(preparing && canRetaliate())startShieldCharge({announce:reprisalRound===null && !clock.view.closed});
+        if(preparing && canRetaliate())startShieldCharge({line:reprisalRound!==null?null:clock.view.closed?'towerRelocate':'recallCharge'});
         if(reprisalRound!==null || !clock.reclosureDue())return;
         if(!canRetaliate()) {
             clock.leaveUnpowered();
@@ -354,12 +369,16 @@ export function createGriffinGateFlow(state,api) {
         }
         refreshTowers({guardEntry:true});
     }
-    function startShieldCharge({announce}) {
+    function startShieldCharge({line}) {
         if(stage.recharge || !bossAlive())return;
         stage.recharge=true;
         sync();
         // Before losing his first life Varo charges from the gate itself.
-        if(!stage.varoRetreated)return;
+        // The same warning works whether or not there is a recall animation.
+        if(!stage.varoRetreated) {
+            if(line)sequence.run(s=>sayRecurring(line,s,{leadOnly:true}));
+            return;
+        }
         sequence.run(async s=>{
             const boss=stage.boss, destination=stage.sites.barracks;
             if(!fighting() || !bossAlive() || !stage.recharge)return;
@@ -372,10 +391,9 @@ export function createGriffinGateFlow(state,api) {
             const moved=boss.tile!==destination;
             if(moved && fx.recallVaro)await fx.recallVaro(boss.tile,destination,land,s);
             land();
-            const speak=landed&&announce?sayOnce('recallCharge'):null;
-            if(speak) {
+            if(line) {
                 if(!quiet())await delay(320,s);
-                await speak(s);
+                await sayRecurring(line,s);
             }
         });
     }
@@ -447,9 +465,9 @@ export function createGriffinGateFlow(state,api) {
 
     async function pauseForOrder(camp,earliest) {
         await delay(Math.max(0,Math.ceil(earliest-now())),signal);
-        if (!fighting() || state.currentCamp!==camp) return false;
+        if (!fighting() || state.currentCamp!==camp || camp.participatesInTurns===false) return false;
         await waitForFactionSynergyPresentations();
-        return fighting() && state.currentCamp===camp;
+        return fighting() && state.currentCamp===camp && camp.participatesInTurns!==false;
     }
     async function waitMovement(unit) {
         if (unit.movePath) await delay(Math.max(16,(unit.movePathStart||now())+(unit.movePathDuration||0)+24-now()),signal);
@@ -476,7 +494,7 @@ export function createGriffinGateFlow(state,api) {
         return list.sort((a,b)=>score(a)-score(b))[0];
     }
     async function scriptedTurn(camp) {
-        if (!fighting() || state.currentCamp!==camp) return;
+        if (!fighting() || state.currentCamp!==camp || camp.participatesInTurns===false) return;
         const arrivals=[];
         let northRaid=false, southRaid=false;
         if(camp===guard())garrison.deploy(clock.view.round,{onArrival:(tile,unit,wave)=>{
@@ -487,8 +505,8 @@ export function createGriffinGateFlow(state,api) {
         await showGuardReinforcements(arrivals);
         if(!fighting() || state.currentCamp!==camp)return;
         const {raidGoals}=garrison;
-        if (northRaid && bossAlive()) {
-            const speak=sayOnce('northRaid');
+        if (northRaid) {
+            const speak=sayOnce('northRaid',bossAlive()?'northRaid':'northRaidFallback');
             if (speak) await sequence.cinematic(async s=>{
                 if(!quiet())await delay(280,s);
                 await speak(s);
@@ -509,7 +527,7 @@ export function createGriffinGateFlow(state,api) {
             const escorts=camp===guard()?garrison.planTowerGuard(HOLD):new Map();
             const northern=camp===guard()?createNorthRaidTactics(state,stage.sites.outwork):null;
             for(const unit of units) {
-                if(!fighting()) break;
+                if(!fighting() || camp.participatesInTurns===false) break;
                 if(!unit.canAct || unit.hp<=0 || unit.isNewRecruit) continue;
                 const raid=raidGoals.get(unit.id);
                 const goal=raid && raid.camp!==guard()?raid:null;
@@ -570,12 +588,36 @@ export function createGriffinGateFlow(state,api) {
         }
     }
 
-    function fail(reason) {
+    function fail(reason,death=null) {
         if(!live())return;
         failed=true;
         sequence.cancel();
         state.aiActing=false;
-        queueMicrotask(()=>{if(active&&!state.gameOver)api.fail(reason);});
+        if(!death) {
+            queueMicrotask(()=>{if(active&&!state.gameOver)api.fail(reason);});
+            return;
+        }
+        defeatScene=createSequence(state);
+        defeatScene.run(async s=>{
+            const waitForHit=Math.max(0,(death.impactAt||0)-now());
+            const focus=death.tile && camera && !quiet();
+            const from=focus?{...camera.view}:null;
+            const approach=focus?animate(520,t=>camera.pan(from,{
+                x:death.tile.x,y:death.tile.y-12,zoom:Math.max(from.zoom,1.65)
+            },t/520),s):Promise.resolve();
+            await Promise.all([approach,delay(waitForHit+2500,s)]);
+            if(active&&!s.aborted&&!state.gameOver)api.fail(reason);
+        });
+    }
+    function boostGateMorale() {
+        const until=getRoundIndex(state)+COMMANDER_CONFIG.martyr.balance.moraleBoostRounds;
+        state.factionMoraleBoost ||= {};
+        for(const camp of [crown(),petra()]) {
+            state.factionMoraleBoost[camp.id]=until;
+            for(const unit of troops(camp))
+                if(raiseBaseMorale(unit,until))emit('fx:morale',{unit});
+        }
+        emit('fx:factionMorale',{color:'#ffd700'});
     }
     function winCheck() {
         if(queuedCheck)return;
@@ -586,7 +628,7 @@ export function createGriffinGateFlow(state,api) {
             if(!troops(crown()).some(u=>!u._constructionScaffold&&!u._engineerScaffold)) {
                 fail('王国军已无可作战的部队。');return;
             }
-            if(!canAdvanceGriffin({bossDefeated,outwork:stage.sites.outwork,barracks:stage.sites.barracks,crown:crown()})) {
+            if(!canAdvanceGriffin({bossDefeated,outwork:stage.sites.outwork,crown:crown()})) {
                 if(bossDefeated && !stage.cheated) {
                     const speak=sayOnce('varoFallen');
                     if(speak)sequence.run(async s=>{
@@ -612,7 +654,7 @@ export function createGriffinGateFlow(state,api) {
                         state.campaignVariables[GRIFFIN_ROUTE_VARIABLE]=persistedGriffinRoute(
                             previous||state.campaignVariables[GRIFFIN_ROUTE_VARIABLE],route);
                     }
-                    api.win(route==='north'?'外郭与兵营已接管。下关从内城岗哨入城。':'外郭与兵营已接管。下关从海关码头的破口入城。',{saveProgress});
+                    api.win(route==='north'?'狮鹫门已接管。下关从内城岗哨入城。':'狮鹫门已接管。下关从海关码头的破口入城。',{saveProgress});
                 });
             });
         });
@@ -639,6 +681,14 @@ export function createGriffinGateFlow(state,api) {
             unbind=installCampaignCombat(state,{protects,airWardAt,canDamageStructure:canDamage,damageStructure:damageTower,
                 airWardSignature:()=>Number(outerWard())+2*Number(barracksWard()),
                 skill:salvo,showProtectedAttackDodge:true,
+                queueStructureImpacts:steps=>sequence.run(async s=>{
+                    const began=now();
+                    for(const {at,run} of steps) {
+                        await delay(Math.max(0,at-(now()-began)),s);
+                        if(!fighting()||s.aborted)return;
+                        run();
+                    }
+                },{allowInspection:true}),
                 authorizeBombardment:tile=>fighting()&&tile===stage.sites.barracks&&tile.camp===guard()
                     && stage.outerBroken&&state.currentCamp===crown(),
                 endAction:action=>{if(action?.kind!=='petraSalvo')finishAction();}});
@@ -667,15 +717,22 @@ export function createGriffinGateFlow(state,api) {
             sync();
         },
         onUnitHpChanged({unit,newHp}) {
-            if(unit===stage?.boss && newHp<=0 && !stage.varoRetreated)beginVaroWithdrawal();
+            if(newHp>0)return;
+            if(unit===stage?.boss && !stage.varoRetreated)beginVaroWithdrawal();
+            if(Object.hasOwn(GRIFFIN_REQUIRED,unit?.id))
+                fallenLeaders.set(unit.id,{tile:unit.tile,impactAt:unit._deferImpactFxUntil});
         },
         onUnitKilled({unitId}) {
             if(!live())return;
-            if(Object.hasOwn(GRIFFIN_REQUIRED,unitId)) {fail(GRIFFIN_REQUIRED[unitId]+'阵亡。');return;}
+            if(Object.hasOwn(GRIFFIN_REQUIRED,unitId)) {fail(GRIFFIN_REQUIRED[unitId]+'阵亡。',fallenLeaders.get(unitId)||{});return;}
             salvo?.onUnitKilled?.(unitId);
             if(unitId==='varo') {
-                bossDefeated=true;
-                if(!clock.view.closed)clock.leaveUnpowered();
+                bossDefeated=stage.varoRetreated;
+                if(bossDefeated) {
+                    clock.leaveUnpowered();
+                    for(const tower of stage.towers)tower.hp=0;
+                    releaseWardCaptives();
+                }
                 stage.recharge=false;sync();
             }
             winCheck();
@@ -683,14 +740,20 @@ export function createGriffinGateFlow(state,api) {
         onUnitMoved() { if(fighting())winCheck(); },
         onCityCaptured({cityTile,camp,attackerUnit}) {
             if(!fighting())return;
+            // A captured outwork uses normal quiet-round repairs. Varro's
+            // original fortifications must not heal during assault windows.
+            if(cityTile===stage.sites.outwork) {
+                cityTile._campaignNoAutoRegen=camp!==crown();
+                if(camp===crown())boostGateMorale();
+            }
             if((cityTile===stage.sites.camp||cityTile===stage.sites.market) && camp===guard() && !stage.supplyLost) {
                 stage.supplyLost=true;
             }
             winCheck();
             if(cityTile===stage.sites.outwork&&stage.outerBroken) {
-                if(camp===guard()&&garrison.isNorthRaider(attackerUnit)) {
+                if(camp!==crown())status('gateway','active');
+                if(camp===guard()&&garrison.isNorthRaider(attackerUnit)&&bossAlive()) {
                     stage.outerRaidRecaptured=true;
-                    status('gateway','active');
                     logMessage('摄政府骑兵已夺回狮鹫门。瓦罗下次复盾可将外郭重新纳入护盾。');
                 } else if(camp===crown()) {
                     stage.outerRaidRecaptured=false;
@@ -705,7 +768,7 @@ export function createGriffinGateFlow(state,api) {
                 stage.outerBroken=true;stage.outerCapturedRound=clock.view.round;
                 status('gateway','completed');
                 status('vanguard','active');
-                reprisalRound=clock.view.round+1;
+                reprisalRound=bossAlive()?clock.view.round+1:null;
                 sync();
                 if(canRetaliate())warnAboutReclosure();
                 queueMicrotask(()=>{if(fighting())sequence.run(async()=>{if(fighting())await playGriffinOuterTaken(signal);});});
@@ -723,15 +786,14 @@ export function createGriffinGateFlow(state,api) {
                 if(!stage.varoRetreated&&bossAlive())stage.boss.applyDamage(stage.boss.hp+1,{source:'true'});
                 return 'advanced';
             }
-            const {outwork,barracks}=stage.sites;
+            const {outwork}=stage.sites;
             if(outwork.camp!==crown())updateDistrictColor(outwork,crown());
             if(stage.boss.hp>0)stage.boss.applyDamage(stage.boss.maxHp+stage.boss.activeShield+1,{source:'true'});
-            if(barracks.camp!==crown())updateDistrictColor(barracks,crown());
             winCheck();
             return 'advanced';
         },
         dispose() {
-            active=false;sequence.cancel();salvo?.dispose();unbind?.();stopRoyal?.();fx?.dispose?.();
+            active=false;sequence.cancel();defeatScene?.cancel();salvo?.dispose();unbind?.();stopRoyal?.();fx?.dispose?.();
             releaseWardCaptives(false);
             for(const tower of stage?.towers||[])forgetTower(tower);
             for(const {tile} of stage?.towerSites||[])delete tile._campaignReservedForTower;

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {createServer} from 'vite';
 import {launchBrowser,skipGriffinPrologue} from './lib/helpers.mjs';
 
+const varoDead=process.argv.includes('--defeated');
 const vite=await createServer({mode:'iris14-review',cacheDir:'.tmp-iris/vite-griffin-raid',
     server:{port:0,host:'127.0.0.1',hmr:false},logLevel:'error'});
 await vite.listen();
@@ -75,7 +76,9 @@ try {
             for(const tower of gate.towers)damageCampaignStructure(s,tower.tile,999,{attacker:by('marcus')});
         });
         const driveVaroBack=()=>gate.boss.applyDamage(gate.boss.hp+gate.boss.activeShield+1,{source:'true'});
-        window.raid={s,gate,attacks,captures,addTargets,yieldGate,by,breach,driveVaroBack};
+        const northern=()=>s.tiles.map(t=>t.unit).filter(isNorthRaider)
+            .map(u=>[u.id,u._rank,u.specializationKey]).sort((a,b)=>a[0].localeCompare(b[0]));
+        window.raid={s,gate,attacks,captures,addTargets,yieldGate,by,breach,driveVaroBack,northern};
     });
     async function clickEnd() {
         await page.locator('#endTurnBtn').click();
@@ -86,17 +89,30 @@ try {
             && !raid.s._campaignSequence,n);
     }
     for(let n=2;n<=7;n++){await clickEnd();await round(n);}
-    assert.ok(await page.evaluate(()=>!raid.by('griffin-north-raid-center')));
+    assert.deepEqual(await page.evaluate(()=>raid.northern()),[]);
     await page.evaluate(()=>{
         // Stage already entered the assault following the Crown capture.
         raid.gate.sites.outwork.camp=raid.s.factions.crown;
         raid.gate.outerCapturedRound=7;
     });
     for(let n=8;n<=9;n++){await clickEnd();await round(n);}
-    assert.ok(await page.evaluate(()=>!raid.by('griffin-north-raid-center')));
+    assert.deepEqual(await page.evaluate(()=>raid.northern()),[]);
     const [gun,decoy]=await page.evaluate(()=>raid.addTargets());
+    if(varoDead) {
+        await page.evaluate(()=>{
+            raid.gate.varoRetreated=true;
+            raid.driveVaroBack();
+        });
+        for(const cut of ['varo-fallen-1','varo-fallen-2'])await page.locator('.iris-theatre[data-cut="'+cut+'"] .next').click();
+        await round(9);
+        assert.equal(await page.evaluate(()=>!!raid.by('varo')),false);
+    }
     await clickEnd();
-    for(const cut of ['north-raid-1','north-raid-2','south-raid-1','south-raid-2'])await page.locator('.iris-theatre[data-cut="'+cut+'"] .next').click();
+    await page.locator('.iris-theatre[data-cut="'+(varoDead?'north-raid-2':'north-raid-1')+'"]').waitFor();
+    assert.deepEqual(await page.evaluate(()=>raid.northern()),[
+        ['griffin-north-raid',1,'lightCavalry'],['griffin-north-raid-center',1,'lightCavalry']
+    ]);
+    for(const cut of [...(varoDead?[]:['north-raid-1']),'north-raid-2','south-raid-1','south-raid-2'])await page.locator('.iris-theatre[data-cut="'+cut+'"] .next').click();
     await round(10);
     await page.evaluate(()=>{raid.gate.sites.outwork.camp=raid.s.factions.guard;});
     assert.deepEqual(await page.evaluate(([gun,decoy])=>[
@@ -104,19 +120,22 @@ try {
         raid.attacks.some(([id,target])=>target===decoy),raid.by(decoy)?.hp,
         raid.gate.sites.camp.hp===raid.gate.sites.camp.maxHp
     ],[gun,decoy]),[true,false,1,true]);
-    await page.evaluate(()=>raid.breach());
-    await page.locator('.iris-theatre[data-cut="wounded"]').waitFor();
-    for(let n=0;n<4;n++)await page.locator('.iris-theatre[data-scene="battle"] .next').click();
-    await page.waitForFunction(()=>!raid.s._campaignSequence);
-    await page.evaluate(()=>raid.driveVaroBack());
-    await page.waitForFunction(()=>raid.gate.varoRetreated && raid.gate.boss.tile===raid.gate.sites.barracks
-        && !raid.s._campaignSequence);
-    await page.evaluate(()=>raid.yieldGate());
-    await clickEnd();
-    await round(11);
-    assert.deepEqual(await page.evaluate(()=>[raid.gate.sites.outwork.camp.id,raid.captures]),['guard',['griffin-north-raid-center']]);
+    if(!varoDead) {
+        await page.evaluate(()=>raid.breach());
+        await page.locator('.iris-theatre[data-cut="wounded"]').waitFor();
+        for(let n=0;n<4;n++)await page.locator('.iris-theatre[data-scene="battle"] .next').click();
+        await page.waitForFunction(()=>!raid.s._campaignSequence);
+        await page.evaluate(()=>raid.driveVaroBack());
+        await page.waitForFunction(()=>raid.gate.varoRetreated && raid.gate.boss.tile===raid.gate.sites.barracks
+            && !raid.s._campaignSequence);
+        await page.evaluate(()=>raid.yieldGate());
+        await clickEnd();
+        await round(11);
+        assert.deepEqual(await page.evaluate(()=>[raid.gate.sites.outwork.camp.id,raid.captures]),['guard',['griffin-north-raid-center']]);
+    }
     assert.deepEqual(errors,[]);
-    console.log('✓ Stage 14 western raiders skirt the Petra decoy to hit Kingdom artillery, then retake the outwork through a native cavalry siege');
+    if(varoDead)console.log('Western raid after Varo falls: Marcus warns at landing without a line from Varo');
+    else console.log('Stage 14 western raiders skirt the Petra decoy to hit Kingdom artillery, then retake the outwork through a native cavalry siege');
 } finally {
     await browser?.close();
     await vite.close();

@@ -28,7 +28,7 @@ import { getBaseMorale, raiseBaseMorale } from '../rules/morale.js';
 import { COMBAT_BALANCE } from '../rules/constants.js';
 import { COMMANDER_CONFIG } from '../rules/commanders.js';
 import { FRONTEND_TEXT } from '../rules/uiText.js';
-import { canAttack, isFriendly, isHostile } from '../rules/diplomacy.js';
+import { campFromKey, canAttack, isFriendly, isHostile } from '../rules/diplomacy.js';
 import { isMechanicEnabled } from '../rules/mechanics.js';
 import { isRangedCombatAttack } from '../rules/attackPresentation.js';
 import { getAntiAirReduction } from '../rules/antiAir.js';
@@ -1370,8 +1370,10 @@ export class Unit {
             let killerCamp = null;
             if (attackerUnit && isHostile(_gameState, attackerUnit.camp, this.camp)) {
                 killerCamp = attackerUnit.camp;
-            } else if (!attackerUnit && _gameState && _gameState.currentCamp !== this.camp) {
-                killerCamp = _gameState.currentCamp;
+            } else if (!attackerUnit && _gameState) {
+                const strict=this._campaignRequireHostileMoraleCredit;
+                const source=strict && sourceCampKey ? campFromKey(sourceCampKey,_gameState) : _gameState.currentCamp;
+                if (source && source !== this.camp && (!strict || isHostile(_gameState,source,this.camp))) killerCamp=source;
             }
             if (killerCamp) {
                 const kKey = campToKey(killerCamp);

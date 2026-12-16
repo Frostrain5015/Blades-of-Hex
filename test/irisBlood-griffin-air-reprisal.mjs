@@ -65,7 +65,7 @@ try {
         const {gameState:s}=await import('/js/state.js');
         const {on}=await import('/js/eventBus.js');
         const gl=await import('/js/gameLogic.js');
-        const {airstrikeEffects}=await import('/js/effects.js');
+        const {airstrikeEffects,spawnAirstrikeEffect}=await import('/js/effects.js');
         const {getAirCommandRange,getAirCommandAvailability,AIR_COMMAND_IMPACT_DELAY_MS}=await import('/rules/airCommands.js');
         const {AIRSTRIKE_FLIGHT,getBombardmentWedgePosition,getWedgeBombPosition}=await import('/rules/attackPresentation.js');
         const {ctx}=await import('/js/canvasRuntime.js');
@@ -138,15 +138,36 @@ try {
         const view={...camera.view};
         let maxGroupedSprites=0,bombTrail=false,payloadDrawn=false;
         const drawImage=ctx.drawImage,stroke=ctx.stroke,ellipse=ctx.ellipse;
+        const normalSize=(54*.9+8)*2;
+        let standardSprite=null,standardAngle=null;
+        const isPlaneBox=(x,y,w,h)=>x===-normalSize/2&&y===x&&w===normalSize&&h===w;
+        ctx.drawImage=function(bitmap,x,y,w,h){
+            if(isPlaneBox(x,y,w,h)) {
+                standardSprite=bitmap;
+                const m=this.getTransform();
+                standardAngle=Math.atan2(m.b,m.a);
+            }
+            return drawImage.apply(this,arguments);
+        };
+        // Sample the ordinary bomber sheet before the scripted pass, at the
+        // same camera/DPR. The wedge must draw this very same cached image.
+        spawnAirstrikeEffect(cover.x,cover.y,[],'carpetBomb',cover.q,cover.r,
+            null,null,guard,performance.now()-440,{aaSources:[],antiAir:0});
+        const standard=airstrikeEffects.at(-1);
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        ctx.drawImage=drawImage;
+        airstrikeEffects.splice(airstrikeEffects.indexOf(standard),1);
         let spriteCalls=[];
         ctx.drawImage=function(bitmap,x,y,w,h,...rest){
-            if(x===-34&&y===-34&&w===68&&h===68&&this.globalAlpha>.85) {
+            if(bitmap===standardSprite&&isPlaneBox(x,y,w,h)&&this.globalAlpha>.85) {
                 const transform=this.getTransform();
-                spriteCalls.push({x:transform.e,y:transform.f});
+                if(Math.abs(Math.atan2(transform.b,transform.a)-standardAngle)<1e-6)
+                    spriteCalls.push({x:transform.e,y:transform.f});
                 if(spriteCalls.length===3) {
-                    // Every third actual draw is a rendered wedge on the map.
-                    const [left,lead,right]=[...spriteCalls].sort((a,b)=>a.x-b.x);
-                    if(lead.y>Math.max(left.y,right.y) && Math.abs(left.y-right.y)<2)
+                    // Three ordinary horizontal planes, the middle ahead.
+                    const [top,lead,bottom]=[...spriteCalls].sort((a,b)=>a.y-b.y);
+                    if(lead.x>Math.max(top.x,bottom.x) && Math.abs(top.x-bottom.x)<2
+                        && Math.abs((top.y+bottom.y)/2-lead.y)<2)
                         maxGroupedSprites=Math.max(maxGroupedSprites,spriteCalls.length);
                     spriteCalls=[];
                 }
@@ -168,12 +189,14 @@ try {
         await started;
         ctx.drawImage=drawImage;ctx.stroke=stroke;ctx.ellipse=ellipse;
         const formation=visualWave.every(f=>f.bomberWing)&&visualWave.length===3;
-        const slots=[...visualWave].sort((a,b)=>a.x-b.x).map(f=>f.bomberWing?.slot);
+        const slots=[...visualWave].sort((a,b)=>a.y-b.y||a.x-b.x).map(f=>f.bomberWing?.slot);
         const aligned=formation&&visualWave.every(f=>{
             const wing=f.bomberWing,release=getWedgeBombPosition(wing,f.x,f.y,wing.releaseMs);
             const pilot=getBombardmentWedgePosition(wing,wing.releaseMs);
             const arrival=getWedgeBombPosition(wing,f.x,f.y,wing.impactMs);
-            return wing.impactMs===AIR_COMMAND_IMPACT_DELAY_MS.bombing
+            const later=getBombardmentWedgePosition(wing,wing.releaseMs+160);
+            return later.x>pilot.x && later.y===pilot.y && pilot.angle===0
+                &&wing.impactMs===AIR_COMMAND_IMPACT_DELAY_MS.bombing
                 &&wing.duration===AIRSTRIKE_FLIGHT.durationMs
                 &&(release.x===pilot.x&&release.y===pilot.y)
                 &&Math.hypot(arrival.x-f.x,arrival.y-f.y)<1e-8;
@@ -208,7 +231,7 @@ try {
         usesAa:true,normalSplash:true,resources:[0,99,99,'crown','crown']
     });
     assert.deepEqual(errors,[]);
-    console.log('✓ captured airport transfers; three separated formations receive simultaneous native bombing with AA, normal damage and no cost or cooldown');
+    console.log('✓ captured airport transfers; the native bomber sprite flies left-to-right in a wedge; three simultaneous separated impacts keep native AA and damage');
 } finally {
     await browser?.close();
     await vite.close();

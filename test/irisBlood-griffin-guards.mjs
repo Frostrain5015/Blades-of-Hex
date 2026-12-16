@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import {createServer} from 'vite';
 import { launchBrowser, skipGriffinPrologue } from './lib/helpers.mjs';
 
-const northernRaid=['griffin-north-raid','griffin-north-raid-center','griffin-north-raid-flank'];
 const vite=await createServer({mode:'iris14-review',cacheDir:'.tmp-iris/vite-griffin-guards',
     server:{port:0,host:'127.0.0.1',hmr:false},logLevel:'error'});
 await vite.listen();
