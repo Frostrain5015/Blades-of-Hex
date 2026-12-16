@@ -61,7 +61,7 @@ try {
             }
             return seen.has(east);
         }
-        const riverTower=stage.towers.find(t=>t.hp>0&&isWaterTile(t.tile));
+        const riverTower=stage.towers.find(t=>t.hp>0&&t.sector==='river');
         const dry=step(infantry,west,first);
         const secondDry=step(infantry,first,second);
         const under=step(ship,at(2,1),second);

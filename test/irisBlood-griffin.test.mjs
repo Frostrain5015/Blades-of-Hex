@@ -11,7 +11,7 @@ import { createDefaultLevel, normalizeLevel, validateLevel } from '../campaign/r
 import { griffinBoard,griffinFactions,griffinObjectives,griffinStoryCommanders,griffinUnits,
     GRIFFIN_BRIDGE_CELLS,GRIFFIN_MINES,GRIFFIN_FERRY_CELLS,GRIFFIN_RAIDS,GRIFFIN_SALVO_BATTERIES,GRIFFIN_SITES,GRIFFIN_TOWER_SITES,
     isGriffinSalvoCenter } from '../campaign/content/irisBlood/griffinGateMap.js';
-import { createGriffinClock,canAdvanceGriffin,griffinStars,persistedGriffinRoute,GRIFFIN_REQUIRED,chooseGriffinTowerSites }
+import { createGriffinClock,canAdvanceGriffin,griffinStars,persistedGriffinRoute,GRIFFIN_REQUIRED,chooseGriffinTowerSites,griffinTowerMatchesPhase }
     from '../campaign/content/irisBlood/griffinGateRules.js';
 
 const key=({q,r})=>q+','+r;
@@ -29,10 +29,11 @@ test('Stage 14 has exact ordinary borderless geometry, legal deployments, and au
         ...GRIFFIN_RAIDS.flatMap(raid=>[raid.spawn,raid.fallback])];
     assert.ok(coords.every(({q,r})=>isBoardCoordinatePlayable(griffinBoard,q,r)));
     const sites=GRIFFIN_TOWER_SITES;
-    assert.equal(sites.length,6);
-    assert.equal(new Set(sites.map(key)).size,6);
-    assert.equal(new Set(sites.map(t=>t.id)).size,6);
-    assert.deepEqual(sites.reduce((n,t)=>({...n,[t.sector]:(n[t.sector]||0)+1}),{}),{west:2,north:2,river:2});
+    const opening=sites.filter(t=>griffinTowerMatchesPhase(t,false));
+    assert.equal(opening.length,6);
+    assert.equal(new Set(sites.map(key)).size,sites.length);
+    assert.equal(new Set(sites.map(t=>t.id)).size,sites.length);
+    assert.deepEqual(opening.reduce((n,t)=>({...n,[t.sector]:(n[t.sector]||0)+1}),{}),{west:2,north:2,river:2});
     assert.ok(sites.every(t=>t.maxHp===220));
     assert.deepEqual(griffinBoard.cities.filter(city=>city.camp==='guard').map(city=>city.hp),[600,600,200]);
     const town=griffinBoard.cities.find(city=>key(city)===key(GRIFFIN_SITES.bayTown));
@@ -76,7 +77,20 @@ test('Stage 14 has exact ordinary borderless geometry, legal deployments, and au
         }
         assert.equal(seen.size,group.length,'district is not connected: '+city.districtId);
     }
-    assert.ok(sites.every(t=>water.has(key(t))===(t.surface==='water')));
+    assert.ok(sites.every(t=>!water.has(key(t))&&t.surface==='land'));
+    const later=sites.filter(t=>t.phase!=='outer');
+    const guardPads=later.filter(t=>control.get(districts.get(key(t)))==='guard');
+    assert.deepEqual(guardPads,later,'all inner alternatives start in Guard districts');
+    assert.ok(later.filter(t=>t.q>=7&&t.r<=-2).length>=2,'the northeast rear supplies real alternatives');
+    for(const taken of [4,6]){
+        const options=later.filter(t=>districts.get(key(t))!==taken);
+        assert.ok(chooseGriffinTowerSites(options,[],createRng(6)),
+            'retain a legal pair in the other district after '+taken+' falls');
+    }
+    assert.ok(!sites.some(t=>key(t)==='3,5'),'no occupied tower against Petra’s southern bank');
+    const northBank=opening.find(t=>t.id==='griffin-river-1');
+    assert.equal(key(northBank),'7,0');
+    assert.ok(distance(northBank,GRIFFIN_SITES.market)>=5);
     assert.equal(griffinUnits.filter(u=>u.camp==='crown'&&['destroyer','warship'].includes(u.type)).length,3);
     for(const key of ['4,4','5,4','6,4','7,4','6,3','7,3','5,5','5,6'])assert.ok(water.has(key));
     for(const key of ['0,2','4,2','2,5','-1,5'])assert.ok(!water.has(key));
@@ -166,6 +180,7 @@ test('the capture reprisal cuts short only the current clock, even on the normal
 
 test('tower site draws favour less crowded ground without becoming fixed; a reclose avoids the previous pair',()=>{
     const rng=createRng(0x6514), positions=Array.from({length:8},()=>GRIFFIN_TOWER_SITES[0]);
+    const initialPool=GRIFFIN_TOWER_SITES.filter(s=>griffinTowerMatchesPhase(s,false));
     const signature=sites=>sites.map(s=>s.id);
     const check=sites=>{
         assert.equal(sites.length,2);
@@ -173,10 +188,10 @@ test('tower site draws favour less crowded ground without becoming fixed; a recl
         assert.equal(sites.filter(s=>s.sector==='river').length,1);
         assert.ok(sites.every((a,i)=>sites.slice(i+1).every(b=>distance(a,b)>=3)));
     };
-    const first=chooseGriffinTowerSites(GRIFFIN_TOWER_SITES,positions,rng);
+    const first=chooseGriffinTowerSites(initialPool,positions,rng);
     check(first);
-    assert.deepEqual(signature(first),signature(chooseGriffinTowerSites(GRIFFIN_TOWER_SITES,positions,createRng(0x6514))));
-    const next=chooseGriffinTowerSites(GRIFFIN_TOWER_SITES,positions,rng,signature(first));
+    assert.deepEqual(signature(first),signature(chooseGriffinTowerSites(initialPool,positions,createRng(0x6514))));
+    const next=chooseGriffinTowerSites(initialPool,positions,rng,signature(first));
     check(next);
     assert.notDeepEqual(signature(next),signature(first));
     assert.deepEqual(signature(chooseGriffinTowerSites(first,positions,rng,signature(first))),signature(first),
@@ -184,13 +199,33 @@ test('tower site draws favour less crowded ground without becoming fixed; a recl
     assert.equal(chooseGriffinTowerSites(first.slice(0,1),positions,rng),null);
     const count=positions=>{
         const experiment=createRng(0x212);
-        return Array.from({length:800},()=>chooseGriffinTowerSites(GRIFFIN_TOWER_SITES,positions,experiment))
+        return Array.from({length:800},()=>chooseGriffinTowerSites(initialPool,positions,experiment))
             .filter(pair=>pair.includes(GRIFFIN_TOWER_SITES[0])).length;
     };
-    const surfaceDraws=new Set(Array.from({length:80},()=>chooseGriffinTowerSites(GRIFFIN_TOWER_SITES,[],rng)[1].surface));
-    assert.deepEqual([...surfaceDraws].sort(),['land','water'],'frontage slot must allow either land or water');
+    const surfaceDraws=new Set(Array.from({length:80},()=>chooseGriffinTowerSites(initialPool,[],rng)[1].surface));
+    assert.deepEqual([...surfaceDraws],['land'],'actual layout does not require any tower on water');
+    const synthetic=initialPool.map(s=>s.id==='griffin-river-1'?{...s,surface:'water'}:s);
+    const supported=new Set(Array.from({length:80},()=>chooseGriffinTowerSites(synthetic,[],rng)[1].surface));
+    assert.deepEqual([...supported].sort(),['land','water'],'a different map can still use water');
     const pressured=count([]),crowded=count(positions);
     assert.ok(crowded>0 && crowded<pressured*.70,{pressured,crowded});
+});
+
+test('inner phase excludes conquered pads and never heals displaced towers in place',()=>{
+    const guard={id:'guard'},crown={id:'crown'};
+    assert.ok(griffinTowerMatchesPhase({phase:'outer',tile:{camp:crown}},false,guard));
+    assert.ok(!griffinTowerMatchesPhase({phase:'outer',tile:{camp:guard}},true,guard));
+    assert.ok(!griffinTowerMatchesPhase({phase:'inner',tile:{camp:guard}},false,guard));
+    assert.ok(!griffinTowerMatchesPhase({phase:'both',tile:{camp:crown}},true,guard));
+    assert.ok(griffinTowerMatchesPhase({phase:'inner',tile:{camp:guard}},true,guard));
+    const towers=[{maxHp:220},{maxHp:220}];
+    const clock=createGriffinClock(towers);
+    clock.damage(towers[0],220);
+    clock.endRound();
+    clock.beginRound({displaced:true,canReclose:false});
+    assert.equal(clock.view.closed,false);
+    assert.equal(clock.view.reopenRound,null);
+    assert.deepEqual(towers.map(t=>t.hp),[0,220]);
 });
 
 test('mission outcome needs both captures and real boss defeat, independent stars and a non-overwriting route',()=>{
@@ -254,12 +289,24 @@ test('reserved foundations leave both fleets connected and every tower has multi
     }
     assert.equal(resolveMovementStep('infantry',deck[1],at(1,1),state).allowed,false,'no sideways transport from the bridge');
     assert.ok(connected('warship',at(0,-5)).has(at(2,1)),'ships can pass under the tram bridge');
-    const [riverA,riverB]=GRIFFIN_TOWER_SITES.filter(t=>t.sector==='river');
+    const opening=GRIFFIN_TOWER_SITES.filter(t=>griffinTowerMatchesPhase(t,false));
+    const [riverA,riverB]=opening.filter(t=>t.sector==='river');
     assert.ok(distance(riverA,riverB)>=3);
-    const firingBanks=new Set([...connected('archer',at(-8,1),isLandTile),...connected('archer',market,isLandTile)]);
-    const firingSitesFor=site=>[...firingBanks].filter(p=>distance(p,site)>0&&distance(p,site)<=2&&isLandTile(p));
-    assert.ok(GRIFFIN_TOWER_SITES.every(t=>firingSitesFor(t).length>=2),'no tower may require a naval survivor');
-    assert.ok(firingSitesFor(riverA).every(p=>distance(p,riverB)>2),'one cannon position must not cover both river towers');
+    // Native land units can carry themselves over water; this graph
+    // deliberately excludes either shielded city and even Cato's busy city.
+    const beforeCapture=p=>!city.has(key(p))&&distance(p,GRIFFIN_SITES.barracks)>1&&p!==market;
+    const firingBanks=new Set([...connected('archer',at(-8,1),beforeCapture),
+        ...connected('archer',at(-2,5),beforeCapture)].filter(isLandTile));
+    const firingSitesFor=site=>[...firingBanks].filter(p=>distance(p,site)>0&&distance(p,site)<=2);
+    assert.ok(opening.every(t=>firingSitesFor(t).length>=2),'no opening tower may require a naval survivor');
+    const eastBank=connected('archer',at(4,2),beforeCapture);
+    assert.ok(connected('archer',at(-2,5),beforeCapture).has(at(4,2))
+        && firingSitesFor(riverA).some(t=>eastBank.has(t)),'land artillery can transport and fire before city capture');
+    assert.ok(firingSitesFor(riverA).every(p=>distance(p,riverB)>2),'one cannon position must not cover both opening frontage towers');
+    const innerApproaches=connected('archer',deck.at(-1),p=>isLandTravelTile(p)&&distance(p,GRIFFIN_SITES.barracks)>1);
+    assert.ok(GRIFFIN_TOWER_SITES.filter(t=>t.phase==='inner').every(site=>
+        [...innerApproaches].filter(t=>distance(t,site)>0&&distance(t,site)<=2).length>=2),
+        'the tram bridge and rear routes offer at least two firing positions at each inner pad');
     const batteries=griffinUnits.filter(u=>u.type==='shoreBattery'&&u.camp==='guard');
     assert.equal(batteries.length,3);
     assert.ok(batteries.some(t=>key(t)==='2,-4'));

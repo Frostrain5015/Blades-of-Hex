@@ -4,14 +4,14 @@ import { registerFxLayer } from '../../../js/fxRegistry.js';
 import { settings } from '../../../js/settingsRuntime.js';
 import { getUnitVisualPos } from '../../../js/unitRenderer.js';
 import { isFriendly } from '../../../rules/diplomacy.js';
-import { hexDistance } from '../../../rules/hex.js';
+import { HEX_NEIGHBORS } from '../../../rules/hex.js';
 import { playSound } from '../../../js/audio.js';
 import { animate, delay } from './sequence.js';
 import { getBoardCamera } from '../../../js/boardCamera.js';
 import { drawVaroRecall, drawVaroRecharge, drawVaroIntake } from './griffinVaroArt.js';
 import {
     buildGateEnvelope, nearestWardEdge, drawGriffinEnergy, drawShieldFootprint,
-    drawTowerFoundation, drawGateTower, frac, ease
+    drawTowerFoundation, drawGateTower, frac, ease, makeGriffinArtwork, paintGriffinArtwork
 } from './griffinGateArt.js';
 import { mountGriffinGateHud } from './griffinGateHud.js';
 import { GRIFFIN_BRIDGE_CELLS, GRIFFIN_ROADS, griffinBoard } from './griffinGateMap.js';
@@ -32,7 +32,15 @@ function compileTerrain(tileMap) {
     const locate=coords=>tileMap.get(coords.join(','));
     return {
         bridge:GRIFFIN_BRIDGE_CELLS.map(({q,r})=>locate([q,r])).filter(Boolean),
-        roads:GRIFFIN_ROADS.map(({kind,cells})=>({kind,tiles:cells.map(locate).filter(Boolean)})),
+        roads:GRIFFIN_ROADS.map(({kind,cells})=>{
+            const tiles=cells.map(locate).filter(Boolean);
+            const path=tiles.length>1&&typeof Path2D==='function'?new Path2D():null;
+            if(path) {
+                path.moveTo(tiles[0].x,tiles[0].y);
+                for(let i=1;i<tiles.length;i++)path.lineTo(tiles[i].x,tiles[i].y);
+            }
+            return {kind,tiles,path};
+        }),
         riverLabels:griffinBoard.riverLabels.map(({name,cells})=>({
             name,pose:riverLabelPose(cells.map(locate).filter(Boolean))
         }))
@@ -41,12 +49,16 @@ function compileTerrain(tileMap) {
 
 function drawRoads(c,roads) {
     c.save();c.lineJoin='round';c.lineCap='round';
-    for (const {kind,tiles} of roads) {
+    for (const {kind,tiles,path} of roads) {
         if(tiles.length<2)continue;
-        c.beginPath();c.moveTo(tiles[0].x,tiles[0].y);
-        for(let i=1;i<tiles.length;i++)c.lineTo(tiles[i].x,tiles[i].y);
-        c.strokeStyle='#40312791';c.lineWidth=kind==='avenue'?9:6;c.stroke();
-        c.strokeStyle='#c6a383a8';c.lineWidth=kind==='avenue'?5:3;c.stroke();
+        if(!path) {
+            c.beginPath();c.moveTo(tiles[0].x,tiles[0].y);
+            for(let i=1;i<tiles.length;i++)c.lineTo(tiles[i].x,tiles[i].y);
+        }
+        c.strokeStyle='#40312791';c.lineWidth=kind==='avenue'?9:6;
+        if(path)c.stroke(path);else c.stroke();
+        c.strokeStyle='#c6a383a8';c.lineWidth=kind==='avenue'?5:3;
+        if(path)c.stroke(path);else c.stroke();
     }
     c.restore();
 }
@@ -114,15 +126,28 @@ function drawTramBridge(c,bridge) {
     c.restore();
 }
 
+function paintTerrain(c,{roads,bridge,riverLabels},bridgeArtwork) {
+    drawRoads(c,roads);
+    if(!paintGriffinArtwork(c,bridgeArtwork))drawTramBridge(c,bridge);
+    // Keep these two short labels in the native font at any camera zoom.
+    drawRiverLabels(c,riverLabels);
+}
+
+function cacheBridge(bridge) {
+    if(bridge.length<4)return null;
+    const x=bridge.map(p=>p.x),y=bridge.map(p=>p.y),pad=15;
+    return makeGriffinArtwork(Math.min(...x)-pad,Math.min(...y)-pad,Math.max(...x)+pad,Math.max(...y)+pad,
+        c=>drawTramBridge(c,bridge));
+}
+
 function personalShield(c,state,boss,now,quiet) {
     if (!boss?.tile || boss.hp<=0 || !(boss._shield>0)) return;
     const from=getUnitVisualPos(boss);
     const fraction=Math.min(1,boss._shield/Math.max(1,boss._shieldMax||GRIFFIN_PERSONAL_SHIELD));
     c.save();c.lineCap='round';
-    for (const t of state.tiles) {
-        const guard=t.unit;
-        if (!guard || guard===boss || guard.hp<=0 || guard._campaignHidden
-            || !isFriendly(state,boss.camp,guard.camp) || hexDistance(boss.tile,t)!==1) continue;
+    for (const [dq,dr] of HEX_NEIGHBORS) {
+        const guard=state.tileMap.get(tileKey(boss.tile.q+dq,boss.tile.r+dr))?.unit;
+        if (!guard || guard.hp<=0 || guard._campaignHidden || !isFriendly(state,boss.camp,guard.camp)) continue;
         const to=getUnitVisualPos(guard);
         const mx=(from.x+to.x)/2, my=(from.y+to.y)/2+10;
         c.beginPath();c.moveTo(from.x,from.y+6);
@@ -145,7 +170,9 @@ export function createGriffinGateFx(state,{towers,boss,signal}) {
     const hud=mountGriffinGateHud(state,towers,boss);
     if(hud)hud.root.style.display='none';
     const terrain=compileTerrain(state.tileMap);
-    const foundations=state.tiles.filter(t=>t._campaignReservedForTower);
+    const bridgeArtwork=cacheBridge(terrain.bridge);
+    let quietHudRoot=null,lastQuietHud=null;
+    const foundations=state._griffinGate?.towerSites?.map(({tile})=>tile) || [];
     const track=towers.map(t=>({tower:t,hp:t.hp,tile:t.tile,spawnAt:-Infinity,
         hitAt:-Infinity,repairAt:-Infinity}));
     let scene=null,feedKey='',feeds=[],sourceWard=null,chargeAt=0,recall=null;
@@ -179,14 +206,15 @@ export function createGriffinGateFx(state,{towers,boss,signal}) {
     const layers=[
         registerFxLayer('ground',(c,now)=>{
             if(disposed) return;
-            drawRoads(c,terrain.roads);
-            drawTramBridge(c,terrain.bridge);
-            drawRiverLabels(c,terrain.riverLabels);
+            paintTerrain(c,terrain,bridgeArtwork);
             if(!scene)return;
             const quiet=still();
             if(hud) {
-                hud.sync(scene);
-                if(hud.root.dataset.still!==String(quiet))hud.root.dataset.still=String(quiet);
+                hud.tick(now);
+                if(quietHudRoot!==hud.root||lastQuietHud!==quiet) {
+                    quietHudRoot=hud.root;lastQuietHud=quiet;
+                    quietHudRoot.dataset.still=String(quiet);
+                }
             }
             const growth=zone=>quiet?1:ease(frac(now,zone.riseAt,zone.riseMs));
             const ripples=sourceWard?.active&&scene.closed
@@ -201,6 +229,7 @@ export function createGriffinGateFx(state,{towers,boss,signal}) {
                     closed:zone.active,ripples:zone===sourceWard?ripples:[]});
             }
             for(const pad of foundations) {
+                if(!pad._campaignReservedForTower)continue;
                 if(!scene.closed||!track.some(({tower})=>tower.hp>0&&tower.tile===pad))drawTowerFoundation(c,pad);
             }
             if (charging())drawVaroIntake(c,getUnitVisualPos(boss),now-chargeAt,quiet,getBoardCamera(state));

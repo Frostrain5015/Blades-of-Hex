@@ -7,20 +7,26 @@ const unit=(id,type,camp,q,r,rank=0,specializationKey=null,storyCommander=null)=
     ...storyCommander&&{storyCommander},morale:2,canAct:true
 });
 const label=(q,r,text)=>({q,r,text});
-const towerSite=(sector,slot,name,q,r,surface='land')=>Object.freeze({
-    id:'griffin-'+sector+'-'+slot,name,q,r,sector,surface,maxHp:220
+const towerSite=(sector,slot,name,q,r,phase='outer',surface='land')=>Object.freeze({
+    id:'griffin-'+sector+'-'+slot,name,q,r,sector,phase,surface,maxHp:220
 });
 export const GRIFFIN_CITY_HP = 600;
 
-// One tower on the western approach and one on the river frontage.
-// Neither requires crossing the tram bridge or capturing the outwork.
+// Before the gate falls, one tower draws from the western approach and
+// one from the banks. The fallback line uses the two eastern districts.
 export const GRIFFIN_TOWER_SITES = Object.freeze([
     towerSite('west',1,'门外塔',-5,-1),
     towerSite('west',2,'下游塔',-5,1),
     towerSite('north',1,'北岭塔',-6,-5),
     towerSite('north',2,'北坡塔',-4,-4),
-    towerSite('river',1,'横河塔',3,5,'water'),
-    towerSite('river',2,'汇流塔',0,2)
+    towerSite('river',1,'河口塔',7,0,'both'),
+    towerSite('river',2,'汇流塔',0,2),
+    towerSite('north',3,'北哨塔',2,-5,'inner'),
+    towerSite('north',4,'营外塔',5,-4,'inner'),
+    towerSite('east',1,'东街塔',5,-1,'inner'),
+    towerSite('east',2,'林间塔',7,-3,'inner'),
+    towerSite('east',3,'高林塔',8,-2,'inner'),
+    towerSite('river',3,'电车塔',3,1,'inner')
 ]);
 export const GRIFFIN_SITES = Object.freeze({
     camp:Object.freeze(cell(-7,-2)),market:Object.freeze(cell(2,5)),mill:Object.freeze(cell(-1,5)),
@@ -209,7 +215,6 @@ export const griffinObjectives = {
         active:true,main:true,highlight:{tiles:[GRIFFIN_SITES.outwork]}},
     vanguard:{title:'击败瓦罗的近卫军',detail:'击败瓦罗并攻占近卫兵营。',
         active:false,main:true,highlight:{tiles:[GRIFFIN_SITES.barracks]}},
-    relief:{title:'解围佩特拉炮阵',detail:'摧毁东岸炮台，为卡托的炮阵解围，即可获得佩特拉炮援。每 3 个王军回合补给 1 次，不累积。',
-        active:true,main:false,highlight:{tiles:[GRIFFIN_SITES.reliefBattery]}},
-    supply:{title:'守住西营与粮食市场',detail:'不让敌军占领这两处据点。',active:true,main:false}
+    relief:{title:'解围佩特拉炮阵',detail:'摧毁东边海岸的近卫军岸防设施，以使卡托能够利用佩特拉的炮兵部队为您提供支援。',
+        active:true,main:false,highlight:{tiles:[GRIFFIN_SITES.reliefBattery]}}
 };

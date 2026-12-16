@@ -7,6 +7,7 @@ import { getUnitVisualPos, resolveViewerCamp } from './unitRenderer.js';
 import { isUnitVisibleToCamp } from '../rules/visibility.js';
 import { isUnitWaitingForAirdrop } from '../rules/attackPresentation.js';
 import { UNIT_FLAG_LAYOUT } from './flagLayout.js';
+import { drawCachedBattlefieldCloth } from './battlefieldClothCache.js';
 
 const MESH_COLUMNS = 18;
 const MESH_ROWS = 9;
@@ -376,6 +377,7 @@ export class BatchedFlagRenderer {
 
 let battlefieldRenderer = null;
 let battlefieldFailed = false;
+let griffinClothFailed = false;
 
 function factionAppearance(camp, gameState) {
     const key = campToKey(camp);
@@ -439,6 +441,15 @@ function flagCompositeBounds(flags, surface) {
 }
 
 export function drawBattlefieldFlags(ctx, gameState, now) {
+    if (gameState.scenarioId==='iris-14' && !griffinClothFailed) {
+        try {
+            drawCachedBattlefieldCloth(ctx,collectBattlefieldFlags(gameState,now),now,getFlagWindStrength(gameState.weather));
+            return;
+        } catch (error) {
+            griffinClothFailed=true;
+            console.warn('[flagRenderer] Cloth cache unavailable; using the ordinary flag pipeline.', error);
+        }
+    }
     if (battlefieldFailed) return;
     try {
         const flags = collectBattlefieldFlags(gameState, now);

@@ -6,6 +6,46 @@ import { animate, delay } from './sequence.js';
 const FADE_MS = 220;
 const canFade = () => !settings.reducedMotion && !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
+// A stalled stylesheet must not expose default HTML or strand the battle.
+// Keep the dialogue readable and its Continue button usable even without art.
+const BOARD_DIALOGUE_FALLBACK = `
+    :host { position:fixed; inset:0; overflow:hidden; z-index:2147483645; color:#f8efdc }
+    .people,[hidden] { display:none !important }
+    .dialogue { position:absolute; inset:auto 5% 4%; max-height:40%; overflow:auto;
+        box-sizing:border-box; background:#11131eee; border:1px solid #bc9860;
+        padding:1rem; font:1rem/1.5 serif }
+    .dialogue p { margin:.35em 0 }
+    footer { display:flex; gap:1rem; align-items:center; justify-content:flex-end }
+`;
+
+async function prepareBoardDialogue(host, root, signal) {
+    const link = root.querySelector('link[rel="stylesheet"]');
+    const portraits = [...root.querySelectorAll('.people img')];
+    const decoded = new Set();
+    let styled = false;
+    const cssReady = new Promise(resolve => {
+        link.addEventListener('load', () => { styled=true; resolve(); }, {once:true});
+        link.addEventListener('error', resolve, {once:true});
+    });
+    const artReady = Promise.all(portraits.map(async actor => {
+        try { await actor.decode(); decoded.add(actor); } catch {}
+    }));
+    // The board remains visible. Only the unstyled shadow tree is concealed,
+    // out of document flow, until style and portraits can paint together.
+    host.style.cssText = 'position:fixed;inset:0;overflow:hidden;visibility:hidden';
+    host.inert = true;
+    document.body.append(host);
+    await Promise.race([Promise.all([cssReady,artReady]),delay(950,signal)]);
+    if (signal?.aborted) return;
+    if (!styled) {
+        link.remove(); // A late response must not shift the layout mid-line.
+        const style = document.createElement('style');
+        style.textContent = BOARD_DIALOGUE_FALLBACK;
+        root.prepend(style);
+    }
+    for (const actor of portraits) if (!decoded.has(actor)) actor.remove();
+}
+
 const portraits = {
     阿德里安: '阿德里安', 马库斯: '百夫长', 阿格利乌斯: '狂战士',
     卡托: '尚书', 瓦罗: '铁卫', 塞维鲁: '谋士', 近卫校官: 'NPC男', 塞维鲁的近卫骑兵长: 'NPC男'
@@ -282,7 +322,17 @@ export function playTheatre({ title = '', subtitle = '', scene = 'neutral', beat
             show();
             if (!closed && !main.classList.contains('silent-beat')) focusTarget.focus({ preventScroll: true });
         }
-        if (battle || (!plate && !sharedCurtain && !canFade())) {
+        if (battle) {
+            busy = true;
+            void prepareBoardDialogue(host,root,signal).then(() => {
+                if (closed) return;
+                busy = false;
+                host.removeAttribute('style');
+                host.inert = false;
+                reveal();
+                if (!closed && autoAdvanceMs>0) void delay(autoAdvanceMs,signal).then(finish);
+            });
+        } else if (!plate && !sharedCurtain && !canFade()) {
             document.body.append(host);
             reveal();
             if (autoAdvanceMs>0) void delay(autoAdvanceMs,signal).then(finish);

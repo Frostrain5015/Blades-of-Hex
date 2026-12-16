@@ -170,10 +170,10 @@ try {
         const extras=()=>units().filter(u=>String(u.id).startsWith('griffin-')).map(u=>u.id).sort();
         window.g={s,gl,gate,units,find,stage,at,extras,raiders,notices,moves,attacks,cruiser,victim,before,marketHp,upstream,patrol,patrolHp,
             hexDistance,isWaterTile,fordKeys:GRIFFIN_FERRY_CELLS.map(({q,r})=>q+','+r)};
-        return [s.objectiveStates.supply,GRIFFIN_RAIDS.some(raid=>!!raid.label),
+        return [!!gate.supplyLost,GRIFFIN_RAIDS.some(raid=>!!raid.label),
             raiders(),notices(),gl.getAttackableTiles(cruiser).length];
     });
-    assert.deepEqual(initial,['active',false,[],[],0]);
+    assert.deepEqual(initial,[false,false,[],[],0]);
     async function advance(round,cuts=[]) {
         await page.evaluate(()=>{void g.gl.endTurn({skipConfirmation:true});});
         for(const cut of cuts) {

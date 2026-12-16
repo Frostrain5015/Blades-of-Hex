@@ -72,7 +72,7 @@ export default {
             const tile=find(site);
             if(!tile || tile.renderOnly===true || tile.playable===false || tile.unit || tile.isCity || tile.isUrban || tile.installation
                 || tile.fieldFortification || tile._minePlanted || isWaterTile(tile)!==(site.surface==='water'))return [];
-            tile._campaignReservedForTower=true;
+            if(site.phase!=='inner')tile._campaignReservedForTower=true;
             return [{...site,tile}];
         });
         const towers=Array.from({length:GRIFFIN_TOWER_COUNT},(_,i)=>({

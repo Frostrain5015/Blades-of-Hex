@@ -129,7 +129,7 @@ try {
         const {canUnitOccupyTile}=await import('/rules/movement.js');
         const {gl,gate,base,west,sea,check,checkView,checkFlight}=g;
         // The authored map has no carrier. A controlled forward launcher and
-        // carrier exercise those same attack paths against an actual river tower.
+        // carrier exercise those same attack paths against an actual north-bank tower.
         const airport=s.tiles.find(t=>!t.isCity&&!t.isUrban&&!t.unit&&!t.installation
             &&canUnitOccupyTile('infantry',t,s)&&hexDistance(t,sea.tile)<=5);
         Object.assign(airport,{isCity:true,hp:200,maxHp:200,camp:s.factions.crown,
@@ -138,7 +138,7 @@ try {
         check(gl.executeAirCommand('strafe',airport,sea.tile),'air vs sea');
         checkFlight(sea.tile);
         const primary=old-sea.hp;
-        check(primary>=33&&primary<=37,'water flak reduction '+primary);
+        check(primary>=33&&primary<=37,'riverbank flak reduction '+primary);
         const center=s.tiles.find(t=>hexDistance(t,sea.tile)===1&&!t.unit&&!t.isCity&&!t.isUrban);
         const hp=sea.hp;
         check(gl.executeAirCommand('bombing',airport,center),'bombing vs sea');

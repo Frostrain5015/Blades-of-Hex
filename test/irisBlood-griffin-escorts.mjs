@@ -99,8 +99,10 @@ try {
         // Independent slot fixture on the real terrain: no nearby Guard
         // pieces, two fresh positions, then the same slots must redeploy.
         for(const u of units())if(u.camp===guard)u.tile.unit=null;
-        const dry=gate.towerSites.filter(t=>t.surface==='land'&&t.sector!=='river');
-        const wet=gate.towerSites.filter(t=>t.surface==='water');
+        const dry=gate.towerSites.filter(t=>t.phase==='outer'&&t.sector!=='river');
+        // The scenario no longer deploys water towers; use a real
+        // navigable water tile for the reusable mixed-domain machinery.
+        const wet=s.tileMap.get('3,5');
         const start=dry.sort((a,b)=>b.q-a.q)[0],finish=dry.sort((a,b)=>a.q-b.q)[0];
         const tower={id:'test-relocation',siteId:start.id,sector:start.sector,tile:start.tile,hp:220};
         const mock={sites:gate.sites,boss:gate.boss,towers:[tower]};
@@ -113,7 +115,7 @@ try {
         const after=units().filter(u=>String(u.id).startsWith('tower-escort-test-relocation-'));
         const sameSlots=after.length===2&&after.every(u=>prior.includes(u)&&u.hp===u.maxHp-21&&legal(u,tower));
         const repeat=garrison.reinforceFreshSites([tower],{present:false});
-        const water={id:'test-waterfront',sector:wet[0].sector,tile:wet[0].tile,hp:220};
+        const water={id:'test-waterfront',sector:'river',tile:wet,hp:220};
         const emptyWater=garrison.reinforceFreshSites([water],{present:false});
         const ships=units().filter(u=>String(u.id).startsWith('tower-escort-test-waterfront-'));
         const shipsLegal=ships.length===2&&ships.every(u=>u.type==='destroyer'&&legal(u,water));

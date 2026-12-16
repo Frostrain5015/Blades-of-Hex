@@ -48,7 +48,8 @@ try {
         };
         const gate=s._griffinGate, {outwork,barracks}=gate.sites;
         const refs=[...gate.towers], layout=()=>gate.towers.map(t=>t.siteId);
-        const reserved=gate.towerSites.map(site=>site.tile);
+        const reserved=gate.towerSites.filter(site=>site.phase!=='inner').map(site=>site.tile);
+        const sleeping=gate.towerSites.filter(site=>site.phase==='inner').map(site=>site.tile);
         const vacantFireHex=(unit,target)=>{
             if(gl.getAttackableTiles(unit).includes(target)) return unit.tile;
             return s.tiles.filter(tile=>!tile.unit && !tile.isCity && canUnitOccupyTile(unit,tile,s)
@@ -107,15 +108,22 @@ try {
             canBuildFieldFortificationAt(land,'trench',s.factions.crown,s),canAirCommandAirdropAt(land)];
         land.camp=originalCamp;
         const ship=find('crown-river-destroyer');
-        const river=gate.towerSites.find(site=>site.surface==='water').tile;
-        const support=s.tiles.find(tile=>!tile.unit&&hexDistance(tile,river)===1&&canUnitOccupyTile(ship,tile,s));
+        // Tactical fixture only: the map has no reserved site in water, but
+        // a future authored water foundation should still screen off mines.
+        const waterFixture=at(3,5);
+        const support=s.tiles.find(tile=>!tile.unit&&hexDistance(tile,waterFixture)===1&&canUnitOccupyTile(ship,tile,s));
         const old=ship.tile;if(support)place(ship,support);
-        const noMine=!!support && !isResolvedTargetingCandidate(resolveTargetingPreview(s,{cardId:'landmine',targeting:'emptyFriendlyLandmine'}),river);
+        const minePreview=()=>resolveTargetingPreview(s,{cardId:'landmine',targeting:'emptyFriendlyLandmine'});
+        const otherwiseLegal=!!support&&isResolvedTargetingCandidate(minePreview(),waterFixture);
+        waterFixture._campaignReservedForTower=true;
+        const noMine=otherwiseLegal&&!isResolvedTargetingCandidate(minePreview(),waterFixture);
+        delete waterFixture._campaignReservedForTower;
         if(support)place(ship,old);
         const camera=getBoardCamera(s);
         const trimmedView=s.boardLayout==='borderless' && camera.home.zoom>1;
         return {size:s.tiles.length,trimmedView,seed:gate.towerSeed,
             phase:gate.phase,round:gate.round,closed:gate.closed,ids:layout(),reserved:reserved.length,
+            sleeping:sleeping.length>0&&sleeping.every(t=>!t._campaignReservedForTower),
             eligible:reserved.every(t=>t._campaignReservedForTower && !t.unit
                 && !canUnitOccupyTile('drone',t,s) && !canUnitOccupyTile('infantry',t,s)
                 && !canUnitOccupyTile('destroyer',t,s)),
@@ -127,7 +135,7 @@ try {
         [247,true,1,1,true,6,true]);
     assert.deepEqual(setup.geometry,[600,600,520,0,21,7]);
     assert.deepEqual(setup.landProtected,[false,false,false,false]);
-    assert.ok(setup.eligible && setup.noMine && setup.markers && setup.domains);
+    assert.ok(setup.eligible && setup.sleeping && setup.noMine && setup.markers && setup.domains);
     assert.equal(new Set(setup.ids).size,2);
     assert.deepEqual(await page.evaluate(()=>g.primary()),['active','hidden','占领狮鹫门']);
     const turn=async(n,cuts=[])=>{
@@ -219,6 +227,13 @@ try {
     await ready();
     const counterLayout=await page.evaluate(()=>g.layout());
     assert.notDeepEqual(counterLayout,setup.ids);
+    assert.ok(await page.evaluate(()=>{
+        const {gate,s}=g;
+        return gate.towers.every(t=>t.tile.camp===s.factions.guard &&
+            gate.towerSites.find(site=>site.id===t.siteId)?.phase!=='outer')
+            && gate.towerSites.filter(site=>site.phase==='outer')
+                .every(site=>!site.tile._campaignReservedForTower);
+    }),'reprisal must use only Guard-controlled inner pads and free the old approaches');
     assert.deepEqual(await page.evaluate(async()=>{
         const {AIRSTRIKE_FLIGHT}=await import('/rules/attackPresentation.js');
         const {s,gate,gl}=g;
@@ -307,7 +322,9 @@ try {
         const {gate,s,find,gl}=g;
         find('crown-north-screen')._imprisoned=true;
         g.fireLand();
-        g.fire('crown-river-destroyer',1);
+        // Land gun plus cruiser can attack a dry frontage even when the
+        // short-range destroyer's single adjacent berth is occupied.
+        g.fire('crown-center-gun',1);
         g.fire('crown-river-cruiser',1);
         g.otherFire(1);
         const released=['agrius','marcus','crown-north-screen'].map(id=>{

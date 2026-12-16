@@ -20,7 +20,7 @@ import { createGriffinGarrison, nextGuardStep, nextPetraStep, nextTowerEscortSte
 import { executeGriffinGuardAir, launchGriffinReprisal, planGriffinGuardAir } from './griffinAir.js';
 import {
     GRIFFIN_PERSONAL_SHIELD, GRIFFIN_RECOVERY, GRIFFIN_REQUIRED, GRIFFIN_ROUTE_VARIABLE,
-    createGriffinClock, chooseGriffinTowerSites, canAdvanceGriffin, isGriffinRoute, persistedGriffinRoute
+    createGriffinClock, chooseGriffinTowerSites, griffinTowerMatchesPhase, canAdvanceGriffin, isGriffinRoute, persistedGriffinRoute
 } from './griffinGateRules.js';
 import { createGriffinGateFx } from './griffinGateFx.js';
 import { createPetraSalvo } from './griffinPetraSalvo.js';
@@ -88,11 +88,29 @@ export function createGriffinGateFlow(state,api) {
         && (stage.outerBroken?clock.view.closed:bossAlive());
     const status=(id,value)=>{if(state.objectiveStates[id]!==value)api.setObjectiveStatus(id,value);};
 
-    function drawTowerLayout() {
-        const available=stage.towerSites.filter(({tile})=>tile._campaignReservedForTower===true
+    function availableTowerSite(site) {
+        const {tile}=site;
+        return griffinTowerMatchesPhase(site,stage.outerBroken,guard())
             && !tile.unit && !tile.installation && !tile.fieldFortification && !tile._minePlanted
-            && !outerSet.has(tile) && !barracksSet.has(tile));
-        return chooseGriffinTowerSites(available,troops(crown()).map(unit=>unit.tile),
+            && !outerSet.has(tile) && !barracksSet.has(tile);
+    }
+    function reconcileTowerReservations() {
+        // These are real, impassable structures, not invisible blockers on
+        // future roads. Never close a dormant pad underneath an occupant.
+        for(const site of stage.towerSites) {
+            if(availableTowerSite(site))site.tile._campaignReservedForTower=true;
+            else delete site.tile._campaignReservedForTower;
+        }
+    }
+    function innerLayoutDisplaced() {
+        return stage.outerBroken&&stage.towers.some(tower=>{
+            const site=stage.towerSites.find(({id})=>id===tower.siteId);
+            return !site||!availableTowerSite(site);
+        });
+    }
+    function drawTowerLayout() {
+        reconcileTowerReservations();
+        return chooseGriffinTowerSites(stage.towerSites.filter(availableTowerSite),troops(crown()).map(unit=>unit.tile),
             stage.towerRng,stage.towers.map(tower=>tower.siteId));
     }
     function forgetTower(tower) {
@@ -110,6 +128,7 @@ export function createGriffinGateFlow(state,api) {
         garrison.reinforceFreshSites(changed,{present:visible});
     }
     function sync(reveal) {
+        reconcileTowerReservations();
         Object.assign(stage,clock.view);
         const coverOuter=outerWard()?outerTiles:[];
         const coverBarracks=barracksWard()?barracksTiles:[];
@@ -218,12 +237,16 @@ export function createGriffinGateFlow(state,api) {
         const wasOuter=outerWard(), wasBarracks=barracksWard();
         const partial=wasClosed && stage.towers.some(t=>t.hp<t.maxHp);
         const due=clock.reclosureDue(reprisal);
-        const layout=due?drawTowerLayout():null;
+        // In the inner phase a foundation that changed owners cannot be
+        // repaired on the next Crown turn, even if its twin was not broken.
+        const displaced=wasClosed&&innerLayoutDisplaced();
+        const redraw=due||displaced;
+        const layout=redraw?drawTowerLayout():null;
         stage.recharge=false;
-        clock.beginRound({canReclose:!due || !!layout,reprisal});
+        clock.beginRound({canReclose:!redraw || !!layout,reprisal,displaced});
         let freshlyReclosed=false;
+        if(layout&&clock.view.closed)useTowerLayout(layout);
         if (!wasClosed && clock.view.closed) {
-            useTowerLayout(layout);
             if(!wasOuter&&outerWard()) {
                 logMessage('双塔在新址重建，外郭护盾恢复。');
                 confineCrown(outerTiles,'外郭');
@@ -235,7 +258,16 @@ export function createGriffinGateFlow(state,api) {
             }
             updateUI();
         }
-        else if(due && !layout)logMessage('缺少可用的供能塔址，城防护盾未能重建。');
+        else if(redraw && !layout) {
+            releaseWardCaptives();
+            logMessage(stage.outerBroken?'近卫控制区内已无可用的双塔组合，兵营护盾未能重建。'
+                :'缺少可用的供能塔址，城防护盾未能重建。');
+            updateUI();
+        }
+        else if(displaced) {
+            logMessage('原塔址失守，瓦罗在近卫仍控制的地段重建双塔。');
+            updateUI();
+        }
         else if(partial)logMessage('双塔未在同一回合摧毁，已在原址恢复。');
         sync();
         if (freshlyReclosed && !reprisal && bossAlive()) {
@@ -244,7 +276,7 @@ export function createGriffinGateFlow(state,api) {
                 if(!quiet())await delay(260,s);
                 await speak(s);
             });
-        } else if (partial && bossAlive()) {
+        } else if (partial && !displaced && bossAlive()) {
             const speak=sayOnce('towerRestore');
             if(speak)sequence.run(async s=>{
                 if(!quiet())await delay(220,s);
@@ -480,7 +512,6 @@ export function createGriffinGateFlow(state,api) {
             status('gateway','completed');
             status('vanguard','completed');
             if(state.objectiveStates.relief==='active')status('relief','failed');
-            status('supply',stage.supplyLost?'failed':'completed');
             sequence.run(async()=>{
                 stopBattleBGM();
                 await playGriffinEnding(signal, route=>{
@@ -538,7 +569,9 @@ export function createGriffinGateFlow(state,api) {
             if(!fighting() || camp!==crown()) return;
             clock.endRound();
             stage.recharge=false;
-            if(clock.view.closed && stage.towers.some(t=>t.hp<t.maxHp)) {
+            if(clock.view.closed && innerLayoutDisplaced()) {
+                api.showHint?.('失守的塔址不会复原。瓦罗只能在近卫仍控制的地块重建。');
+            } else if(clock.view.closed && stage.towers.some(t=>t.hp<t.maxHp)) {
                 api.showHint?.('双塔未在同回合被摧毁，下个王军回合将在原址复原。');
             }
             sync();
@@ -557,8 +590,6 @@ export function createGriffinGateFlow(state,api) {
             if(!fighting())return;
             if((cityTile===stage.sites.camp||cityTile===stage.sites.market) && camp===guard() && !stage.supplyLost) {
                 stage.supplyLost=true;
-                status('supply','failed');
-                logMessage('粮运据点曾经失守。夺回后不恢复守备挑战。');
             }
             winCheck();
             if(cityTile===stage.sites.outwork && camp===crown() && !stage.outerBroken) {
@@ -569,7 +600,7 @@ export function createGriffinGateFlow(state,api) {
                 sync();
                 if(canRetaliate())warnAboutReclosure();
                 queueMicrotask(()=>{if(fighting())sequence.run(async()=>{if(fighting())await playGriffinOuterTaken(signal);});});
-            }
+            } else if(stage.outerBroken)sync();
         },
         onSkipBattle() {
             if(!fighting() || state.currentCamp!==crown() || state._campaignSequence || state._campaignInputLock)return 'blocked';

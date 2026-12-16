@@ -24,9 +24,8 @@ try {
         const {getUnitVisualPos}=await import('/js/unitRenderer.js');
         const {Unit}=await import('/js/Unit.js');
         const {canUnitOccupyTile}=await import('/rules/movement.js');
-        const {isLandTile}=await import('/rules/surfaces.js');
         const towers=s._griffinGate.towers;
-        const land=towers.find(t=>isLandTile(t.tile)), water=towers.find(t=>!isLandTile(t.tile));
+        const land=towers.find(t=>t.sector!=='river'),frontage=towers.find(t=>t.sector==='river');
         const check=(ok,label)=>{if(!ok)throw Error(label);};
         const find=id=>s.tiles.find(t=>t.unit?.id===id).unit;
         const at=tile=>effect=>effect.x===tile.x&&effect.y===tile.y;
@@ -55,7 +54,8 @@ try {
             if(kind==='melee'||kind==='fan') {
                 const c=fx.charges.at(-1);
                 check(fx.charges.length===oldCharge+1&&c.unitId===unit.id,'missing charge '+unit.id);
-                check(along(c.startTime+c.duration*.22)>.5&&along(c.startTime+c.duration+1)===0,'lunge and return');
+                const approach=along(c.startTime+c.duration*.22), returned=along(c.startTime+c.duration+1);
+                check(approach>.5&&Math.abs(returned)<1e-6,'lunge and return '+unit.id+': '+approach+'/'+returned);
                 if(kind==='fan')check(fans.length===oldFan+1&&at(target)(fans.at(-1))&&fx.meleeSlashes.length===oldSlash,'single fan');
                 else check(fans.length===oldFan&&fx.meleeSlashes.length===oldSlash+1&&at(target)(fx.meleeSlashes.at(-1)),'missing slash');
             } else {
@@ -87,8 +87,8 @@ try {
         }
         strike(find('crown-center-screen'),land,'melee');
         strike(find('crown-center-gun'),land,'cannon');
-        strike(find('crown-river-cruiser'),water,'cannon');
-        strike(find('crown-river-destroyer'),water,'tracer');
+        strike(find('crown-river-cruiser'),frontage,'cannon');
+        strike(find('crown-river-destroyer'),frontage,'tracer');
         const agrius=find('agrius');
         agrius._berserkerQixue=false;
         strike(agrius,land,'melee');

@@ -11,7 +11,11 @@ function axialDistance(a,b) {
     return Math.max(Math.abs(q),Math.abs(r),Math.abs(q+r));
 }
 
-/** One land foundation and one separated river foundation. The array stays land first. */
+export function griffinTowerMatchesPhase(site,outerCaptured,guard) {
+    return outerCaptured ? site.phase!=='outer' && site.tile?.camp===guard : site.phase!=='inner';
+}
+
+/** One approach foundation and one separated frontage foundation. The array stays approach first. */
 export function chooseGriffinTowerSites(sites,crownPositions,rng,previous=[]) {
     const available=sites.filter(site=>site?.id && Number.isFinite(site.q) && Number.isFinite(site.r));
     const approach=available.filter(site=>site.sector!=='river'), frontage=available.filter(site=>site.sector==='river');
@@ -46,9 +50,9 @@ export function createGriffinClock(towers) {
     function reclosureDue(reprisal=false) {
         return !view.closed && (reprisal || (view.reopenRound!==null && view.lastEnded+1>=view.reopenRound));
     }
-    function beginRound({canReclose=true,reprisal=false}={}) {
+    function beginRound({canReclose=true,reprisal=false,displaced=false}={}) {
         view.round = view.lastEnded + 1;
-        if (reclosureDue(reprisal)) {
+        if (displaced || reclosureDue(reprisal)) {
             view.closed = canReclose;
             view.reopenRound = null;
         }

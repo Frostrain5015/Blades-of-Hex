@@ -24,6 +24,14 @@ try {
         });
         page.on('pageerror', e=>errors.push(e.message));
         page.on('response', r=>{if(r.status()>=400 && r.url().startsWith(base)) errors.push(r.url());});
+        if(openingOnly) {
+            // Routing disables the cache. Reproduce the original flash when
+            // both board strips must wait for their shadow stylesheet.
+            await page.route(/theatre\.css(?:\?|$)/,async route=>{
+                await new Promise(resolve=>setTimeout(resolve,260));
+                await route.continue();
+            });
+        }
         const theatre = page.locator('.iris-theatre');
         const ready = () => page.waitForFunction(()=>!host() && !state._campaignInputLock && !state._campaignSequence);
         const scene = async name => {
@@ -102,13 +110,19 @@ try {
                 }
                 return fillRect.call(this,x,y,w,h);
             };
-            window.openingContinuity={active:true,unlocked:0,blackBoard:0};
+            window.openingContinuity={active:true,unlocked:0,blackBoard:0,preparing:0,unstyled:0};
             const sample=()=>{
                 if(!openingContinuity.active)return;
                 if(!state._campaignInputLock)openingContinuity.unlocked++;
-                if(host()?.dataset.scene==='battle' &&
-                    Number(document.querySelector('.iris-theatre-curtain')?.style.opacity)>0)
-                    openingContinuity.blackBoard++;
+                const dialogue=host();
+                if(dialogue?.dataset.scene==='battle') {
+                    if(Number(document.querySelector('.iris-theatre-curtain')?.style.opacity)>0)
+                        openingContinuity.blackBoard++;
+                    const style=getComputedStyle(dialogue), strip=dialogue.shadowRoot.querySelector('.dialogue');
+                    if(style.visibility==='hidden') openingContinuity.preparing++;
+                    else if(style.position!=='fixed' || getComputedStyle(strip).position!=='absolute')
+                        openingContinuity.unstyled++;
+                }
                 requestAnimationFrame(sample);
             };
             requestAnimationFrame(sample);
@@ -134,11 +148,14 @@ try {
         assert.ok(towerFrames.includes(2),'both towers are visible by the Petra exchange');
         assert.equal(towerFrames.includes(1),!reduced,'only animated motion staggers the two towers');
         await read('reliefRequest','battleLines',false);
-        assert.deepEqual(await page.evaluate(()=>{
+        const continuity=await page.evaluate(()=>{
             const trace=openingContinuity;
             trace.active=false;
-            return [trace.unlocked,trace.blackBoard];
-        }),[0,0],'no unlocked frame or black curtain over the in-battle lines');
+            return trace;
+        });
+        assert.deepEqual([continuity.unlocked,continuity.blackBoard,continuity.unstyled],[0,0,0],
+            'no unlocked, blacked-out, or unstyled frame over the in-battle lines');
+        if(openingOnly) assert.ok(continuity.preparing>0,'cold CSS must exercise the hidden preparation frames');
         await theatre.locator('.next').click();
         await ready();
         assert.deepEqual(await page.evaluate(()=>openingMoves.map(({to})=>to.zoom)),reduced?[]:[1.95,homeZoom]);

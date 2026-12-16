@@ -52,7 +52,9 @@ try {
     assert.ok(griffinBoard.terrain.some(cell=>cell.type==='mountain'));
     assert.ok(griffinUnits.filter(u=>u.camp==='guard'&&u.type==='shoreBattery').length>=2);
     assert.ok(griffinUnits.filter(u=>u.camp==='guard'&&['warship','destroyer'].includes(u.type)).length>=3);
-    assert.equal(await page.locator('.griffin-preview [data-cell="5,4"][data-water]').count(),1,'South tower is offshore');
+    assert.equal(await page.locator('.griffin-preview [data-cell="7,0"]').count(),1);
+    assert.equal(await page.locator('.griffin-preview [data-cell="7,0"][data-water]').count(),0,'the replacement river-mouth foundation stands on the north bank');
+    assert.ok(GRIFFIN_TOWER_SITES.every(site=>site.surface==='land'),'no water tower remains');
     await page.locator('.brief-art').evaluate(img=>img.decode());
     for (const url of assets) {
         assert.doesNotMatch(url,/\/js\/main\.js|\/campaign\/runtime\/|\/content\/irisBlood\/iris-14\.js|\/assets\/(?:pixi|game-)/);
@@ -69,6 +71,12 @@ try {
     await page.mouse.move(4,4);
     await page.screenshot({path:'.tmp-iris/iris14-desktop-opening.png'});
     await skipGriffinPrologue(page);
+    await page.locator('#campaignObjectiveHud:not([hidden])').click();
+    const secondary=page.locator('#missionGroups [data-kind="secondary"] .mission-entry');
+    assert.equal(await secondary.count(),1);
+    assert.equal(await secondary.locator('h4').textContent(),'解围佩特拉炮阵');
+    assert.equal(await secondary.locator('p').textContent(),'摧毁东边海岸的近卫军岸防设施，以使卡托能够利用佩特拉的炮兵部队为您提供支援。');
+    await page.locator('#missionClose').click();
     await page.waitForFunction(()=>document.getElementById('gameWrapper').style.display!=='none' &&
         !document.querySelector('.iris-theatre'));
     assert.deepEqual(await page.evaluate(async()=>{

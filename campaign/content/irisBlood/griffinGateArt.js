@@ -21,8 +21,39 @@ const polygon=(c,points)=>{
 function ellipse(c,x,y,rx,ry) {
     c.beginPath();c.ellipse(x,y,rx,ry,0,0,TAU);
 }
-function stroke(c,color,width) {c.strokeStyle=color;c.lineWidth=width;c.stroke();}
+function stroke(c,color,width,path) {
+    c.strokeStyle=color;c.lineWidth=width;
+    if(path)c.stroke(path);else c.stroke();
+}
 function paint(c,color) {c.fillStyle=color;c.fill();}
+
+// Local world-space art tiles. Never cache a camera transform: the stage
+// can still zoom or pan freely while all canvas pixels remain in map space.
+export function makeGriffinArtwork(left,top,right,bottom,paintArtwork,scale=2) {
+    const x=Math.floor(left),y=Math.floor(top);
+    const width=Math.ceil(right)-x,height=Math.ceil(bottom)-y;
+    if(!(width>0&&height>0))return null;
+    let bitmap;
+    if(typeof OffscreenCanvas==='function')bitmap=new OffscreenCanvas(width*scale,height*scale);
+    else if(typeof document!=='undefined') {
+        bitmap=document.createElement('canvas');bitmap.width=width*scale;bitmap.height=height*scale;
+    }
+    const c=bitmap?.getContext('2d');
+    if(!c)return null;
+    c.setTransform(scale,0,0,scale,-x*scale,-y*scale);
+    paintArtwork(c);
+    // An immutable image avoids re-snapshotting the backing canvas on paint.
+    return {bitmap:bitmap.transferToImageBitmap?.()??bitmap,x,y,width,height};
+}
+
+export function paintGriffinArtwork(c,art,x=0,y=0) {
+    if(!art)return false;
+    c.drawImage(art.bitmap,x+art.x,y+art.y,art.width,art.height);
+    return true;
+}
+
+const scanX=.94,scanY=Math.sqrt(1-scanX*scanX);
+const wardGradients=new WeakMap();
 
 export function buildGateEnvelope(tiles) {
     if (!tiles.length) return [];
@@ -31,7 +62,15 @@ export function buildGateEnvelope(tiles) {
         const xs=loop.map(p=>p.x), ys=loop.map(p=>p.y);
         const left=Math.min(...xs),right=Math.max(...xs), top=Math.min(...ys),bottom=Math.max(...ys);
         const x=(left+right)/2, y=(top+bottom)/2;
-        return {loop,x,y,left,right,top,bottom};
+        let scanMin=Infinity,scanMax=-Infinity;
+        for(const p of loop) {
+            const scan=scanX*p.x+scanY*p.y;
+            scanMin=Math.min(scanMin,scan);scanMax=Math.max(scanMax,scan);
+        }
+        const path=typeof Path2D==='function'?new Path2D():null;
+        if(path)pathFrom(path,loop);
+        return {loop,x,y,left,right,top,bottom,scanMin,scanMax,path,
+            revealRadius:Math.hypot((right-left)*.5,(bottom-top)*.5)+12};
     });
 }
 
@@ -96,18 +135,47 @@ export function drawGriffinEnergy(c,routes,{quiet,now,start,gain}) {
     return ripples;
 }
 
+function traceRegion(c,region) {
+    c.beginPath();
+    pathFrom(c,region.loop);
+}
+
+function wardBed(c,region) {
+    let gradientByContext=wardGradients.get(region);
+    if(!gradientByContext)wardGradients.set(region,gradientByContext=new WeakMap());
+    let bed=gradientByContext.get(c);
+    if(!bed) {
+        const {x,top,bottom}=region;
+        bed=c.createLinearGradient(x,top,x,bottom);
+        bed.addColorStop(0,'#1455a635');bed.addColorStop(.68,'#48acff25');bed.addColorStop(1,'#0e418441');
+        gradientByContext.set(c,bed);
+    }
+    c.fillStyle=bed;
+    if(region.path)c.fill(region.path);
+    else {traceRegion(c,region);c.fill();}
+}
+
+function wardEdge(c,region) {
+    const {path}=region;
+    if(!path)traceRegion(c,region);
+    stroke(c,'#0d255ad6',7.7,path);
+    stroke(c,'#448de5ec',4.7,path);
+    stroke(c,'#89ddfff0',2.5,path);
+    stroke(c,'#e2f8fff5',1.05,path);
+}
+
 // Keep the actual invulnerable cells apparent without drawing a canopy.
 // One broad low-level scan is synchronized across the exact protected areas.
 export function drawShieldFootprint(c,envelopes,strength,progress,{quiet,now,start,closed,ripples=[]}) {
     if (!strength||!envelopes.length) return;
-    const nx=.94,ny=Math.sqrt(1-nx*nx),soft=65;
+    const nx=scanX,ny=scanY,soft=65;
     const elapsed=Math.max(0,now-start);
     const time=elapsed%3600;
     let band=null;
     if(closed&&!quiet&&progress>=1&&time<1640) {
         let lower=Infinity,upper=-Infinity;
-        for(const {loop} of envelopes)for(const {x,y} of loop) {
-            const p=nx*x+ny*y;lower=Math.min(lower,p);upper=Math.max(upper,p);
+        for(const {scanMin,scanMax} of envelopes) {
+            lower=Math.min(lower,scanMin);upper=Math.max(upper,scanMax);
         }
         const center=lower-soft+(upper-lower+2*soft)*ease(time/1640);
         band=c.createLinearGradient(nx*(center-soft),ny*(center-soft),nx*(center+soft),ny*(center+soft));
@@ -118,25 +186,24 @@ export function drawShieldFootprint(c,envelopes,strength,progress,{quiet,now,sta
     c.save();
     c.lineJoin='round';
     for(const region of envelopes) {
-        const {loop,x,y,left,right,top,bottom}=region;
+        const {path,x,y,left,right,top,bottom,revealRadius}=region;
         c.save();
-        if (progress<1) {
-            // The first draft blooms outward from the emitter; it does not
-            // suggest protection on a neighboring unprotected tile.
-            c.beginPath();
-            const radii=Math.hypot((right-left)*.5,(bottom-top)*.5)+12;
-            c.arc(x,y,radii*progress,0,TAU);c.clip();
+        if(progress<1) {
+            c.beginPath();c.arc(x,y,revealRadius*progress,0,TAU);c.clip();
         }
         c.globalAlpha*=strength;
-        c.beginPath();pathFrom(c,loop);
-        const bed=c.createLinearGradient(x,top,x,bottom);
-        bed.addColorStop(0,'#1455a635');bed.addColorStop(.68,'#48acff25');bed.addColorStop(1,'#0e418441');
-        paint(c,bed);
-        if(band) paint(c,band); // same exact polygon as the invulnerability footprint
+        wardBed(c,region);
+        if(band) {
+            c.fillStyle=band;
+            if(path)c.fill(path);
+            else {traceRegion(c,region);c.fill();}
+        }
         // Clip the edge contact's spreading wave to its receiving ward only.
         // The separate global scan still reaches both zones once per cycle.
         if(!quiet&&ripples.length) {
-            c.save();c.clip();
+            c.save();
+            if(path)c.clip(path);
+            else {traceRegion(c,region);c.clip();}
             for(const ripple of ripples) {
                 const {at,progress:p}=ripple;
                 if(at.ward!==region)continue;
@@ -148,45 +215,35 @@ export function drawShieldFootprint(c,envelopes,strength,progress,{quiet,now,sta
                 c.restore();
             }
             c.restore();
-            c.beginPath();pathFrom(c,loop);
         }
-        stroke(c,'#0d255ad6',7.7);
-        stroke(c,'#448de5ec',4.7);
-        stroke(c,'#89ddfff0',2.5);
-        stroke(c,'#e2f8fff5',1.05);
+        wardEdge(c,region);
         c.restore();
     }
     c.restore();
 }
 
-// Vacant foundations are plain ground, not a second target or a hint text.
-// Keep them navigationally distinct from a playable tile's ordinary outline.
-export function drawTowerFoundation(c,tile) {
-    c.save();c.translate(tile.x,tile.y);c.lineJoin='round';
-    const water=isWaterTile(tile);
+function placeFoundation(c,water) {
+    c.lineJoin='round';
     polygon(c,[[-13,-1],[-8,-7],[8,-7],[13,-1],[8,6],[-8,6]]);
     paint(c,water?'#192d466b':'#665b694c');stroke(c,water?'#7097ac66':'#7a718273',1.4);
     c.beginPath();c.moveTo(-7,0);c.lineTo(7,0);
     stroke(c,water?'#7f9ba864':'#ae9c9859',.75);
-    c.restore();
 }
 
-// The towers are installations, not styled soldier counters. The lower tier
-// sits on its tile, including the caisson beneath the fixed water tower.
-export function drawGateTower(c,tower,index,{closed,now,quiet,hit,repair,spawn}) {
-    const tile=tower.tile;
-    if (!tile) return;
+const foundationArt=new Map();
+const towerArt=new Map();
+let towerGlow,towerBracket,towerCrystal;
+
+// Vacant foundations are plain ground, not a second target or a hint text.
+export function drawTowerFoundation(c,tile) {
     const water=isWaterTile(tile);
-    const active=closed&&tower.hp>0;
-    c.save();c.translate(tile.x,tile.y);
-    c.lineJoin='round';c.lineCap='round';
-    if(active&&spawn>0) {
-        const progress=1-spawn,r=10+19*ease(progress);
-        c.save();c.globalAlpha*=Math.min(1,1.45*spawn)*ease(Math.min(1,progress*5));
-        ellipse(c,0,10,r,r*.37);paint(c,'#325b9a47');stroke(c,'#8bdcfea9',1.1+2*spawn);
-        ellipse(c,0,10,r*.73,r*.30);stroke(c,'#d3f8ffa5',.9);
-        c.restore();
-    }
+    if(!foundationArt.has(water))
+        foundationArt.set(water,makeGriffinArtwork(-15,-10,15,8,c=>placeFoundation(c,water)));
+    if(paintGriffinArtwork(c,foundationArt.get(water),tile.x,tile.y))return;
+    c.save();c.translate(tile.x,tile.y);placeFoundation(c,water);c.restore();
+}
+
+function paintTowerBase(c,water,active) {
     ellipse(c,1,14,water?24:23,water?9:7);paint(c,water?'#101c38a8':'#10162965');
     if (water) {
         for (const [r,w] of [[24,2],[28,.85]]) {
@@ -197,25 +254,83 @@ export function drawGateTower(c,tower,index,{closed,now,quiet,hit,repair,spawn})
     paint(c,'#213046');stroke(c,'#152339',2.2);
     polygon(c,[[-21,4],[-15,-5],[15,-5],[21,4],[13,12],[-13,12]]);
     paint(c,active?'#486487':'#495056');stroke(c,active?'#a5ccda':'#999889',1.2);
+}
+
+function paintTowerCore(c) {
+    polygon(c,[[-12,1],[-10,-27],[-5,-29],[5,-29],[10,-27],[12,1],[6,8],[-6,8]]);
+    const metal=c.createLinearGradient(-12,0,12,0);
+    metal.addColorStop(0,'#a5c3d1');metal.addColorStop(.31,'#456384');metal.addColorStop(.54,'#253e62');
+    metal.addColorStop(.83,'#477fad');metal.addColorStop(1,'#bedcf2');
+    paint(c,metal);stroke(c,'#122542',2);
+    polygon(c,[[-7,2],[-6,-16],[0,-20],[6,-16],[7,2],[0,4]]);
+    paint(c,'#152b51');stroke(c,'#a8b7bf',.8);
+    c.beginPath();c.moveTo(0,-14);c.lineTo(0,2);stroke(c,'#72ceff',1.5);
+}
+
+function paintTowerGlow(c,z,repair,hit) {
+    const glow=c.createRadialGradient(0,-35+z,0,0,-35+z,23+8*repair+10*hit);
+    glow.addColorStop(0,'#defcffde');glow.addColorStop(.33,'#44c6ffc1');glow.addColorStop(1,'#2377ff00');
+    c.fillStyle=glow;c.fillRect(-33,-70,66,69);
+}
+
+function paintTowerBracket(c) {
+    polygon(c,[[-13,-26],[-8,-22],[8,-22],[13,-26],[8,-29],[-8,-29]]);
+    paint(c,'#5d84a3');stroke(c,'#c9e1e9',1);
+}
+
+function paintTowerCrystal(c,z) {
+    polygon(c,[[0,-44+z],[8,-35+z],[0,-26+z],[-8,-35+z]]);
+    paint(c,'#279cf0');stroke(c,'#c7fcff',1.35);
+    polygon(c,[[0,-43+z],[1,-35+z],[0,-27+z],[-4,-36+z]]);
+    paint(c,'#c5faff');
+}
+
+function towerArtwork(left,top,right,bottom,paintPart) {
+    return makeGriffinArtwork(left,top,right,bottom,c=>{
+        c.lineJoin='round';c.lineCap='round';paintPart(c);
+    });
+}
+
+function paintSteadyTower(c,tile,water,z) {
+    if(!towerArt.has(water))towerArt.set(water,towerArtwork(-31,-33,31,26,c=>{
+        paintTowerBase(c,water,true);paintTowerCore(c);
+    }));
+    if(towerGlow===undefined)towerGlow=towerArtwork(-25,-60,25,-10,c=>paintTowerGlow(c,0,0,0));
+    if(towerBracket===undefined)towerBracket=towerArtwork(-15,-31,15,-20,paintTowerBracket);
+    if(towerCrystal===undefined)towerCrystal=towerArtwork(-10,-46,10,-24,c=>paintTowerCrystal(c,0));
+    const body=towerArt.get(water);
+    if(!body||!towerGlow||!towerBracket||!towerCrystal)return false;
+    paintGriffinArtwork(c,body,tile.x,tile.y);
+    paintGriffinArtwork(c,towerGlow,tile.x,tile.y+z);
+    paintGriffinArtwork(c,towerBracket,tile.x,tile.y);
+    paintGriffinArtwork(c,towerCrystal,tile.x,tile.y+z);
+    return true;
+}
+
+// The towers are installations, not styled soldier counters. The lower tier
+// sits on its tile, including the caisson beneath the fixed water tower.
+export function drawGateTower(c,tower,index,{closed,now,quiet,hit,repair,spawn}) {
+    const tile=tower.tile;
+    if (!tile) return;
+    const water=isWaterTile(tile);
+    const active=closed&&tower.hp>0;
+    const z=quiet?0:Math.sin(now/355+index*.72)*2;
+    if(active&&!spawn&&!hit&&!repair&&c.globalAlpha===1&&paintSteadyTower(c,tile,water,z))return;
+    c.save();c.translate(tile.x,tile.y);
+    c.lineJoin='round';c.lineCap='round';
+    if(active&&spawn>0) {
+        const progress=1-spawn,r=10+19*ease(progress);
+        c.save();c.globalAlpha*=Math.min(1,1.45*spawn)*ease(Math.min(1,progress*5));
+        ellipse(c,0,10,r,r*.37);paint(c,'#325b9a47');stroke(c,'#8bdcfea9',1.1+2*spawn);
+        ellipse(c,0,10,r*.73,r*.30);stroke(c,'#d3f8ffa5',.9);
+        c.restore();
+    }
+    paintTowerBase(c,water,active);
     if (active) {
-        polygon(c,[[-12,1],[-10,-27],[-5,-29],[5,-29],[10,-27],[12,1],[6,8],[-6,8]]);
-        const metal=c.createLinearGradient(-12,0,12,0);
-        metal.addColorStop(0,'#a5c3d1');metal.addColorStop(.31,'#456384');metal.addColorStop(.54,'#253e62');
-        metal.addColorStop(.83,'#477fad');metal.addColorStop(1,'#bedcf2');
-        paint(c,metal);stroke(c,'#122542',2);
-        polygon(c,[[-7,2],[-6,-16],[0,-20],[6,-16],[7,2],[0,4]]);
-        paint(c,'#152b51');stroke(c,'#a8b7bf',.8);
-        c.beginPath();c.moveTo(0,-14);c.lineTo(0,2);stroke(c,'#72ceff',1.5);
-        const z=quiet?0:Math.sin(now/355+index*.72)*2;
-        const glow=c.createRadialGradient(0,-35+z,0,0,-35+z,23+8*repair+10*hit);
-        glow.addColorStop(0,'#defcffde');glow.addColorStop(.33,'#44c6ffc1');glow.addColorStop(1,'#2377ff00');
-        c.fillStyle=glow;c.fillRect(-33,-70,66,69);
-        polygon(c,[[-13,-26],[-8,-22],[8,-22],[13,-26],[8,-29],[-8,-29]]);
-        paint(c,'#5d84a3');stroke(c,'#c9e1e9',1);
-        polygon(c,[[0,-44+z],[8,-35+z],[0,-26+z],[-8,-35+z]]);
-        paint(c,'#279cf0');stroke(c,'#c7fcff',1.35);
-        polygon(c,[[0,-43+z],[1,-35+z],[0,-27+z],[-4,-36+z]]);
-        paint(c,'#c5faff');
+        paintTowerCore(c);
+        paintTowerGlow(c,z,repair,hit);
+        paintTowerBracket(c);
+        paintTowerCrystal(c,z);
         if (hit>0) {
             c.save();c.globalAlpha*=hit*.78;
             for(let i=0;i<6;i++) {
@@ -247,7 +362,5 @@ export function drawGateTower(c,tower,index,{closed,now,quiet,hit,repair,spawn})
             c.restore();
         }
     }
-    // Native map places paint the active site name in the ordinary font.
-    // There is no duplicate plaque, label text, or replacement status badge.
     c.restore();
 }

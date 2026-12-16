@@ -4359,6 +4359,42 @@ export function getCommanderPennantCrop(imageWidth, imageHeight) {
     return { x: (imageWidth - size) / 2, y: 0, width: size, height: size };
 }
 
+// Fixed portrait crop and ribbon are expensive to clip from the full-size
+// image every time the camera pans. The sprite retains the exact contour,
+// sampling density, and gold trim without touching deployment animation.
+const _griffinPennantSprites=new WeakMap();
+function _griffinPennantSprite(image,crop,width,height,cutIn,pointExtend) {
+    let variants=_griffinPennantSprites.get(image);
+    if(!variants)_griffinPennantSprites.set(image,variants=new Map());
+    const key=width+'|'+height;
+    const cached=variants.get(key);
+    if(cached)return cached;
+    const pad=1,ratio=4,w=width+pad*2,h=height+pointExtend+pad*2;
+    const canvas=typeof OffscreenCanvas==='function'
+        ?new OffscreenCanvas(Math.ceil(w*ratio),Math.ceil(h*ratio))
+        :document.createElement('canvas');
+    if(typeof OffscreenCanvas!=='function') {
+        canvas.width=Math.ceil(w*ratio);canvas.height=Math.ceil(h*ratio);
+    }
+    const c=canvas.getContext('2d');
+    if(!c)return null;
+    c.setTransform(canvas.width/w,0,0,canvas.height/h,pad*canvas.width/w,pad*canvas.height/h);
+    c.imageSmoothingQuality='high';
+    c.save();
+    c.beginPath();
+    c.moveTo(0,0);c.lineTo(width,0);c.lineTo(width,height-cutIn);
+    c.lineTo(width/2,height+pointExtend);c.lineTo(0,height-cutIn);
+    c.closePath();c.clip();
+    c.drawImage(image,crop.x,crop.y,crop.width,crop.height,0,0,width,height);
+    c.restore();
+    c.beginPath();
+    c.moveTo(0,height-cutIn);c.lineTo(width/2,height+pointExtend);c.lineTo(width,height-cutIn);
+    c.lineWidth=.8;c.strokeStyle='#e0b840';c.stroke();
+    const sprite={image:canvas.transferToImageBitmap?.()||canvas,w,h,pad};
+    variants.set(key,sprite);
+    return sprite;
+}
+
 function drawCommanderPennants() {
     const viewingCamp = getViewingCamp();
     for (const tile of gameState.tiles) {
@@ -4396,6 +4432,16 @@ function drawCommanderPennants() {
         const pointExtend = 7 * scale;
         const pX = vx - pw / 2;
         const pY = vy - ph - 14;
+        if (gameState.scenarioId==='iris-14' && appearT===1) {
+            const sprite=_griffinPennantSprite(portrait,crop,pw,ph,cutIn,pointExtend);
+            if(sprite) {
+                const alpha=ctx.globalAlpha;
+                if(alpha!==1)ctx.globalAlpha=1;
+                ctx.drawImage(sprite.image,pX-sprite.pad,pY-sprite.pad,sprite.w,sprite.h);
+                if(alpha!==1)ctx.globalAlpha=alpha;
+                continue;
+            }
+        }
 
         // 裁剪源图顶部方形区域（折中：头肩半身）
         const sx = crop.x;
