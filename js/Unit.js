@@ -1303,9 +1303,9 @@ export class Unit {
 
     // 单位死亡统一出口：将领效果清除、离场、击杀计数、阵亡特效
     // （殉道者自爆的自毁也走这里，保证 commanderP1/P2/P3 引用被清除）
-    destroy(attackerUnit = null, sourceCampKey = null) {
-        if (campaignDodgesAttack(_gameState, this.tile, this)
-            || ((attackerUnit || sourceCampKey) && campaignProtected(_gameState, this.tile, this))) return false;
+    destroy(attackerUnit = null, sourceCampKey = null, { force = false } = {}) {
+        if (!force && (campaignDodgesAttack(_gameState, this.tile, this)
+            || ((attackerUnit || sourceCampKey) && campaignProtected(_gameState, this.tile, this)))) return false;
         const log = _logMessage;
         if (this._campaignDeathEmitted) return;
         this._campaignDeathEmitted = true;

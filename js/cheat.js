@@ -1,4 +1,4 @@
-import { gameState, notify, updateUI, logMessage } from './state.js';
+import { gameState, notify, updateUI, logMessage, clearselection } from './state.js';
 import { isNetworkGame } from './network.js';
 import { triggerVictoryEffect } from './gameLogic.js';
 import { campaignForceWin } from './campaignController.js';
@@ -136,9 +136,13 @@ function exec(cmd) {
 
     switch (op) {
         case '/kill':
-            if (!unit) { notify('请先选中一个单位', 'error'); break; }
-            unit.hp = 0;
-            unit.tile.unit = null;
+            if (!unit || unit.hp <= 0 || unit.tile?.unit !== unit) { notify('请先选中一个单位', 'error'); break; }
+            if (active) toggle();
+            // Cheat removal bypasses shields, not the game's death event and cleanup.
+            unit.destroy(null, null, { force: true });
+            clearselection();
+            updateAllFogOfWar(gameState);
+            updateUI();
             notify(`已击杀 ${unit.camp.name} ${unit.config.name}`);
             break;
 

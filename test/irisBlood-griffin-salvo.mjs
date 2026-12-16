@@ -263,6 +263,32 @@ try {
         battery.applyDamage(9999,{source:'true',attacker:king});
         return [s.objectiveStates.relief,s._campaignCombat.skill.action(king),!!s._campaignSequence];
     }),['failed',null,false],'no reward or dialogue without Cato');
+    // Exercise the real console and inspection input, not a synthetic death event.
+    await reload();
+    const batteryPoint=await page.evaluate(async()=>{
+        const {getBoardCamera}=await import('/js/boardCamera.js');
+        const {on}=await import('/js/eventBus.js');
+        const battery=s._griffinGate.sites.reliefBattery.unit;
+        const point=getBoardCamera(s).project(battery.tile.x,battery.tile.y);
+        const rect=document.getElementById('gameCanvas').getBoundingClientRect();
+        const deaths=[];
+        on('match:unitKilled',event=>{if(event.unitId===battery.id)deaths.push(event);});
+        window.killQa={battery,deaths};
+        return [rect.left+point.x*rect.width/1000,rect.top+point.y*rect.height/750];
+    });
+    await page.mouse.click(...batteryPoint);
+    await page.waitForFunction(()=>s.selectedUnit===killQa.battery);
+    await page.keyboard.press('Control+Backquote');
+    await page.locator('#cheatInput').fill('/kill');
+    await page.locator('#cheatInput').press('Enter');
+    await page.locator('#cheatInput').waitFor({state:'hidden'});
+    await read(['petra-salvo-1','petra-salvo-2','petra-salvo-3']);
+    await idle();
+    assert.deepEqual(await page.evaluate(()=>{
+        const adrian=s.tiles.find(t=>t.unit?.id==='adrian').unit;
+        return [killQa.battery.hp,killQa.battery.tile.unit,killQa.deaths.length,s.objectiveStates.relief,
+            s._campaignCombat.skill.action(adrian)?.canUse];
+    }),[0,null,1,'completed',true],'/kill must complete the real relief flow exactly once');
     assert.deepEqual(errors,[]);
     console.log('Griffin Gate: relief quest, actual naval kill, native fixed +3 round resupply at cap one, allied fallback, single tutorial, salvo, ward and Cato verified.');
 } catch(error) {console.error(error.message);throw error;}
