@@ -16,11 +16,19 @@ try {
         const draw=crypto.getRandomValues.bind(crypto);
         crypto.getRandomValues=v=>v instanceof Uint32Array && v.length===1?v.fill(7):draw(v);
     });
-    await page.goto(vite.resolvedUrls.local[0]+'iris-blood?stage=iris-14',{waitUntil:'domcontentloaded'});
-    await page.locator('.iris-theatre[data-scene="griffin-gate"] .skip').click();
-    await page.evaluate(async()=>{window.s=(await import('/js/state.js')).gameState;});
     const idle=()=>page.waitForFunction(()=>s._griffinGate&&!s._campaignSequence&&!s._campaignInputLock);
-    await idle();
+    const reload=async()=>{
+        await page.goto(vite.resolvedUrls.local[0]+'iris-blood?stage=iris-14',{waitUntil:'domcontentloaded'});
+        await page.locator('.iris-theatre[data-scene="griffin-gate"] .skip').click();
+        await page.evaluate(async()=>{window.s=(await import('/js/state.js')).gameState;});
+        await idle();
+    };
+    await reload();
+    await page.locator('#campaignObjectiveHud').click();
+    const relief=page.locator('.mission-group[data-kind="secondary"] [data-objective="relief"]');
+    assert.match(await relief.innerText(),/东岸炮台.*每 3 个王军回合.*不累积/);
+    assert.equal(await relief.locator('.mission-reward').count(),0,'artillery is not a star');
+    await page.locator('#missionClose').click();
     await page.evaluate(async()=>{
         const {getBoardCamera}=await import('/js/boardCamera.js');
         const {pickPetraTargets}=await import('/campaign/content/irisBlood/griffinPetraSalvo.js');
@@ -54,36 +62,32 @@ try {
         check(!nextVolley.includes(tower)&&nextVolley.includes(anotherTower),'next volley must reserve the remaining live tower');
         anotherTower._campaignStructure.hp=0;
         check(pickPetraTargets([...mixed,anotherTower],effective,firstIndex).every(t=>t.guard),'destroyed tower affected later reserves');
-        const charge=()=>{
-            victim.hp=victim.maxHp;
-            while(skill.charge<450) {
-                const before=skill.charge;
-                victim.applyDamage(Math.min(450-before,victim.maxHp-1),{source:'true',attacker:enemy});
-                check(skill.charge>before,'hostile HP loss not counted');
+        const battery=at('guard-bridge-battery');
+        const takeLosses=()=>{
+            for(let lost=0;lost<500;) {
+                victim.hp=victim.maxHp;
+                victim.applyDamage(victim.maxHp-1,{source:'true',attacker:enemy});
+                check(victim.hp<victim.maxHp,'loss fixture did not take damage');
+                lost+=victim.maxHp-victim.hp;
                 victim.hp=victim.maxHp;
             }
         };
-        victim._shield=40;victim._shieldTurns=1;
-        victim.applyDamage(40,{source:'ranged',attacker:enemy});
-        victim.applyDamage(18,{source:'true',attacker:king});
-        victim.applyDamage(20,{source:'true',attacker:cato});
-        cato.applyDamage(5,{source:'true',attacker:enemy});
-        check(skill.charge===0,'shield or friendly damage credited');
-        const expendable=at('crown-center-screen');
-        expendable.hp=7;
-        expendable.applyDamage(300,{source:'true',attacker:enemy});
-        check(skill.charge===7,'overkill');
-        const {attackUnit}=await import('/js/gameLogic.js');
-        const home=enemy.tile,rifle=at('crown-center-rider'),prior=rifle.hp;
-        home.unit=null;enemy.tile=s.tileMap.get('-7,1');enemy.tile.unit=enemy;
-        s.currentCamp=s.factions.guard;enemy.canAct=true;
-        attackUnit(enemy,rifle,{forAiAction:true,holdPosition:true});
-        s.currentCamp=s.factions.crown;
-        check(prior>rifle.hp && skill.charge===7+prior-rifle.hp,'normal attack attribution');
-        enemy.tile.unit=null;enemy.tile=home;home.unit=enemy;
-        charge();
-        victim.applyDamage(50,{source:'true',attacker:enemy});
-        check(skill.charge===450,'stockpiling');
+        takeLosses();
+        check(s.objectiveStates.relief==='active'&&skill.isSuppressor(battery),'missing side objective');
+        check(!skill.action(king).canUse && skill.action(king).reason.includes('东岸炮台'),'old damage unlock');
+        check(!campaignProtected(s,battery.tile,battery),'battery must be vulnerable in stage one');
+        const other=at('guard-north-battery');
+        other.applyDamage(9999,{source:'true',attacker:king});
+        check(s.objectiveStates.relief==='active'&&!skill.action(king).canUse,'wrong battery completed objective');
+        const {getAttackableTiles,attackUnit}=await import('/js/gameLogic.js');
+        const ship=at('crown-river-cruiser'),river=s.tileMap.get('2,4');
+        check(!river.unit&&!river._campaignStructure,'occupied firing fixture');
+        ship.tile.unit=null;
+        ship.tile=river;river.unit=ship;
+        battery.hp=1;
+        check(getAttackableTiles(ship).includes(battery.tile),'Crown ship cannot engage the east battery');
+        attackUnit(ship,battery,{holdPosition:true});
+        check(!battery.hp && s.objectiveStates.relief==='completed','no reward from real naval attack');
         const [west,...others]=gate.towers;
         for(const tower of others)withCampaignCombatAction(s,'attack',()=>
             damageCampaignStructure(s,tower.tile,999,{sourceCampKey:'crown'}));
@@ -112,7 +116,7 @@ try {
             check(isResolvedTargetingCandidate(p,gate.towerSites.find(t=>t.sector==='river').tile),'river missing');
             check(!isResolvedTargetingCandidate(p,cato.tile),'south bank selectable');
         };
-        window.a={skill,point,validate,charge,king,cato,west,gate,enemy,enemyHp,victim,hp,start:hp(),
+        window.a={skill,point,validate,takeLosses,king,cato,west,gate,enemy,enemyHp,victim,hp,start:hp(),
             marker:[king.canAct,king.remainingMP,cato.canAct,cato.remainingMP],empty:s.tileMap.get('-7,0')};
     });
     const read=async cuts=>{
@@ -127,35 +131,131 @@ try {
     await click('king');
     await controls.click();
     await page.evaluate(()=>a.validate());
+    await page.evaluate(async()=>{
+        const {ctx}=await import('/js/canvasRuntime.js');
+        const stroke=ctx.stroke,fill=ctx.fill;
+        const strokes=[],fills=[];
+        ctx.stroke=function(...args){
+            strokes.push([this.strokeStyle,this.lineWidth,this.shadowBlur]);
+            return stroke.apply(this,args);
+        };
+        ctx.fill=function(...args){fills.push(this.fillStyle);return fill.apply(this,args);};
+        window.aimTrace={strokes,fills,stop(){ctx.stroke=stroke;ctx.fill=fill;}};
+    });
+    await page.mouse.move(...await page.evaluate(()=>a.point(a.west.tile)));
+    await page.waitForFunction(()=>aimTrace.strokes.some(([color])=>color==='#fbd65e'));
+    const aim=await page.evaluate(()=>{
+        const {strokes,fills,stop}=aimTrace;
+        stop();
+        return {
+            hover:s.hoveredTile===a.west.tile,
+            center:strokes.filter(([color])=>color==='#fbd65e').length,
+            perimeter:strokes.some(([color,width,blur])=>color.startsWith('rgba(251, 214, 94, 0.7')
+                && Math.abs(width-1.6)<0.01 && blur===2),
+            wash:fills.includes('rgba(251, 214, 94, 0.08)'),
+            red:strokes.some(([color])=>color==='#ff704b'||color==='#ed5533')||fills.includes('rgba(219, 61, 29, 0.21)')
+        };
+    });
+    assert.ok(aim.hover&&aim.center>=6&&aim.perimeter&&aim.wash&&!aim.red,
+        `Petra aim should use a yellow attack-style reticle with a quiet footprint: ${JSON.stringify(aim)}`);
     await click('cato');
     assert.equal(await page.evaluate(()=>s.cardTargeting?.cardId),'campaign_skill');
     await page.keyboard.press('Escape');
-    assert.deepEqual(await page.evaluate(()=>[!!s.cardTargeting,a.skill.charge]),[false,450]);
+    assert.deepEqual(await page.evaluate(()=>[!!s.cardTargeting,a.skill.action(a.king).canUse]),[false,true]);
     await click('king');await controls.click();await click('west');
-    await page.waitForFunction(()=>a.skill.charge===0);
     await read(['wounded','passage','soldier','cover']);
     await idle();
     assert.equal(await page.evaluate(()=>a.enemy.hp<a.enemyHp),true,'second reserve should still hit the exposed guard');
-    assert.deepEqual(await page.evaluate(()=>[a.gate.closed,a.west.hp,a.skill.charge,a.hp(),a.king.canAct,
+    assert.deepEqual(await page.evaluate(()=>[a.gate.closed,a.west.hp,a.skill.action(a.king).canUse,a.hp(),a.king.canAct,
         a.king.remainingMP,a.cato.canAct,a.cato.remainingMP]),
-        [false,0,0,...await page.evaluate(()=>[a.start,...a.marker])]);
-    await page.evaluate(()=>{a.king.canAct=false;a.charge();});
-    assert.equal(await page.evaluate(()=>!!s._campaignSequence),false,'repeated first tutorial');
-    await click('king');await controls.click();
-    assert.equal(await page.evaluate(()=>s.cardTargeting?.cardId),'campaign_skill','after spending a royal order');
-    await click('empty');
-    assert.equal(await page.evaluate(()=>!!s.cardTargeting),false,'friendly-only area should still accept impact');
-    await page.waitForFunction(()=>a.skill.charge===0);
-    await idle();
-    assert.equal(await page.evaluate(()=>a.king.canAct),false,'spent royal action was reset');
+        [false,0,false,...await page.evaluate(()=>[a.start,...a.marker])]);
     assert.equal(await page.evaluate(()=>{
-        a.charge();
+        a.takeLosses();
+        a.skill.onUnitKilled('guard-bridge-battery');
+        a.skill.onCrownTurn();
+        a.skill.begin('adrian');
+        return !s.cardTargeting && !s._campaignSequence && !a.skill.action(a.king).canUse
+            && a.skill.action(a.king).reason==='第 4 个王军回合补给'
+            && s.objectiveStates.relief==='completed';
+    }),true,'losses or repeated deaths altered the first supply round');
+
+    // An incidental allied last hit still releases the reserve. Defer the
+    // tutorial until the player can give the order, even if Adrian has acted.
+    await reload();
+    await page.evaluate(async()=>{
+        const {endTurn}=await import('/js/gameLogic.js');
+        const {on}=await import('/js/eventBus.js');
+        const unit=id=>s.tiles.find(t=>t.unit?.id===id).unit;
+        const skill=s._campaignCombat.skill,king=unit('adrian');
+        const gate=s._griffinGate;
+        // Isolate the turn clock from raids or city captures, while keeping
+        // all round transitions in the real endTurn path.
+        const keep=['adrian','marcus','cato','petra-mill-screen','guard-bridge-battery','varo'];
+        for(const tile of s.tiles)if(tile.unit&&!keep.includes(tile.unit.id))tile.unit=null;
+        gate.sites.barracks.camp=s.factions.petra;
+        for(const site of [gate.sites.barracks,gate.sites.outwork])
+            site.installation.airCommandReadyRound={bombing:999,strafe:999};
+        let allies;
+        on('turn:started',({camp})=>{
+            if(camp===s.factions.crown)return;
+            if(camp===s.factions.guard)s.playerGold.guard=0;
+            for(const {unit} of s.tiles)if(unit?.camp===camp)unit.canAct=false;
+            if(camp===s.factions.petra&&!allies) {
+                unit('guard-bridge-battery').applyDamage(9999,{source:'true',attacker:unit('petra-mill-screen')});
+                allies=[gate.round,s.objectiveStates.relief,skill.action(king).canUse,
+                    !!document.querySelector('.iris-theatre[data-cut^="petra-salvo"]')];
+            }
+        });
+        window.a={skill,king,endTurn,gate,allies:()=>allies};
+    });
+    const turn=async n=>{
+        await page.evaluate(()=>{void a.endTurn({skipConfirmation:true});});
+        await page.waitForFunction(n=>a.gate.round===n&&s.currentCamp===s.factions.crown,n);
+    };
+    const reason=()=>page.evaluate(()=>a.skill.action(a.king).reason);
+    await turn(2);
+    assert.deepEqual(await page.evaluate(()=>a.allies()),[1,'completed',false,false]);
+    await read(['petra-salvo-1','petra-salvo-2','petra-salvo-3']);
+    await idle();
+    assert.equal(await reason(),'','allied relief was available at the next Crown turn');
+    for(const n of [3,4,5]) {
+        await turn(n);
+        await idle();
+        assert.equal(await reason(),'','stored cannon support vanished on turn '+n);
+    }
+    assert.equal(await page.evaluate(()=>{
+        a.king.canAct=false;
+        a.skill.begin('adrian');
+        if(s.cardTargeting?.cardId!=='campaign_skill')return false;
+        const empty=s.tiles.find(tile=>a.skill.canTarget(tile)&&
+            a.skill.area(tile).every(t=>!t._campaignStructure&&t.camp!==s.factions.guard));
+        if(!empty)return false;
+        a.skill.cast(empty);
+        return !s.cardTargeting && !!s._campaignSequence;
+    }),true,'friendly-only area should still accept impact');
+    await idle();
+    assert.deepEqual(await page.evaluate(()=>[a.king.canAct,a.skill.action(a.king).reason]),
+        [false,'第 7 个王军回合补给'],
+        'empty-zone cast did not preserve spent royal action or a full reserve stacked');
+    await turn(6);
+    await idle();
+    assert.equal(await reason(),'第 7 个王军回合补给','support replenished a turn early');
+    await turn(7);
+    await idle();
+    assert.equal(await reason(),'','support did not replenish on its fixed delivery round');
+    assert.equal(await page.locator('.iris-theatre[data-cut^="petra-salvo"]').count(),0,'support tutorial replayed');
+
+    await reload();
+    assert.deepEqual(await page.evaluate(()=>{
+        const unit=id=>s.tiles.find(t=>t.unit?.id===id).unit;
+        const cato=unit('cato'),battery=unit('guard-bridge-battery'),king=unit('adrian');
         // The first lethal hit can trigger the joint oath instead of killing Cato.
-        for(let i=0;i<10 && a.cato.hp>0;i++)a.cato.applyDamage(9999,{source:'true',attacker:a.enemy});
-        if(a.cato.hp>0)throw Error('Cato survived fixture');
-        return a.skill.action(a.king);
-    }),null,'Cato no longer present');
+        for(let i=0;i<10&&cato.hp>0;i++)cato.applyDamage(9999,{source:'true',attacker:battery});
+        if(cato.hp>0)throw Error('Cato survived fixture');
+        battery.applyDamage(9999,{source:'true',attacker:king});
+        return [s.objectiveStates.relief,s._campaignCombat.skill.action(king),!!s._campaignSequence];
+    }),['failed',null,false],'no reward or dialogue without Cato');
     assert.deepEqual(errors,[]);
-    console.log('Griffin Gate: actual HP, single tutorial, board selection, salvo, ward, independent actions and Cato verified.');
+    console.log('Griffin Gate: relief quest, actual naval kill, native fixed +3 round resupply at cap one, allied fallback, single tutorial, salvo, ward and Cato verified.');
 } catch(error) {console.error(error.message);throw error;}
 finally { await browser?.close();await vite.close(); }

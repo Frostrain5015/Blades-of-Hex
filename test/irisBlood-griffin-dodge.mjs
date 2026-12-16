@@ -155,7 +155,7 @@ try {
         defender._poison=null;
         return [covered.length,guardCity.hp,visibleDodge.length,gl.BURN_MS];
     });
-    assert.equal(probe[0],26);
+    assert.equal(probe[0],28);
     assert.equal(probe[1],600);
     await page.waitForTimeout(probe[3]+200);
     assert.ok(await page.evaluate(()=>wardAudit.defender.hp===wardAudit.guardHp && !wardAudit.defender._poison
@@ -178,7 +178,7 @@ try {
     });
     assert.deepEqual(open,[false,true,true,probe[2]]);
     assert.deepEqual(errors,[]);
-    console.log('✓ native ward dodge + shield cue: melee, artillery, strafe, bombing, lightning, poison/ticks, orbital, two air-view wards (26→7), no Crown immunity; actual damage after breach');
+    console.log('✓ native ward dodge + shield cue: melee, artillery, strafe, bombing, lightning, poison/ticks, orbital, two air-view wards (28→7), no Crown immunity; actual damage after breach');
 } finally {
     await browser?.close();
     await vite.close();

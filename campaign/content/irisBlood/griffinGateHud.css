@@ -5,7 +5,7 @@
 #campaignInfoBar:has(> #griffinShieldHud) > .campaign-info-section {display:none}
 #griffinShieldHud {
     display:grid;
-    grid-template-columns:repeat(3,minmax(0,1fr));
+    grid-template-columns:repeat(2,minmax(0,1fr));
     gap:clamp(2px,.46vw,7px);
     flex:1;
     min-width:0;

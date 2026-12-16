@@ -2,14 +2,14 @@ import { scenarioFromConfig } from '../../runtime/scenarioFromConfig.js';
 import { gameState } from '../../../js/state.js';
 import { DECK_COMPOSITION } from '../../../rules/constants.js';
 import { syncCityHpMirrors } from '../../../rules/citySiege.js';
-import { canonicalHexEdgeKey, isWaterTile } from '../../../rules/surfaces.js';
+import { isWaterTile, tileCoordinateKey } from '../../../rules/surfaces.js';
 import { createRng } from '../../../core/rng.js';
 import { IRIS_BLOOD_ID, IRIS_BLOOD_STORAGE_KEY } from './chronicle.js';
 import {
     griffinBoard,griffinUnits,griffinFactions,griffinStoryCommanders,griffinObjectives,
-    GRIFFIN_CITY_HP,GRIFFIN_SITES,GRIFFIN_TOWER_SITES,GRIFFIN_WALLS
+    GRIFFIN_BRIDGE_CELLS,GRIFFIN_CITY_HP,GRIFFIN_MINES,GRIFFIN_SITES,GRIFFIN_TOWER_SITES
 } from './griffinGateMap.js';
-import { GRIFFIN_PERSONAL_SHIELD, GRIFFIN_SPEED_ROUND, GRIFFIN_VARO_HP, griffinStars } from './griffinGateRules.js';
+import { GRIFFIN_PERSONAL_SHIELD, GRIFFIN_SPEED_ROUND, GRIFFIN_TOWER_COUNT, GRIFFIN_VARO_HP, griffinStars } from './griffinGateRules.js';
 import { createGriffinGateFlow } from './griffinGateFlow.js';
 import { prepareKing } from './royal.js';
 
@@ -50,8 +50,18 @@ export default {
             const j=state.rng.int(i+1);
             [state.cardDrawPile[i],state.cardDrawPile[j]]=[state.cardDrawPile[j],state.cardDrawPile[i]];
         }
-        state._campaignBlockedEdges=new Set(GRIFFIN_WALLS.map(([a,b])=>
-            canonicalHexEdgeKey(find({q:a[0],r:a[1]}),find({q:b[0],r:b[1]}))));
+        const bridge=GRIFFIN_BRIDGE_CELLS.map(find);
+        bridge.forEach((tile,i)=>{
+            if(isWaterTile(tile))tile._campaignBridgeLinks=new Set(
+                [bridge[i-1],bridge[i+1]].filter(Boolean).map(tileCoordinateKey));
+        });
+        for(const point of GRIFFIN_MINES) {
+            const tile=find(point);
+            if(!isWaterTile(tile)||tile.unit||tile.isPort)continue;
+            tile._minePlanted=true;
+            tile._mineCampKey=state.factions.guard.id;
+            tile._mineType='water';
+        }
         // Tower draws vary across retries, without shifting the deck,
         // ordinary combat, or any other scenario's deterministic RNG.
         const source=globalThis.crypto;
@@ -61,11 +71,11 @@ export default {
         const towerSites=GRIFFIN_TOWER_SITES.flatMap(site=>{
             const tile=find(site);
             if(!tile || tile.renderOnly===true || tile.playable===false || tile.unit || tile.isCity || tile.isUrban || tile.installation
-                || tile.fieldFortification || isWaterTile(tile)!==(site.sector==='river'))return [];
+                || tile.fieldFortification || tile._minePlanted || isWaterTile(tile)!==(site.surface==='water'))return [];
             tile._campaignReservedForTower=true;
             return [{...site,tile}];
         });
-        const towers=Array.from({length:3},(_,i)=>({
+        const towers=Array.from({length:GRIFFIN_TOWER_COUNT},(_,i)=>({
             id:'griffin-tower-'+(i+1),siteId:null,name:'供能塔',tile:null,hp:0,maxHp:0,camp:state.factions.guard,
             fieldFortification:{type:'flak',campKey:state.factions.guard.id,ownerKnown:true}
         }));
@@ -96,7 +106,7 @@ export default {
                 unit._shieldMax=GRIFFIN_PERSONAL_SHIELD;
             }
         }
-        state._griffinGate={towers,towerSites,towerRng,towerSeed,sites,boss,route:null,supplyLost:false,result:null,cheated:false};
+        state._griffinGate={towers,towerSites,towerRng,towerSeed,sites,boss,bridge,route:null,supplyLost:false,result:null,cheated:false};
         return built;
     },
     createFlow: api => createGriffinGateFlow(gameState,api)

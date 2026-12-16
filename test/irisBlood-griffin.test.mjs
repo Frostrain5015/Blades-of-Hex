@@ -2,14 +2,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createRng } from '../core/rng.js';
 import { getPlayableBoardCoordinates, isBoardCoordinatePlayable } from '../rules/boardLayout.js';
-import { canonicalHexEdgeKey, isLandTile } from '../rules/surfaces.js';
+import { isLandTile, isLandTravelTile } from '../rules/surfaces.js';
 import { isCoastalLandTile } from '../rules/naval.js';
 import { buildRiverTopology } from '../rules/hydrography.js';
-import { sharedHexEdgeSegmentKey, resolveMovementStep } from '../rules/movement.js';
+import { resolveMovementStep } from '../rules/movement.js';
 import { HEX_NEIGHBORS } from '../rules/hex.js';
 import { createDefaultLevel, normalizeLevel, validateLevel } from '../campaign/runtime/schema.js';
 import { griffinBoard,griffinFactions,griffinObjectives,griffinStoryCommanders,griffinUnits,
-    GRIFFIN_FERRY_CELLS,GRIFFIN_RAIDS,GRIFFIN_SALVO_BATTERIES,GRIFFIN_SITES,GRIFFIN_TOWER_SITES,GRIFFIN_WALLS,
+    GRIFFIN_BRIDGE_CELLS,GRIFFIN_MINES,GRIFFIN_FERRY_CELLS,GRIFFIN_RAIDS,GRIFFIN_SALVO_BATTERIES,GRIFFIN_SITES,GRIFFIN_TOWER_SITES,
     isGriffinSalvoCenter } from '../campaign/content/irisBlood/griffinGateMap.js';
 import { createGriffinClock,canAdvanceGriffin,griffinStars,persistedGriffinRoute,GRIFFIN_REQUIRED,chooseGriffinTowerSites }
     from '../campaign/content/irisBlood/griffinGateRules.js';
@@ -29,11 +29,11 @@ test('Stage 14 has exact ordinary borderless geometry, legal deployments, and au
         ...GRIFFIN_RAIDS.flatMap(raid=>[raid.spawn,raid.fallback])];
     assert.ok(coords.every(({q,r})=>isBoardCoordinatePlayable(griffinBoard,q,r)));
     const sites=GRIFFIN_TOWER_SITES;
-    assert.equal(sites.length,8);
-    assert.equal(new Set(sites.map(key)).size,8);
-    assert.equal(new Set(sites.map(t=>t.id)).size,8);
-    assert.deepEqual(sites.reduce((n,t)=>({...n,[t.sector]:(n[t.sector]||0)+1}),{}),{west:2,north:2,east:2,river:2});
-    assert.ok(sites.every(t=>t.maxHp===(t.sector==='river'?120:150)));
+    assert.equal(sites.length,6);
+    assert.equal(new Set(sites.map(key)).size,6);
+    assert.equal(new Set(sites.map(t=>t.id)).size,6);
+    assert.deepEqual(sites.reduce((n,t)=>({...n,[t.sector]:(n[t.sector]||0)+1}),{}),{west:2,north:2,river:2});
+    assert.ok(sites.every(t=>t.maxHp===220));
     assert.deepEqual(griffinBoard.cities.filter(city=>city.camp==='guard').map(city=>city.hp),[600,600,200]);
     const town=griffinBoard.cities.find(city=>key(city)===key(GRIFFIN_SITES.bayTown));
     const port=griffinBoard.ports.find(port=>key(port)===key(GRIFFIN_SITES.bayPort));
@@ -43,16 +43,16 @@ test('Stage 14 has exact ordinary borderless geometry, legal deployments, and au
     assert.deepEqual([port.landQ,port.landR],[town.q,town.r]);
     assert.ok(griffinBoard.surface.some(p=>key(p)===key(port)&&p.kind==='shallowWater'));
     const reserved=new Set([...Object.values(GRIFFIN_SITES),...griffinUnits,...griffinBoard.placeNames,
-        ...griffinBoard.fortifications,...GRIFFIN_RAIDS.flatMap(raid=>[raid.spawn,raid.fallback]),
+        ...griffinBoard.fortifications,...GRIFFIN_MINES,...GRIFFIN_BRIDGE_CELLS,...GRIFFIN_FERRY_CELLS,...GRIFFIN_RAIDS.flatMap(raid=>[raid.spawn,raid.fallback]),
         {q:2,r:-6},{q:3,r:-6},{q:7,r:5},{q:6,r:6},{q:0,r:4},{q:3,r:4}].map(key));
     assert.ok(sites.every(t=>!reserved.has(key(t))),'candidate sites must not overlap fixed placements, causeways or entry points');
-    assert.ok(sites.every(t=>griffinBoard.cities.every(city=>distance(t,city)>city.radius)),
+    assert.ok(sites.every(t=>griffinBoard.cities.every(city=>city.footprint ? !city.footprint.some(p=>key(p)===key(t)) : distance(t,city)>city.radius)),
         'no tower may be shielded by its own closed ward');
     const land=griffinUnits.filter(u=>u.camp==='crown'&&!u.storyCommander&&!['destroyer','warship'].includes(u.type));
     assert.deepEqual(land.reduce((n,u)=>({...n,[u.type]:n[u.type]+1}),{infantry:0,cavalry:0,archer:0}),
         {infantry:2,cavalry:2,archer:4});
     const guards=griffinUnits.filter(u=>u.camp==='guard'&&!u.storyCommander);
-    assert.equal(guards.length,19);
+    assert.equal(guards.length,20);
     assert.equal(guards.filter(u=>u.type==='destroyer'||u.type==='warship').length,3);
     const water=new Set(griffinBoard.surface.map(({q,r})=>q+','+r));
     const control=new Map(griffinBoard.cities.map(city=>[city.districtId,city.camp]));
@@ -76,34 +76,48 @@ test('Stage 14 has exact ordinary borderless geometry, legal deployments, and au
         }
         assert.equal(seen.size,group.length,'district is not connected: '+city.districtId);
     }
-    assert.ok(sites.every(t=>water.has(key(t))===(t.sector==='river')));
+    assert.ok(sites.every(t=>water.has(key(t))===(t.surface==='water')));
     assert.equal(griffinUnits.filter(u=>u.camp==='crown'&&['destroyer','warship'].includes(u.type)).length,3);
     for(const key of ['4,4','5,4','6,4','7,4','6,3','7,3','5,5','5,6'])assert.ok(water.has(key));
-    for(const key of ['4,3','5,3','2,5','-1,5'])assert.ok(!water.has(key));
-    assert.ok(GRIFFIN_FERRY_CELLS.every(p=>griffinBoard.surface.some(t=>key(t)===key(p)&&t.kind==='shallowWater')));
-    const topo=buildRiverTopology(griffinBoard.rivers,griffinBoard.crossings);
-    for(const [[aq,ar],[bq,br]] of [[[-2,-4],[-1,-4]],[[-1,-2],[0,-3]],[[0,0],[1,0]]]) {
-        const a={q:aq,r:ar}, b={q:bq,r:br};
-        assert.equal(topo.crossingsBySegment.get(sharedHexEdgeSegmentKey(a,b))?.[0]?.kind,'bridge');
-        assert.equal(resolveMovementStep('infantry',a,b,{riverTopology:topo}).drainRemaining,false);
+    for(const key of ['0,2','4,2','2,5','-1,5'])assert.ok(!water.has(key));
+    const depths=new Map(griffinBoard.surface.map(t=>[key(t),t.kind]));
+    const terrainKeys=new Set(getPlayableBoardCoordinates(griffinBoard).map(key));
+    for(const tile of griffinBoard.surface){
+        const touchesLand=HEX_NEIGHBORS.some(([q,r])=>{
+            const k=key({q:tile.q+q,r:tile.r+r});
+            return terrainKeys.has(k)&&!depths.has(k);
+        });
+        assert.equal(tile.kind,touchesLand||key(tile)==='1,3'?'shallowWater':'deepWater','shore depth at '+key(tile));
     }
-    assert.equal(GRIFFIN_WALLS.length,4);
+    assert.equal(depths.get('1,3'),'shallowWater','Petra ford pocket is shallow');
+    assert.ok([...depths.values()].includes('deepWater'),'interior water still exists');
+    assert.ok(GRIFFIN_FERRY_CELLS.every(p=>griffinBoard.surface.some(t=>key(t)===key(p)&&t.kind==='shallowWater')));
+    assert.deepEqual(GRIFFIN_BRIDGE_CELLS.map(key),['0,0','1,0','2,0','3,0']);
+    for(const tile of GRIFFIN_BRIDGE_CELLS.slice(1,-1))assert.ok(water.has(key(tile)),'bridge deck spans real water');
+    for(const tile of GRIFFIN_MINES)assert.ok(water.has(key(tile))&&!sites.some(site=>key(site)===key(tile)));
+    for(const p of ['-4,2','-4,3','-3,3','-2,3','-1,3','0,3','1,3','2,3','3,3','4,3','5,3'])assert.ok(water.has(p),'widened Yser lacks water at '+p);
+    const outwork=griffinBoard.cities.find(c=>key(c)===key(GRIFFIN_SITES.outwork));
+    assert.equal(outwork.footprint.length,21);
+    assert.ok(['-2,-4','-1,-3'].every(k=>outwork.footprint.some(t=>key(t)===k)));
+    assert.ok(outwork.footprint.every(p=>!water.has(key(p))));
+    const rider=griffinUnits.find(u=>u.id==='guard-south-rider');
+    assert.ok(outwork.footprint.some(t=>key(t)===key(rider)),'rider belongs inside the gate district');
 });
 
 test('same-turn tower destruction opens after the whole action; failed rounds restore the same sites',()=>{
-    const towers=GRIFFIN_TOWER_SITES.filter((spec,i)=>i===0||i===3||i===6).map(s=>({...s,hp:s.maxHp}));
+    const towers=[220,220].map(maxHp=>({maxHp,hp:maxHp}));
     const clock=createGriffinClock(towers);
     for(let n=1;n<=2;n++) {clock.beginRound();clock.endRound();}
     clock.beginRound();
     assert.equal(clock.view.round,3);
-    clock.damage(towers[0],150);clock.damage(towers[1],149);clock.damage(towers[2],120);
-    assert.deepEqual(towers.map(t=>t.hp),[0,1,0]);
+    clock.damage(towers[0],220);clock.damage(towers[1],219);
+    assert.deepEqual(towers.map(t=>t.hp),[0,1]);
     assert.equal(clock.finishAction(),null);
     clock.endRound();
-    assert.deepEqual(towers.map(t=>t.hp),[0,1,0]);
+    assert.deepEqual(towers.map(t=>t.hp),[0,1]);
     assert.equal(clock.damage(towers[1],100),0,'cannot destroy the last tower during guard turns');
     const fixed=towers.map(t=>t.id);
-    clock.beginRound();assert.deepEqual(towers.map(t=>t.hp),[150,150,120]);
+    clock.beginRound();assert.deepEqual(towers.map(t=>t.hp),[220,220]);
     assert.deepEqual(towers.map(t=>t.id),fixed);
     for(const tower of towers)clock.damage(tower,999);
     assert.equal(clock.view.closed,true,'same attack splash still sees the closed ward');
@@ -114,7 +128,7 @@ test('same-turn tower destruction opens after the whole action; failed rounds re
         clock.endRound();clock.beginRound();
         assert.equal(clock.view.closed,n===7);
     }
-    assert.deepEqual(towers.map(t=>t.hp),[150,150,120]);
+    assert.deepEqual(towers.map(t=>t.hp),[220,220]);
     for(const tower of towers)clock.damage(tower,999);
     assert.deepEqual(clock.finishAction(),{first:false,round:7,reopenRound:10});
     for(let n=8;n<=11;n++) {
@@ -126,7 +140,7 @@ test('same-turn tower destruction opens after the whole action; failed rounds re
 
 test('the capture reprisal cuts short only the current clock, even on the normal reclosure boundary',()=>{
     for(const capture of [1,2,3]) {
-        const towers=[150,150,120].map(maxHp=>({maxHp}));
+        const towers=[220,220].map(maxHp=>({maxHp}));
         const clock=createGriffinClock(towers);
         const breakTowers=()=>{
             for(const t of towers)clock.damage(t,t.hp);
@@ -137,11 +151,11 @@ test('the capture reprisal cuts short only the current clock, even on the normal
         clock.endRound();
         assert.equal(clock.reclosureDue(),capture===3);
         assert.equal(clock.reclosureDue(true),true);
-        assert.deepEqual(towers.map(t=>t.hp),[0,0,0]);
+        assert.deepEqual(towers.map(t=>t.hp),[0,0]);
         clock.beginRound({reprisal:true});
         assert.equal(clock.view.reopenRound,null);
         assert.equal(clock.view.closed,true);
-        assert.deepEqual(towers.map(t=>t.hp),[150,150,120]);
+        assert.deepEqual(towers.map(t=>t.hp),[220,220]);
         assert.equal(breakTowers().reopenRound,capture+4);
         for(let i=1;i<=3;i++) {
             clock.endRound();clock.beginRound();
@@ -150,12 +164,12 @@ test('the capture reprisal cuts short only the current clock, even on the normal
     }
 });
 
-test('tower site draws favour less crowded ground without becoming fixed; a reclose avoids the previous trio',()=>{
+test('tower site draws favour less crowded ground without becoming fixed; a reclose avoids the previous pair',()=>{
     const rng=createRng(0x6514), positions=Array.from({length:8},()=>GRIFFIN_TOWER_SITES[0]);
     const signature=sites=>sites.map(s=>s.id);
     const check=sites=>{
-        assert.equal(sites.length,3);
-        assert.equal(new Set(sites.map(s=>s.sector)).size,3);
+        assert.equal(sites.length,2);
+        assert.equal(new Set(sites.map(s=>s.sector)).size,2);
         assert.equal(sites.filter(s=>s.sector==='river').length,1);
         assert.ok(sites.every((a,i)=>sites.slice(i+1).every(b=>distance(a,b)>=3)));
     };
@@ -166,13 +180,15 @@ test('tower site draws favour less crowded ground without becoming fixed; a recl
     check(next);
     assert.notDeepEqual(signature(next),signature(first));
     assert.deepEqual(signature(chooseGriffinTowerSites(first,positions,rng,signature(first))),signature(first),
-        'retain the only safe triple if no other triple is available');
-    assert.equal(chooseGriffinTowerSites(first.slice(0,2),positions,rng),null);
+        'retain the only safe pair if no other pair is available');
+    assert.equal(chooseGriffinTowerSites(first.slice(0,1),positions,rng),null);
     const count=positions=>{
         const experiment=createRng(0x212);
         return Array.from({length:800},()=>chooseGriffinTowerSites(GRIFFIN_TOWER_SITES,positions,experiment))
-            .filter(trio=>trio.includes(GRIFFIN_TOWER_SITES[0])).length;
+            .filter(pair=>pair.includes(GRIFFIN_TOWER_SITES[0])).length;
     };
+    const surfaceDraws=new Set(Array.from({length:80},()=>chooseGriffinTowerSites(GRIFFIN_TOWER_SITES,[],rng)[1].surface));
+    assert.deepEqual([...surfaceDraws].sort(),['land','water'],'frontage slot must allow either land or water');
     const pressured=count([]),crowded=count(positions);
     assert.ok(crowded>0 && crowded<pressured*.70,{pressured,crowded});
 });
@@ -201,8 +217,7 @@ test('reserved foundations leave both fleets connected and every tower has multi
         tileMap.get(key(tower))._campaignStructure=tower;
     }
     assert.ok(griffinBoard.placeNames.every(p=>!p.text.includes('通往')));
-    const state={tileMap,riverTopology:buildRiverTopology(griffinBoard.rivers,griffinBoard.crossings),
-        _campaignBlockedEdges:new Set(GRIFFIN_WALLS.map(([a,b])=>canonicalHexEdgeKey(at(...a),at(...b))))};
+    const state={tileMap,riverTopology:buildRiverTopology(griffinBoard.rivers,griffinBoard.crossings)};
     function connected(type,start,accept=()=>true){
         const seen=new Set([start]);
         for(const tile of seen)for(const [dq,dr] of HEX_NEIGHBORS){
@@ -211,25 +226,63 @@ test('reserved foundations leave both fleets connected and every tower has multi
         }
         return seen;
     }
+    const city=new Set(griffinBoard.cities.find(c=>key(c)===key(GRIFFIN_SITES.outwork)).footprint.map(key));
+    const west=at(GRIFFIN_SITES.camp.q,GRIFFIN_SITES.camp.r);
+    const east=at(GRIFFIN_SITES.barracks.q,GRIFFIN_SITES.barracks.r);
+    const landGroups=new Set([...tileMap.values()].filter(isLandTile));
+    const bodies=[];
+    for(const tile of landGroups){
+        const body=new Set([tile]);
+        for(const at of body)for(const [dq,dr] of HEX_NEIGHBORS){
+            const adj=tileMap.get(key({q:at.q+dq,r:at.r+dr}));
+            if(landGroups.has(adj))body.add(adj);
+        }
+        for(const at of body)landGroups.delete(at);
+        bodies.push(body);
+    }
+    assert.equal(bodies.length,3,'both rivers must form exactly three dry bodies');
+    const market=tileMap.get(key(GRIFFIN_SITES.market));
+    assert.equal(new Set([west,east,market].map(tile=>bodies.findIndex(body=>body.has(tile)))).size,3);
+    assert.ok(!connected('infantry',west,isLandTile).has(east),'no natural dry crossing of the branch');
+    const deck=GRIFFIN_BRIDGE_CELLS.map(t=>tileMap.get(key(t)));
+    deck.forEach((tile,i)=>{if(!isLandTile(tile))tile._campaignBridgeLinks=new Set([deck[i-1],deck[i+1]].filter(Boolean).map(key));});
+    assert.ok(connected('infantry',west,isLandTravelTile).has(east),'tram bridge must open the only dry passage');
+    assert.ok(!connected('infantry',west,t=>isLandTravelTile(t)&&!city.has(key(t))).has(east),'west-to-barracks dry route cannot bypass the outwork');
+    for(let i=1;i<deck.length;i++){
+        const hop=resolveMovementStep('infantry',deck[i-1],deck[i],state);
+        assert.ok(hop.allowed&&!hop.embarking&&!hop.disembarking,'bridge is a dry lane');
+    }
+    assert.equal(resolveMovementStep('infantry',deck[1],at(1,1),state).allowed,false,'no sideways transport from the bridge');
+    assert.ok(connected('warship',at(0,-5)).has(at(2,1)),'ships can pass under the tram bridge');
     const [riverA,riverB]=GRIFFIN_TOWER_SITES.filter(t=>t.sector==='river');
     assert.ok(distance(riverA,riverB)>=3);
-    const firingBanks=connected('archer',at(-8,1),isLandTile);
+    const firingBanks=new Set([...connected('archer',at(-8,1),isLandTile),...connected('archer',market,isLandTile)]);
     const firingSitesFor=site=>[...firingBanks].filter(p=>distance(p,site)>0&&distance(p,site)<=2&&isLandTile(p));
     assert.ok(GRIFFIN_TOWER_SITES.every(t=>firingSitesFor(t).length>=2),'no tower may require a naval survivor');
     assert.ok(firingSitesFor(riverA).every(p=>distance(p,riverB)>2),'one cannon position must not cover both river towers');
     const batteries=griffinUnits.filter(u=>u.type==='shoreBattery'&&u.camp==='guard');
-    assert.equal(batteries.length,2);
+    assert.equal(batteries.length,3);
+    assert.ok(batteries.some(t=>key(t)==='2,-4'));
     assert.ok(batteries.every(u=>isCoastalLandTile(tileMap.get(key(u)),state)));
     const town=tileMap.get(key(GRIFFIN_SITES.bayTown)),port=tileMap.get(key(GRIFFIN_SITES.bayPort));
     const basin=connected('warship',port);
     assert.ok(basin.has(at(7,4)),'the western port must launch into the eastern estuary');
     const embark=resolveMovementStep('infantry',town,port,state);
     assert.ok(embark.allowed&&embark.embarking&&!embark.drainRemaining);
-    const shore=resolveMovementStep('infantry',at(1,5),at(1,4),state);
+    const shore=resolveMovementStep('infantry',at(0,5),at(0,4),state);
     assert.ok(shore.allowed&&shore.embarking&&shore.drainRemaining);
-    const land=resolveMovementStep('infantry',at(1,4),at(1,3),state);
+    const channel=resolveMovementStep('infantry',at(-1,4),at(-1,3),state);
+    assert.ok(channel.allowed&&!channel.disembarking);
+    const land=resolveMovementStep('infantry',at(-1,3),at(-1,2),state);
     assert.ok(land.allowed&&land.disembarking);
+    for (const waypoint of basin) {
+        if (waypoint===port || waypoint===at(7,4)) continue;
+        assert.ok(connected('warship',port,t=>t!==waypoint).has(at(7,4)), 'single occupied hex must not block the channel: '+key(waypoint));
+    }
     const ships=griffinUnits.filter(u=>['destroyer','warship'].includes(u.type));
     assert.ok(ships.every(ship=>basin.has(tileMap.get(key(ship)))),'tower must not isolate either fleet');
     assert.ok([riverA,riverB].every(t=>[...basin].some(p=>distance(t,p)===1)),'both sites stay in ship firing range');
+    assert.equal(key(riverB),'0,2','confluence tower sits at the peninsula tip');
+    assert.ok(connected('warship',at(0,-5)).has(at(1,2))&&basin.has(at(-1,3))
+        &&distance(riverB,at(1,2))===1&&distance(riverB,at(-1,3))===1,'separate Lotin and Yser firing approaches flank the peninsula');
 });

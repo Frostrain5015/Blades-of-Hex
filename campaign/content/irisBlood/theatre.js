@@ -105,7 +105,7 @@ export function createTheatreCurtain(signal) {
 }
 
 /** A visual novel frame, or a low dialogue strip over the live battlefield. */
-export function playTheatre({ title = '', subtitle = '', scene = 'neutral', beats = [], signal, onBeat, allowSkip = true, autoAdvanceMs = 0, sharedCurtain, choices = [] } = {}) {
+export function playTheatre({ title = '', subtitle = '', scene = 'neutral', beats = [], signal, onBeat, onSkip, allowSkip = true, autoAdvanceMs = 0, sharedCurtain, choices = [] } = {}) {
     if (signal?.aborted || !beats.length || typeof document === 'undefined') return Promise.resolve();
     return new Promise(resolve => {
         const host = document.createElement('div');
@@ -234,6 +234,11 @@ export function playTheatre({ title = '', subtitle = '', scene = 'neutral', beat
             await fade(0);
             if (!closed) finish();
         }
+        function skipScene() {
+            if (closed || busy) return;
+            onSkip?.();
+            void closeScene();
+        }
         function advance() {
             if (closed || busy || holding || deciding || autoAdvanceMs>0) return;
             if (++index >= beats.length) void closeScene();
@@ -263,10 +268,10 @@ export function playTheatre({ title = '', subtitle = '', scene = 'neutral', beat
             if (!['Enter', ' ', 'ArrowRight'].includes(e.key)) return;
             e.preventDefault();
             if (e.repeat) return;
-            if (skip && root.activeElement === skip && e.key !== 'ArrowRight') void closeScene();
+            if (skip && root.activeElement === skip && e.key !== 'ArrowRight') skipScene();
             else advance();
         }
-        if (skip) skip.onclick = closeScene;
+        if (skip) skip.onclick = skipScene;
         next.onclick = advance;
         main.addEventListener('click', e => {
             if (!e.target.closest('button') && !window.getSelection()?.toString()) advance();

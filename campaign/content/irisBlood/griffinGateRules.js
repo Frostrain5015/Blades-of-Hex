@@ -1,4 +1,5 @@
 export const GRIFFIN_ROUTE_VARIABLE = 'iris14Route';
+export const GRIFFIN_TOWER_COUNT = 2;
 export const GRIFFIN_VARO_HP = 520;
 export const GRIFFIN_PERSONAL_SHIELD = 240;
 export const GRIFFIN_RECOVERY = 45;
@@ -10,25 +11,21 @@ function axialDistance(a,b) {
     return Math.max(Math.abs(q),Math.abs(r),Math.abs(q+r));
 }
 
-/** One river foundation plus two distinct, separated land sectors. */
+/** One land foundation and one separated river foundation. The array stays land first. */
 export function chooseGriffinTowerSites(sites,crownPositions,rng,previous=[]) {
     const available=sites.filter(site=>site?.id && Number.isFinite(site.q) && Number.isFinite(site.r));
-    const land=available.filter(site=>site.sector!=='river'), river=available.filter(site=>site.sector==='river');
+    const approach=available.filter(site=>site.sector!=='river'), frontage=available.filter(site=>site.sector==='river');
     const candidates=[];
     const previousKey=[...previous].sort().join('|');
     const pressure=new Map(available.map(site=>[site,crownPositions.reduce((sum,unit)=>{
         const distance=axialDistance(site,unit);
         return sum+(distance<=2?1:distance===3?.45:0);
     },0)]));
-    for(let l=0;l<land.length;l++) for(let r=l+1;r<land.length;r++) {
-        const a=land[l],b=land[r];
-        if(a.sector===b.sector || axialDistance(a,b)<3)continue;
-        for(const c of river) {
-            if(axialDistance(a,c)<3 || axialDistance(b,c)<3)continue;
-            const set=[a,b,c],key=set.map(site=>site.id).sort().join('|');
-            const weight=1/(1+.8*set.reduce((total,site)=>total+pressure.get(site),0));
-            candidates.push({set,key,weight});
-        }
+    for(const shore of approach) for(const riverbed of frontage) {
+        if(axialDistance(shore,riverbed)<3)continue;
+        const set=[shore,riverbed],key=set.map(site=>site.id).sort().join('|');
+        const weight=1/(1+.8*(pressure.get(shore)+pressure.get(riverbed)));
+        candidates.push({set,key,weight});
     }
     if(!candidates.length)return null;
     const different=candidates.filter(candidate=>candidate.key!==previousKey);

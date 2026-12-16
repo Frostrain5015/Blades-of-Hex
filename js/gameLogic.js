@@ -125,7 +125,7 @@ import {
     resolveRiverMovement,
     resolveMovementStep
 } from '../rules/movement.js';
-import { isLandTile, isWaterTile } from '../rules/surfaces.js';
+import { isCampaignBridgeDeckTile, isLandTile, isLandTravelTile, isWaterTile } from '../rules/surfaces.js';
 import { qixueFan, qixueTargets } from '../rules/qixue.js';
 import { canNeutralAttackTile, isNeutralAi } from '../rules/neutralDefense.js';
 import { applyHistoricalNeutralAppearance } from '../rules/historicalNeutral.js';
@@ -201,6 +201,7 @@ import {
     isPortGuarded,
     isPortOperationalFor,
     isRegularNavalUnit,
+    isWaterborneUnit,
     markSubmarinesRevealedInArea,
     recordShoreBatteryBuilt,
     canRepairShipAtPort,
@@ -2333,7 +2334,7 @@ function _computeMovableTiles(unit, fogSafePreview = false, breachedCity = null)
             if (unit._isDrone && (!droneSignalTile || hexDistance(droneSignalTile, neighbor) > DRONE_SIGNAL_RANGE)) continue;
 
             let stepCost = unit._isDrone ? 2 : (TERRAIN_CONFIG[neighbor.terrain]?.stepCost ?? 1);
-            if (!unit._isDrone && isLandTile(neighbor)) {
+            if (!unit._isDrone && isLandTravelTile(neighbor)) {
                 if (unit.type === 'cpc_guerrilla') {
                     if (stepCost > 1) stepCost = 1;
                 } else {
@@ -2471,7 +2472,7 @@ export function getAttackableTilesFrom(unit, fromTile) {
     const realTile = unit.tile;
     const realEmbarked = unit.isEmbarked;
     unit.tile = fromTile;
-    if (isEmbarkableLandUnit(unit)) unit.isEmbarked = isWaterTile(fromTile);
+    if (isEmbarkableLandUnit(unit)) unit.isEmbarked = !isLandTravelTile(fromTile);
     try {
         return getAttackableTiles(unit);
     } finally {
@@ -2486,7 +2487,7 @@ function _pathDisembarks(parents, startTile, endTile) {
     let cursor = endTile;
     while (cursor && cursor !== startTile) {
         const parent = parents.get(cursor)?.parent || null;
-        if (parent && isWaterTile(parent) && !isWaterTile(cursor)) return true;
+        if (parent && !isLandTravelTile(parent) && isLandTravelTile(cursor)) return true;
         cursor = parent;
     }
     return false;
@@ -2560,6 +2561,7 @@ function _reconstructPath(parents, startTile, targetTile) {
 function triggerMovementMine(unit, targetTile, delayMs = 0) {
     // 地雷触发（特效对所有玩家广播）
     if (targetTile._minePlanted) {
+        if (targetTile._mineType==='water' && isCampaignBridgeDeckTile(targetTile) && !isWaterborneUnit(unit)) return null;
         const mineCampKey = targetTile._mineCampKey;
         const unitCampKey = _campKey(unit.camp);
         if (mineCampKey !== unitCampKey) {
@@ -2672,9 +2674,10 @@ function _moveUnit(unit, targetTile) {
     let cursor = targetTile;
     while (cursor && cursor !== startTile) {
         const parent = gameState.moveParents.get(cursor)?.parent || null;
-        if (parent && isWaterTile(parent) !== isWaterTile(cursor)) {
-            if (!isWaterTile(parent) && isWaterTile(cursor)) embarkedDuringMove = true;
-            if (isWaterTile(parent) && !isWaterTile(cursor)) disembarkedDuringMove = true;
+        if (parent) {
+            const step=resolveMovementStep(unit,parent,cursor,gameState);
+            embarkedDuringMove ||= step.embarking === true;
+            disembarkedDuringMove ||= step.disembarking === true;
         }
         cursor = parent;
     }
@@ -2711,7 +2714,7 @@ function _moveUnit(unit, targetTile) {
                 spawnPaladinOrbitBeams(unit.id, targetTile.x, targetTile.y, unit._faith);
             }
         }
-        unit.isEmbarked = isWaterTile(targetTile);
+        unit.isEmbarked = !isLandTravelTile(targetTile);
         if (!unit.isEmbarked && unit.commander === 'fallenAngel') {
             unit._fallen = COMMANDER_BALANCE_CONFIG.fallenAngel.balance.blackMoraleLevels.includes(unit.morale);
         }
@@ -5421,7 +5424,7 @@ export function executeCultureStrike(unit, targetTile) {
             unit.movedThisTurn = true;
             unit.moveDistance += plan.path.slice(1).reduce((total, tile, i) =>
                 total + hexDistance(plan.path[i], tile), 0);
-            unit.isEmbarked = isWaterTile(landing);
+            unit.isEmbarked = !isLandTravelTile(landing);
             if (unit.isEmbarked) unit._berserkerQixue = false;
             clearPortDepartureState(unit, origin, landing);
             if (landing.isCity && landing.camp !== unit.camp) updateDistrictColor(landing, unit.camp, unit);

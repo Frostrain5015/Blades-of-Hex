@@ -31,9 +31,9 @@ try {
         id:t.id,siteId:t.siteId,name:t.name,q:t.tile.q,r:t.tile.r,max:t.maxHp,hp:t.hp
     })));
     const openingSet=await readSet();
-    assert.equal(new Set(openingSet.map(t=>t.q+','+t.r)).size,3);
+    assert.equal(new Set(openingSet.map(t=>t.q+','+t.r)).size,2);
     assert.equal(await varo.count(),0,'only the tower cards occupy this slot while the shield is up');
-    assert.equal(await hud.locator('.griffin-tower-glyph').count(),3);
+    assert.equal(await hud.locator('.griffin-tower-glyph').count(),2);
     const initialValues=openingSet.map(t=>t.max+' / '+t.max);
     assert.deepEqual(await hud.locator('.griffin-tower-value').allTextContents(),initialValues);
     assert.equal((await hud.innerText()).trim().replace(/\n+/g,'|'),initialValues.join('|'),'tower cards contain only HP numbers');
@@ -102,7 +102,8 @@ try {
             places:()=>{
                 const canvas=document.createElement('canvas'),c=canvas.getContext('2d'),names=[];
                 c.fillText=(text)=>names.push(text);
-                drawMapPlaceNames(c,s._campaignFactionConfig.board,s.tileMap,s._campaignDynamicPlaceNames);
+                drawFxLayer('ground',c,performance.now()+1200);
+                drawMapPlaceNames(c,s._campaignFactionConfig.board,s.tileMap);
                 return names;
             },
             damage:(which,damage)=>combat.withCampaignCombatAction(s,{type:'griffin-effects-test'},()=>{
@@ -129,7 +130,8 @@ try {
         return [q.sample(outwork),q.sample(barracks)];
     });
     const nativePlaceNames=()=>page.evaluate(()=>griffinVisualProbe.places());
-    for(const tower of openingSet)assert.equal((await nativePlaceNames()).filter(n=>n===tower.name).length,1);
+    const mapLabels=['伊瑟河','洛汀河','狮鹫门','近卫军营'];
+    assert.deepEqual(await nativePlaceNames(),mapLabels,'active towers add no labels');
     const scan=await page.evaluate(async()=>{
         const q=griffinVisualProbe, {outwork,barracks}=q.s._griffinGate.sites;
         const {getCityPoolTile}=await import('/rules/citySiege.js');
@@ -188,13 +190,13 @@ try {
     assert.deepEqual([scan.quietEmits,scan.destroyedEmits],[0,0]);
     let [outer,inner]=await pixels();
     assert.ok(outer.richBlue>200 && inner.richBlue>200,'closed Phase 1 paints both independently protected areas');
-    assert.equal(await page.evaluate(()=>griffinVisualProbe.feedMatches('outwork')),true,'all three native feed paths hit the nearest outer edge');
+    assert.equal(await page.evaluate(()=>griffinVisualProbe.feedMatches('outwork')),true,'both native feed paths hit the nearest outer edge');
     await page.screenshot({path:root+'/iris14-shield-closed.png'});
     await page.evaluate(()=>griffinVisualProbe.damage([0],999));
     assert.equal(await hud.locator('.griffin-tower [role=meter]').first().getAttribute('aria-valuenow'),'0');
     assert.equal(await hud.locator('.griffin-tower-value').first().textContent(),'0 / '+openingSet[0].max);
     assert.doesNotMatch(await hud.innerText(),/第|轮|供能|击破/);
-    assert.ok(!(await nativePlaceNames()).includes(openingSet[0].name),'destroyed tower immediately leaves native labels');
+    assert.deepEqual(await nativePlaceNames(),mapLabels,'destroyed tower does not affect map labels');
     [outer,inner]=await pixels();
     assert.ok(outer.richBlue>200&&inner.richBlue>200,'one destroyed source does not open the shield');
     await settle();
@@ -205,7 +207,7 @@ try {
     }
     await released();
     assert.deepEqual(await readSet(),openingSet,'incomplete ordinary turn restores the same sites');
-    await page.evaluate(()=>griffinVisualProbe.damage([0,1,2],999));
+    await page.evaluate(()=>griffinVisualProbe.damage([0,1],999));
     await hudMode('closed');
     assert.equal(await varo.count(),0,'Varo remains warded by the independent barracks');
     assert.deepEqual(await hud.locator('.griffin-tower-value').allTextContents(),openingSet.map(t=>'0 / '+t.max));
@@ -223,10 +225,9 @@ try {
     }
     await released();
     await hudMode('open');
-    const openNames=await nativePlaceNames();
-    assert.ok(openingSet.every(t=>!openNames.includes(t.name)),'open ward shows no obsolete source labels');
+    assert.deepEqual(await nativePlaceNames(),mapLabels,'opening a ward leaves the geography labels stable');
     [outer,inner]=await pixels();
-    assert.ok(outer.richBlue<35 && inner.richBlue<35,'no blue domes after all three towers break');
+    assert.ok(outer.richBlue<35 && inner.richBlue<35,'no blue domes after both towers break');
     assert.equal(await hud.count(),0,'Varo replaces the complete tower strip');
     assert.equal(await varo.locator('.regent-name-label').textContent(),'瓦罗');
     assert.equal(await varo.locator('.regent-title').textContent(),'奥雷利亚王国近卫军统领');
@@ -258,7 +259,7 @@ try {
     const counterSet=await readSet();
     assert.notDeepEqual(counterSet,openingSet);
     assert.equal(await page.evaluate(()=>griffinVisualProbe.feedMatches('barracks')),true);
-    await page.evaluate(()=>griffinVisualProbe.damage([0,1,2],999));
+    await page.evaluate(()=>griffinVisualProbe.damage([0,1],999));
     await hudMode('open');
     const origin=await page.evaluate(()=>griffinVisualProbe.moveBossOffCenter());
     await page.evaluate(()=>{
@@ -322,14 +323,12 @@ try {
     [outer,inner]=await pixels();
     assert.ok(outer.richBlue<145 && inner.richBlue>200,'only the inner barracks receives a Phase 2 shield (a feeder may cross the outer court)');
     assert.equal(await page.evaluate(()=>griffinVisualProbe.feedMatches('barracks')),true,'all live beams move to the exact barracks edge after outer capture');
-    const rebuilt=await readSet(), rebuiltNames=await nativePlaceNames();
+    const rebuilt=await readSet();
     assert.ok(rebuilt.some((t,i)=>t.q!==counterSet[i].q||t.r!==counterSet[i].r),'a real reclosure draws a different set');
     assert.equal(await page.evaluate(()=>griffinVisualProbe.refs.every((t,i)=>t===griffinVisualProbe.s._griffinGate.towers[i])),true);
     assert.equal(await varo.count(),0);
     assert.deepEqual(await hud.locator('.griffin-tower-value').allTextContents(),rebuilt.map(t=>t.max+' / '+t.max));
-    const freshNames=rebuilt.map(t=>t.name);
-    for(const tower of rebuilt)assert.equal(rebuiltNames.filter(n=>n===tower.name).length,1);
-    for(const tower of [...openingSet,...counterSet])if(!freshNames.includes(tower.name))assert.ok(!rebuiltNames.includes(tower.name));
+    assert.deepEqual(await nativePlaceNames(),mapLabels,'new tower sites do not add any labels');
 
     await page.evaluate(()=>{
         const {camera,s}=griffinVisualProbe,{x,y}=s._griffinGate.sites.barracks;
@@ -353,12 +352,12 @@ try {
         const bar=el.closest('#topBar'), b=el.getBoundingClientRect(), r=bar.getBoundingClientRect();
         return b.width>250&&b.left>=r.left&&b.right<=r.right+1&&
             [...el.querySelectorAll('.griffin-tower')].every(t=>t.scrollWidth<=t.clientWidth+1);
-    }),true,'compact battle HUD remains visible with all three labels in supported phone landscape');
+    }),true,'compact battle HUD remains visible with both labels in supported phone landscape');
     await settle();
     await page.screenshot({path:root+'/iris14-shield-quiet-landscape.png'});
     await page.evaluate(()=>{
         const q=griffinVisualProbe;
-        q.damage([0,1,2],999);
+        q.damage([0,1],999);
         q.moveBossOffCenter();
         q.round();q.round();
     });

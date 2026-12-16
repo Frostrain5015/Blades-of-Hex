@@ -7,79 +7,91 @@ const unit=(id,type,camp,q,r,rank=0,specializationKey=null,storyCommander=null)=
     ...storyCommander&&{storyCommander},morale:2,canAct:true
 });
 const label=(q,r,text)=>({q,r,text});
-const towerSite=(sector,slot,name,q,r)=>Object.freeze({
-    id:'griffin-'+sector+'-'+slot,name,q,r,sector,maxHp:sector==='river'?120:150
+const towerSite=(sector,slot,name,q,r,surface='land')=>Object.freeze({
+    id:'griffin-'+sector+'-'+slot,name,q,r,sector,surface,maxHp:220
 });
 export const GRIFFIN_CITY_HP = 600;
 
-// Two dormant foundations per sector, all outside the shielded city pools.
-// Either river site can be reached from the same navigation basin or, if
-// the fleet is lost, contested by artillery from a different part of the bank.
+// One tower on the western approach and one on the river frontage.
+// Neither requires crossing the tram bridge or capturing the outwork.
 export const GRIFFIN_TOWER_SITES = Object.freeze([
     towerSite('west',1,'门外塔',-5,-1),
-    towerSite('west',2,'下游塔',-4,3),
+    towerSite('west',2,'下游塔',-5,1),
     towerSite('north',1,'北岭塔',-6,-5),
-    towerSite('north',2,'兵营北塔',1,-4),
-    towerSite('east',1,'东道塔',4,0),
-    towerSite('east',2,'林口塔',8,-2),
-    towerSite('river',1,'横河塔',5,4),
-    towerSite('river',2,'河湾塔',8,1)
+    towerSite('north',2,'北坡塔',-4,-4),
+    towerSite('river',1,'横河塔',3,5,'water'),
+    towerSite('river',2,'汇流塔',0,2)
 ]);
 export const GRIFFIN_SITES = Object.freeze({
     camp:Object.freeze(cell(-7,-2)),market:Object.freeze(cell(2,5)),mill:Object.freeze(cell(-1,5)),
     outwork:Object.freeze(cell(-2,0)),barracks:Object.freeze(cell(3,-3)),
     bayTown:Object.freeze(cell(-9,1)),bayPort:Object.freeze(cell(-9,2)),
-    coastWatch:Object.freeze(cell(6,1))
+    coastWatch:Object.freeze(cell(6,1)),reliefBattery:Object.freeze(cell(3,2))
 });
-export const GRIFFIN_FERRY_CELLS = Object.freeze([Object.freeze(cell(0,4)),Object.freeze(cell(3,4))]);
+export const GRIFFIN_FERRY_CELLS = Object.freeze([cell(-1,4),cell(-1,3),cell(0,4),cell(0,3),cell(3,4),cell(4,3)].map(Object.freeze));
+export const GRIFFIN_BRIDGE_CELLS = Object.freeze([cell(0,0),cell(1,0),cell(2,0),cell(3,0)].map(Object.freeze));
+export const GRIFFIN_MINES=Object.freeze([cell(2,-1),cell(2,2)].map(Object.freeze));
 export const GRIFFIN_SALVO_BATTERIES = Object.freeze([
     Object.freeze(cell(-5,5)),Object.freeze(cell(-3,5)),Object.freeze(cell(2,6))
 ]);
-export const GRIFFIN_WALLS = Object.freeze([
-    [[-4,-1],[-3,-1]],[[-3,-2],[-2,-2]],[[-5,1],[-4,1]],[[-5,2],[-4,2]]
+export const GRIFFIN_ROADS = Object.freeze([
+    {kind:'avenue',cells:[[-8,0],[-7,0],[-6,0],[-5,0],[-4,0],[-3,0],[-2,0],[-1,0],[0,0],[1,0],[2,0],[3,0]]},
+    {kind:'barracks',cells:[[3,0],[3,-1],[3,-2],[3,-3]]},
+    {kind:'notch',cells:[[-6,-2],[-5,-2],[-4,-2],[-3,-2],[-3,-1],[-2,-1],[-2,0]]}
 ]);
 export const GRIFFIN_RAIDS = Object.freeze([
     {id:'griffin-north-raid',round:5,spawn:cell(-2,-5),fallback:cell(-2,-6),target:'camp'},
     {id:'griffin-south-raid',round:9,spawn:cell(8,0),fallback:cell(9,0),target:'market'}
 ]);
 
-const westFork=[
-    [-2,-6,4],[-2,-6,5],[-2,-6,0],[-1,-6,1],[-2,-5,0],[-1,-5,1],
-    [-2,-4,0],[-1,-4,1],[-1,-4,0],[0,-4,1],[-1,-3,0],[0,-3,1],
-    [0,-3,0],[1,-3,1],[0,-2,0],[1,-2,1],[0,-1,0],[1,-1,1],
-    [0,0,0],[1,0,1],[0,1,0],[1,1,1],[0,2,0],[1,2,1],[0,3,0],[1,3,1]
-];
-// Axial rows. The two shallow crossings stay navigable: a single land
-// plug at either would cut the western home port off from the estuary.
+// The northwestern tributary curves into the Yser. Both water rows
+// continue below the two-span tram bridge, and the shoals remain water.
 const row=(r,...columns)=>columns.map(q=>[q,r]);
-const deepWater=[
+const branchColumns=[
+    [-1,0],[-1,0],[-1,0,1],[0,1],[0,1],[0,1,2],[1,2],[1,2],[1,2]
+];
+const branch=branchColumns.flatMap((qs,i)=>row(i-6,...qs));
+const riverBed=[
+    ...branch,
     ...row(1,7,8,9),
-    ...row(2,-10,-8,6,7,8),
-    ...row(3,-10,-9,-8,-7,-6,-5,2,6,7,8),
+    ...row(2,-10,-8,-4,6,7,8),
+    ...row(3,-10,-9,-8,-7,-6,-5,-4,-3,-2,-1,1,2,3,5,6,7,8),
     ...row(4,-11,-10,-9,-8,-7,-6,-5,-4,-3,-2,-1,1,2,4,5,6,7),
     ...row(5,-11,-10,-9,-8,-7,-6,3,4,5,6,7),
     ...row(6,-12,-11,-10,-9,3,4,5,6)
 ];
-const surface=[
-    ...deepWater.map(([q,r])=>({q,r,kind:'deepWater'})),
-    ...[GRIFFIN_SITES.bayPort,...GRIFFIN_FERRY_CELLS].map(p=>({...p,kind:'shallowWater'}))
-];
-const waterCells=new Set(surface.map(({q,r})=>q+','+r));
 const columns=19,rows=13;
-const axialDistance=(a,b)=>Math.max(Math.abs(a.q-b.q),Math.abs(a.r-b.r),Math.abs(a.q+a.r-b.q-b.r));
-const {camp,market,mill,outwork,barracks,bayTown,bayPort,coastWatch}=GRIFFIN_SITES;
+const waterPoints=Array.from(new Map([
+    ...riverBed.map(([q,r])=>cell(q,r)),GRIFFIN_SITES.bayPort,...GRIFFIN_FERRY_CELLS
+].map(p=>[p.q+','+p.r,p])).values());
+const waterCells=new Set(waterPoints.map(({q,r})=>q+','+r));
+const adjacent=[[1,0],[0,1],[-1,1],[-1,0],[0,-1],[1,-1]];
+function isDryShore(q,r) {
+    const col=q+Math.floor(r/2);
+    return Math.abs(r)<=Math.floor(rows/2)&&Math.abs(col)<=Math.floor(columns/2)&&!waterCells.has(q+','+r);
+}
+// The first playable water ring along each bank is shallow. Keep the
+// isolated pocket between the two Petra ford approaches shallow as well.
+const extraShoals=new Set(['1,3']);
+const surface=waterPoints.map(({q,r})=>({
+    q,r,kind:(extraShoals.has(q+','+r)||adjacent.some(([dq,dr])=>isDryShore(q+dq,r+dr)))?'shallowWater':'deepWater'
+}));
+const {camp,market,mill,outwork,barracks,bayTown,bayPort,coastWatch,reliefBattery}=GRIFFIN_SITES;
+const key=({q,r})=>q+','+r;
+const outworkFootprint=[
+    ...row(-4,-2), ...row(-3,-2,-1), ...row(-2,-3,-2,-1), ...row(-1,-4,-3,-2,-1),
+    ...row(0,-4,-3,-2,-1,0), ...row(1,-4,-3,-2,-1), ...row(2,-3,-2)
+].map(([q,r])=>cell(q,r));
+const outworkKeys=new Set(outworkFootprint.map(key));
 
 // Assign the banks and actual capture districts explicitly instead of
 // letting nearest cities extend across the river into isolated enclaves.
 function districtFor(p) {
     if(p.r>=5)return 2;
-    if(axialDistance(p,outwork)<=2)return 3;
-    if(axialDistance(p,barracks)<=1)return 4;
-    const east=2*p.q+p.r;
-    if(east<=-9)return p.r<0?1:5;
-    if(p.r<=-2&&east>=-2)return 4;
-    if(east>=4)return 6;
-    return 3;
+    if(outworkKeys.has(key(p)))return 3;
+    const branchBank=branchColumns[p.r+6];
+    if(branchBank && p.q>branchBank.at(-1))return p.r<=-2 || p.q<=3?4:6;
+    return 2*p.q+p.r<=-9?(p.r<0?1:5):3;
 }
 const districtCells=[];
 for(let r=-6;r<=6;r++)for(let col=-9;col<=9;col++){
@@ -100,40 +112,39 @@ const mountains=[
     ...row(6,-8,-7)
 ];
 const woods=[
-    ...row(-6,-1,0,5,6),
-    ...row(-5,-3,-1,4,5,6,9,12),
+    ...row(-6,5,6),
+    ...row(-5,-3,4,5,6,9,12),
     ...row(-4,-7,-5,-4,-3,5,6,8,11),
     ...row(-3,-6,-5,6,7,8,11),
     ...row(-2,-7,5,8,9),
-    ...row(-1,-8,2,6,7,9),
+    ...row(-1,-8,6,7,9),
     ...row(0,3,6),
-    ...row(1,-9,-6,1,2),
-    ...row(2,-6,-5,1),
-    ...row(3,-4,-2),
+    ...row(1,-9,-6),
+    ...row(2,-6,-5),
     ...row(5,-5,-4), ...row(6,-6,-5,-3)
 ];
 export const griffinBoard = {
     layout:'borderless',dimensions:{columns,rows},trimVerticalFillerRows:1,cameraHome:cell(-1,0),
     cities:[city(camp.q,camp.r,0,1,'crown',200),city(market.q,market.r,0,2,'petra',200),
-        city(outwork.q,outwork.r,2,3,'guard',GRIFFIN_CITY_HP),city(barracks.q,barracks.r,1,4,'guard',GRIFFIN_CITY_HP),
+        {...city(outwork.q,outwork.r,2,3,'guard',GRIFFIN_CITY_HP),footprint:outworkFootprint},
+        city(barracks.q,barracks.r,1,4,'guard',GRIFFIN_CITY_HP),
         city(bayTown.q,bayTown.r,0,5,'crown',200),city(coastWatch.q,coastWatch.r,0,6,'guard',200)],
     installations:[outwork,barracks].map(site=>({...site,type:'airfield'})),
     ports:[{...bayPort,landQ:bayTown.q,landR:bayTown.r,districtId:5}],
-    surface,districts:districtCells,
+    surface,districts:districtCells,roads:GRIFFIN_ROADS,bridge:GRIFFIN_BRIDGE_CELLS,
     terrain:[
         ...woods.map(([q,r])=>({q,r,type:'forest'})),
         ...mountains.map(([q,r])=>({q,r,type:'mountain'}))
     ],
-    fortifications:[[-3,-1],[-2,-2],[-4,1],[-4,2],[2,-3],[4,-3]]
+    fortifications:[[-3,-2],[-2,-2],[-4,1],[-3,2],[2,-3],[4,-3]]
         .map(([q,r])=>({q,r,type:'trench'})),
-    rivers:[{id:'griffin-west-fork',width:'river',points:westFork.map(([q,r,vertex])=>({q,r,vertex}))}],
-    crossings:[5,10,17].map(segmentIndex=>({riverId:'griffin-west-fork',segmentIndex,kind:'bridge'})),
-    placeNames:[
-        label(camp.q,camp.r,'西营大本营'),label(market.q,market.r,'粮食市场'),label(mill.q,mill.r,'米拉磨坊'),
-        label(outwork.q,outwork.r,'狮鹫门外郭'),label(barracks.q,barracks.r,'近卫兵营'),
-        label(0,0,'电车大道'),label(bayTown.q,bayTown.r,'西湾镇'),
-        label(bayPort.q,bayPort.r,'西湾港'),label(coastWatch.q,coastWatch.r,'东岸哨城')
-    ]
+    rivers:[],crossings:[],
+    // Canonical names/river junction from the world and Akros atlases.
+    riverLabels:[
+        {id:'yser',name:'伊瑟河',cells:[[-10,3],[-9,4],[-8,4],[-7,4]]},
+        {id:'lotin',name:'洛汀河',cells:[[0,-5],[0,-4],[1,-3],[1,-2]]}
+    ],
+    placeNames:[label(outwork.q,outwork.r,'狮鹫门'),label(barracks.q,barracks.r,'近卫军营')]
 };
 
 export const griffinFactions = [
@@ -171,13 +182,13 @@ export const griffinUnits = [
     unit('petra-mill-screen','infantry','petra',-1,5,2,'garrisonInfantry'),
     unit('petra-market-lancers','cavalry','petra',0,6,2,'lightCavalry'),
     unit('varo','infantry','guard',3,-3,4,'garrisonInfantry','varo'),
-    unit('guard-north-screen','infantry','guard',-5,-4,2,'garrisonInfantry'),
+    unit('guard-north-screen','infantry','guard',-3,-2,2,'garrisonInfantry'),
     unit('guard-north-wall','infantry','guard',-2,-2,2,'garrisonInfantry'),
     unit('guard-gate-screen','infantry','guard',-4,0,2,'garrisonInfantry'),
     unit('guard-gate-south','infantry','guard',-3,2,2,'assaultInfantry'),
     unit('guard-barracks-screen','infantry','guard',3,-4,2,'garrisonInfantry'),
-    unit('guard-south-rider','cavalry','guard',-3,3,2,'lightCavalry'),
-    unit('guard-east-rider','cavalry','guard',2,2,2,'heavyCavalry'),
+    unit('guard-south-rider','cavalry','guard',-2,1,2,'lightCavalry'),
+    unit('guard-east-rider','cavalry','guard',4,1,2,'heavyCavalry'),
     unit('guard-gate-gun','archer','guard',-3,0,2,'fieldGun'),
     unit('guard-barracks-gun','archer','guard',4,-3,2,'fieldGun'),
     unit('guard-pass-rider','cavalry','guard',-3,-5,2,'lightCavalry'),
@@ -185,15 +196,20 @@ export const griffinUnits = [
     unit('guard-east-screen','infantry','guard',4,-1,2,'garrisonInfantry'),
     unit('guard-mill-screen','infantry','guard',-5,2,2,'assaultInfantry'),
     unit('guard-bank-rider','cavalry','guard',5,1,2,'heavyCavalry'),
-    unit('guard-north-battery','shoreBattery','guard',5,2),
-    unit('guard-bridge-battery','shoreBattery','guard',3,2),
-    unit('guard-river-destroyer','destroyer','guard',4,4),
+    unit('guard-upstream-battery','shoreBattery','guard',2,-4),
+    unit('guard-north-battery','shoreBattery','guard',3,-1),
+    unit('guard-bridge-battery','shoreBattery','guard',reliefBattery.q,reliefBattery.r),
+    unit('guard-river-destroyer','destroyer','guard',5,4),
     unit('guard-estuary-destroyer','destroyer','guard',6,2),
     unit('guard-river-cruiser','warship','guard',4,5)
 ];
 
 export const griffinObjectives = {
-    gateway:{title:'攻占狮鹫门外郭与近卫兵营',detail:'同一回合摧毁三座供能塔。攻占外郭后，兵营护盾才会解除。',
-        active:true,main:true,highlight:{tiles:[GRIFFIN_SITES.outwork,GRIFFIN_SITES.barracks]}},
+    gateway:{title:'占领狮鹫门',detail:'同一回合摧毁两座供能塔，再夺取狮鹫门外郭。',
+        active:true,main:true,highlight:{tiles:[GRIFFIN_SITES.outwork]}},
+    vanguard:{title:'击败瓦罗的近卫军',detail:'击败瓦罗并攻占近卫兵营。',
+        active:false,main:true,highlight:{tiles:[GRIFFIN_SITES.barracks]}},
+    relief:{title:'解围佩特拉炮阵',detail:'摧毁东岸炮台，为卡托的炮阵解围，即可获得佩特拉炮援。每 3 个王军回合补给 1 次，不累积。',
+        active:true,main:false,highlight:{tiles:[GRIFFIN_SITES.reliefBattery]}},
     supply:{title:'守住西营与粮食市场',detail:'不让敌军占领这两处据点。',active:true,main:false}
 };

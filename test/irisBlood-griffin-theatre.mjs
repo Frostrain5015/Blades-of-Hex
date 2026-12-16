@@ -42,7 +42,7 @@ try {
         };
         // Visit every line with the live reader, including the one deliberately
         // held while the guard fades out. A skipped ending may not choose a road.
-        const read = async (key, bank = 'story') => {
+        const read = async (key, bank = 'story', finish = true) => {
             assert.deepEqual(await page.evaluate(async ([key, bank])=>{
                 const entry=window[bank][key], script=Array.isArray(entry)?entry:entry.beats, root=frame(), errors=[];
                 await Promise.all([...root.querySelectorAll('.people img')].map(img=>img.decode()));
@@ -66,7 +66,7 @@ try {
                 }
                 return errors;
             },[key, bank]),[],key+' reduced='+reduced);
-            await theatre.locator('.next').click();
+            if(finish)await theatre.locator('.next').click();
         };
 
         await page.goto(base+'iris-blood?stage=iris-14');
@@ -79,15 +79,48 @@ try {
             window.frame=()=>host()?.shadowRoot;
         });
         await scene('griffin-gate');
+        await page.evaluate(async()=>{
+            const {getBoardCamera}=await import('/js/boardCamera.js');
+            const {frameInfo}=await import('/js/config.js');
+            window.openingCamera=getBoardCamera(state);
+            window.openingMoves=[];
+            const pan=openingCamera.pan.bind(openingCamera);
+            openingCamera.pan=(from,to,progress)=>{
+                if(progress<1 && openingMoves.at(-1)?.from!==from)openingMoves.push({from,to});
+                return pan(from,to,progress);
+            };
+            window.towerRevealFrames=new Map();
+            const fillRect=CanvasRenderingContext2D.prototype.fillRect;
+            CanvasRenderingContext2D.prototype.fillRect=function(x,y,w,h){
+                if(this.canvas.id==='gameCanvas' && x===-33 && y===-70 && w===66 && h===69) {
+                    const frame=frameInfo.now, count=towerRevealFrames.get(frame)||0;
+                    towerRevealFrames.set(frame,count+1);
+                }
+                return fillRect.call(this,x,y,w,h);
+            };
+        });
         assert.equal(await theatre.locator('.skip').textContent(),'跳过');
         if (reduced) {
+            // Even skip from the final visible story beat must bypass both
+            // local scenes and the camera choreography.
+            await read('opening','story',false);
             await theatre.locator('.skip').click();
         } else {
             await read('opening');
+            await page.locator('.iris-theatre[data-cut="shield-up-1"]').waitFor();
             await scene('battle');
+            assert.equal(await page.evaluate(()=>openingCamera.view.zoom),1.95,'single close-up has arrived at Varo');
+            assert.equal(await page.evaluate(()=>towerRevealFrames.size),0,'the towers wait for the order');
             await read('shieldUp', 'battleLines');
+            await page.locator('.iris-theatre[data-cut="petra-relief-1"]').waitFor();
+            assert.equal(await page.evaluate(()=>openingCamera.view.zoom),await page.evaluate(()=>openingCamera.home.zoom));
+            assert.equal(await page.evaluate(()=>[...towerRevealFrames.values()].includes(1)
+                &&[...towerRevealFrames.values()].includes(2)),true,'first one tower appears, then both are visible');
+            await read('reliefRequest','battleLines');
         }
         await ready();
+        assert.deepEqual(await page.evaluate(()=>openingMoves.map(({to})=>to.zoom)),
+            reduced?[]:[1.95,await page.evaluate(()=>openingCamera.home.zoom)]);
         await advance();
         await scene('battle');
         assert.deepEqual(await theatre.locator('.people img').evaluateAll(people=>

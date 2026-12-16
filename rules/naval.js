@@ -1,7 +1,7 @@
 import { campToKey } from './camps.js';
 import { hexDistance, HEX_NEIGHBORS } from './hex.js';
 import { getRoundIndex } from './turns.js';
-import { isLandTile, isWaterTile } from './surfaces.js';
+import { isCampaignBridgeDeckTile, isLandTile, isWaterTile } from './surfaces.js';
 import { isFriendly } from './diplomacy.js';
 import { isCampCulture } from './cultures.js';
 import { getUnitBaseType } from './units.js';
@@ -32,8 +32,12 @@ export function isRegularNavalUnit(unitOrType) {
     return NAVAL_UNIT_TYPES.has(type);
 }
 
+function isDryBridgeOccupant(unit) {
+    return isCampaignBridgeDeckTile(unit?.tile) && !isRegularNavalUnit(unit) && unit.isEmbarked!==true;
+}
+
 export function isWaterborneUnit(unit) {
-    return !!unit && isWaterTile(unit.tile) && (
+    return !!unit && isWaterTile(unit.tile) && !isDryBridgeOccupant(unit) && (
         isRegularNavalUnit(unit)
         || unit.isEmbarked === true
         || unit.type === 'us_marine'
@@ -79,7 +83,7 @@ export function isShoreBatteryBoostedTarget(defender) {
     if (!defender) return false;
     if (isRegularNavalUnit(defender)) return true;
     if (getUnitBaseType(defender) === 'archer') return true;
-    return isWaterTile(defender.tile)
+    return isWaterTile(defender.tile) && !isDryBridgeOccupant(defender)
         && !isRegularNavalUnit(defender)
         && defender.type !== 'us_marine'
         && defender.type !== 'drone';
@@ -93,7 +97,7 @@ export function getCrossDomainDamageBonus(attacker, defender) {
             : NAVAL_RULES.shoreBatteryVsOtherDamage;
     }
     if (attacker.type === 'us_marine') return 0;
-    if (isRegularNavalUnit(attacker) && isLandTile(defender.tile)) {
+    if (isRegularNavalUnit(attacker) && (isLandTile(defender.tile) || isDryBridgeOccupant(defender))) {
         return NAVAL_RULES.shipVsLandDamage;
     }
     if (!isRegularNavalUnit(attacker) && attacker.type !== 'drone' && attacker.type !== 'fr_heavy_cannon' && isRegularNavalUnit(defender)) {
@@ -113,7 +117,7 @@ function roundIndex(state) {
 
 export function canUnitTargetUnit(attacker, defender, state) {
     if (!attacker || !defender || !attacker.tile || !defender.tile) return false;
-    if (attacker.type === 'submarine' && !isWaterTile(defender.tile)) return false;
+    if (attacker.type === 'submarine' && (!isWaterTile(defender.tile) || isDryBridgeOccupant(defender))) return false;
     if (!isUnitVisibleToCamp(defender, attacker.camp, state)) return false;
     return true;
 }

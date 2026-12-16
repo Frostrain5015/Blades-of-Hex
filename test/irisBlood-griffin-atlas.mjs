@@ -36,12 +36,15 @@ try {
     assert.equal(await page.locator('.griffin-preview [data-cell]').count(),247);
     assert.equal(await page.locator('.griffin-preview [data-water]').count(),griffinBoard.surface.length);
     assert.equal(await page.locator('.griffin-preview [data-troop]').count(),griffinUnits.length);
-    assert.equal(await page.locator('.griffin-preview [data-tower-site]').count(),8);
+    assert.equal(await page.locator('.griffin-preview [data-tower-site]').count(),GRIFFIN_TOWER_SITES.length);
     assert.equal(await page.locator('.griffin-preview [data-tower]').count(),0,'briefing cannot reveal active towers');
     const {bayTown,bayPort}=GRIFFIN_SITES, key=({q,r})=>q+','+r;
-    assert.equal(await page.locator(`.griffin-preview [data-city="${key(bayTown)}"] title`).textContent(),'西湾镇');
-    assert.equal(await page.locator(`.griffin-preview [data-port="${key(bayPort)}"] title`).textContent(),'西湾港');
-    assert.equal(griffinBoard.placeNames.filter(name=>name.text.includes('通往')).length,0);
+    assert.equal(await page.locator(`.griffin-preview [data-city="${key(bayTown)}"]`).count(),1);
+    assert.equal(await page.locator(`.griffin-preview [data-port="${key(bayPort)}"]`).count(),1);
+    assert.deepEqual(griffinBoard.placeNames.map(p=>p.text).sort(),['狮鹫门','近卫军营'].sort());
+    assert.deepEqual((await page.locator('.griffin-preview text[data-place-label]').allTextContents()).sort(),['狮鹫门','近卫军营'].sort());
+    assert.deepEqual((await page.locator('.griffin-preview text[data-river-label]').allTextContents()).sort(),['伊瑟河','洛汀河'].sort());
+    assert.equal(await page.locator('.griffin-preview [data-approach="ferry"],.griffin-preview [data-gate]').count(),0);
     for (const site of GRIFFIN_TOWER_SITES) {
         assert.equal(await page.locator('.griffin-preview [data-tower-site="'+site.id+'"]').count(),1);
         assert.equal(griffinBoard.placeNames.some(p=>p.q===site.q&&p.r===site.r),false,'only active sites gain live labels');
@@ -70,8 +73,8 @@ try {
         !document.querySelector('.iris-theatre'));
     assert.deepEqual(await page.evaluate(async()=>{
         const {gameState:s}=await import('/js/state.js');
-        return [s.scenarioId,s.tiles.length,!!s.tiles.find(t=>t.unit?.id==='varo'),s.tileMap.get('5,4')?.surface];
-    }),['iris-14',247,true,'deepWater']);
+        return [s.scenarioId,s.tiles.length,!!s.tiles.find(t=>t.unit?.id==='varo'),['shallowWater','deepWater'].includes(s.tileMap.get('5,4')?.surface),s.tileMap.get('1,3')?.surface];
+    }),['iris-14',247,true,true,'shallowWater']);
     const coast=await page.evaluate(async({townKey,portKey})=>{
         const {gameState:s}=await import('/js/state.js');
         const {getBoardCamera}=await import('/js/boardCamera.js');
@@ -79,7 +82,7 @@ try {
         const {endTurn,getMovableTiles}=await import('/js/gameLogic.js');
         const {isPortOperationalFor}=await import('/rules/naval.js');
         const {isLandTile}=await import('/rules/surfaces.js');
-        const town=s.tileMap.get(townKey),port=s.tileMap.get(portKey),rider=s.tileMap.get('1,5').unit;
+        const town=s.tileMap.get(townKey),port=s.tileMap.get(portKey),rider=s.tileMap.get('0,5').unit;
         const cruiser=s.tiles.find(t=>t.unit?.id==='crown-river-cruiser').unit;
         // Keep the crossing fixture independent from the randomized tower
         // layout/AI choices; the native turn sequence still runs.
@@ -107,25 +110,33 @@ try {
     assert.deepEqual(await page.evaluate(()=>[bayTest.port.unit?.type,bayTest.port.unit?.camp.id]),
         ['destroyer','crown']);
     assert.ok(await page.evaluate(()=>bayTest.s.playerGold.crown)<coast[5]);
-    await clickHex('1,5');
-    await clickHex('1,4');
+    await clickHex('0,5');
+    await clickHex('0,4');
     await page.waitForFunction(()=>bayTest.rider.tile.r===4&&bayTest.rider.isEmbarked);
-    assert.deepEqual(await page.evaluate(()=>[bayTest.rider.remainingMP,bayTest.rider.tile.surface]),[0,'deepWater']);
+    assert.deepEqual(await page.evaluate(()=>[bayTest.rider.remainingMP,bayTest.rider.tile.surface]),[0,'shallowWater']);
     await page.evaluate(()=>{void bayTest.endTurn({skipConfirmation:true});});
     await page.waitForFunction(()=>bayTest.s._griffinGate.round===2&&bayTest.s.currentCamp===bayTest.s.factions.crown
         &&!bayTest.s._campaignSequence);
     assert.ok(await page.evaluate(()=>bayTest.getMovableTiles(bayTest.port.unit).some(t=>t.q===-8&&t.r===2)));
-    if(await page.evaluate(()=>bayTest.s.selectedTile===bayTest.rider.tile))await clickHex('1,4');
-    await clickHex('1,4');
+    if(await page.evaluate(()=>bayTest.s.selectedTile===bayTest.rider.tile))await clickHex('0,4');
+    await clickHex('0,4');
     await page.waitForFunction(()=>bayTest.s.selectedUnit===bayTest.rider
-        &&bayTest.s.movableTiles.includes(bayTest.s.tileMap.get('1,3')));
-    await clickHex('1,3');
-    await page.waitForFunction(()=>bayTest.rider.tile.r===3&&!bayTest.rider.isEmbarked);
-    for(const [round,from,to] of [[2,'-3,4','-1,4'],[3,'-1,4','1,4'],[4,'1,4','3,4'],[5,'3,4','3,5']]) {
+        &&bayTest.s.movableTiles.includes(bayTest.s.tileMap.get('-1,3')));
+    await clickHex('-1,3');
+    await page.waitForFunction(()=>bayTest.rider.tile.q===-1&&bayTest.rider.tile.r===3&&bayTest.rider.isEmbarked);
+    for(const [round,from,to] of [[2,'-3,4','-1,4'],[3,'-1,4','1,4'],[4,'1,4','3,4'],[5,'3,4','4,4']]) {
         if(round>2) {
             await page.evaluate(()=>{void bayTest.endTurn({skipConfirmation:true});});
             await page.waitForFunction(n=>bayTest.s._griffinGate.round===n
                 && bayTest.s.currentCamp===bayTest.s.factions.crown&&!bayTest.s._campaignSequence,round);
+        }
+        if(round===3) {
+            if(await page.evaluate(()=>bayTest.s.selectedTile===bayTest.rider.tile))await clickHex('-1,3');
+            await clickHex('-1,3');
+            await page.waitForFunction(()=>bayTest.s.selectedUnit===bayTest.rider
+                &&bayTest.s.movableTiles.includes(bayTest.s.tileMap.get('-1,2')));
+            await clickHex('-1,2');
+            await page.waitForFunction(()=>bayTest.rider.tile.q===-1&&bayTest.rider.tile.r===2&&!bayTest.rider.isEmbarked);
         }
         if(await page.evaluate(()=>bayTest.s.selectedTile===bayTest.cruiser.tile))await clickHex(from);
         await clickHex(from);

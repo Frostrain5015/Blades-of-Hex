@@ -40,6 +40,15 @@ export function isLandSurface(kind) {
     return !isWaterSurface(kind);
 }
 
+export function isCampaignBridgeDeckTile(tile) {
+    return !!tile?._campaignBridgeLinks?.size && isWaterTile(tile);
+}
+
+/** Land's travel/transport layer; bridge decks do not replace the water below. */
+export function isLandTravelTile(tile) {
+    return isLandTile(tile) || isCampaignBridgeDeckTile(tile);
+}
+
 export function getTileSurface(tile) {
     return normalizeSurfaceKind(tile?.surface);
 }

@@ -33,7 +33,7 @@ try {
         const {hexDistance}=await import('/rules/hex.js');
         const {damageCampaignStructure,withCampaignCombatAction}=await import('/rules/campaignCombat.js');
         const gate=s._griffinGate,crown=s.factions.crown,base=gate.sites.camp;
-        const [west,other,sea]=gate.towers;
+        const [west,sea]=gate.towers;
         const check=(ok,msg)=>{if(!ok)throw Error(msg);};
         const layout=()=>gate.towers.map(t=>t.siteId);
         const flak=(tile,attacker=crown)=>resolveAntiAirCoverage(tile,attacker,s.tileMap,{state:s,includeSources:true})
@@ -81,7 +81,7 @@ try {
         };
         check(west.sector==='west'&&hexDistance(base,west.tile)<=getAirCommandRange(base),'west fixture out of range');
         checkView();
-        window.g={gl,base,west,other,sea,gate,point,check,checkSelection,checkFlight,hit,layout,initial:layout(),checkView};
+        window.g={gl,base,west,sea,gate,point,check,checkSelection,checkFlight,hit,layout,initial:layout(),checkView};
     });
     const click=async name=>page.mouse.click(...await page.evaluate(name=>g.point(name==='base'?g.base:g[name].tile),name));
     const turn=async(round,cuts=[])=>{

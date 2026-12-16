@@ -1,7 +1,7 @@
 import chronicle, { IRIS_BLOOD_ACTS as acts } from '../content/irisBlood/chronicle.js';
 import { objectives, palaceBoard, palaceUnits } from '../content/irisBlood/palacePlan.js';
 import { palacePreview } from './palacePreview.js';
-import { griffinBoard, griffinUnits, griffinObjectives, GRIFFIN_TOWER_SITES, GRIFFIN_WALLS } from '../content/irisBlood/griffinGateMap.js';
+import { griffinBoard, griffinUnits, griffinObjectives, GRIFFIN_TOWER_SITES } from '../content/irisBlood/griffinGateMap.js';
 import { griffinPreview } from './griffinPreview.js';
 
 // 统一坐标。王国图从西北角起，城内地标和各关部署采用所在分图坐标。
@@ -85,7 +85,7 @@ const locations = {
             objectives:griffinObjectives,
             enemy:{ commander:'V', faction:'regent', title:'皇家近卫铁卫' },
             preview:{
-                board:griffinBoard, units:griffinUnits, sites:GRIFFIN_TOWER_SITES, walls:GRIFFIN_WALLS, draw:griffinPreview,
+                board:griffinBoard, units:griffinUnits, sites:GRIFFIN_TOWER_SITES, draw:griffinPreview,
                 legend:[['王国军','#f06658'],['佩特拉','#f3c577'],['摄政府','#c19aee'],['塔基','#9ebfce']]
             }
         }

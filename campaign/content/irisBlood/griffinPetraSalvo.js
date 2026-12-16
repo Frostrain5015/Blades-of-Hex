@@ -1,6 +1,5 @@
 import { invalidateBoard } from '../../../js/config.js';
 import { presentCombatDodge } from '../../../js/dodgePresentation.js';
-import { on } from '../../../js/eventBus.js';
 import { enqueueFloatText } from '../../../js/floatTexts.js';
 import { clearselection, hideTargetingBanner, logMessage, showTargetingBanner, updateUI } from '../../../js/state.js';
 import { isPlayableBoardTile } from '../../../rules/boardLayout.js';
@@ -9,9 +8,10 @@ import { damageCityPool, getCityPoolTile } from '../../../rules/citySiege.js';
 import { hexDistance } from '../../../rules/hex.js';
 import { isGriffinSalvoCenter } from './griffinGateMap.js';
 import { playGriffinBattleLine } from './griffinTheatre.js';
+import { delay } from './sequence.js';
 import { canDeployPetraGuns, playPetraSalvo, registerPetraSalvoReady } from './griffinPetraSalvoFx.js';
 
-const THRESHOLD=450, HIT=80;
+const HIT=80, SUPPORT_INTERVAL=3;
 const alive=u=>u?.hp>0 && u.tile?.unit===u;
 
 // Roll again at the start of each volley, after the previous four impacts.
@@ -35,41 +35,67 @@ export function pickPetraTargets(tiles,effective,rng) {
     return ordered;
 }
 
-export function createPetraSalvo(state,{api,sequence,fighting,finishAction}) {
+export function createPetraSalvo(state,{api,sequence,fighting,finishAction,round}) {
     const {crown,guard,petra}=state.factions;
     const find=id=>state.tiles.find(t=>t.unit?.id===id)?.unit;
-    const adrian=find('adrian'),cato=find('cato');
-    let charge=0,announced=false,introduced=false,firing=false;
+    const adrian=find('adrian'),cato=find('cato'),battery=find('guard-bridge-battery');
+    let stocked=false,nextSupplyRound=null,announced=false,firing=false;
     const available=()=>fighting() && alive(adrian) && adrian.camp===crown && alive(cato) && cato.camp===petra;
-    const ready=()=>available() && charge===THRESHOLD;
+    const pending=()=>state.objectiveStates.relief==='active';
+    const ready=()=>available() && stocked;
+    const isSuppressor=unit=>unit===battery && pending() && available();
     const canCommand=()=>!adrian._imprisoned && adrian.morale>0;
-    const removeReadySeal=registerPetraSalvoReady({adrian,cato,
+    const removeReadySeal=registerPetraSalvoReady({adrian,cato,battery,
+        underFire:()=>isSuppressor(battery) && alive(battery),
         visible:()=>ready() && !firing && canCommand() && canDeployPetraGuns(state)
     });
     function announce() {
         if(announced || state.currentCamp!==crown || !ready())return;
         announced=true;
-        if(introduced) {
-            api.showHint?.('佩特拉炮援已就绪。');
+        sequence.run(async signal=>{
+            // Delayed attacks can remove the piece before the impact is drawn.
+            const until=(battery._deferImpactFxUntil||0)-performance.now();
+            await delay(Math.max(0,until)+250,signal);
+            if(ready())await playGriffinBattleLine('petraSalvo',signal);
+        });
+    }
+    function onUnitKilled(unitId) {
+        if(!pending() || !fighting())return;
+        if(unitId===cato.id) {
+            api.setObjectiveStatus('relief','failed');
             return;
         }
-        introduced=true;
-        sequence.run(signal=>ready()?playGriffinBattleLine('petraSalvo',signal):undefined);
+        // Inspect the actual emplacement, not the last hit or its source:
+        // a counterattack, ally or card can finish the same objective.
+        if(unitId!==battery.id || alive(battery) || !available())return;
+        stocked=true;
+        nextSupplyRound=round()+SUPPORT_INTERVAL;
+        api.setObjectiveStatus('relief','completed');
+        logMessage('东岸炮台已毁。佩特拉炮援已就绪；下一次补给为第 '+nextSupplyRound+' 个王军回合。');
+        // Resolve the rest of the attack first. During a scripted turn the
+        // tutorial waits for the player's next turn.
+        queueMicrotask(announce);
     }
-    const off=on('match:unitHpChanged',({unit,oldHp,newHp,sourceUnit,sourceCampKey})=>{
-        if(unit?.camp!==crown || !(oldHp>newHp) || charge===THRESHOLD || !available())return;
-        if(sourceUnit ? sourceUnit.camp!==guard : sourceCampKey!==guard.id)return;
-        charge=Math.min(THRESHOLD,charge+oldHp-Math.max(0,newHp));
-        // Finish resolving a counterattack first. During an AI turn, wait
-        // for the next Crown turn so the player can act on the tutorial.
-        if(charge===THRESHOLD)queueMicrotask(announce);
-    });
+    function onCrownTurn() {
+        if(nextSupplyRound!==null && round()>=nextSupplyRound) {
+            // A full reserve still advances the delivery schedule. Spending
+            // the round after a delivery never resets the three-round clock.
+            nextSupplyRound+=SUPPORT_INTERVAL*(1+Math.floor((round()-nextSupplyRound)/SUPPORT_INTERVAL));
+            if(!stocked && available()) {
+                stocked=true;
+                logMessage('佩特拉炮援已就绪。');
+                updateUI();
+            }
+        }
+        announce();
+    }
 
     function reason() {
         if(!available())return '无法呼叫炮援';
         if(state.currentCamp!==crown)return '非己方回合';
         if(firing || state._campaignInputLock || state._campaignSequence)return '行动中';
-        if(charge<THRESHOLD)return '王军战损 '+charge+'/'+THRESHOLD;
+        if(pending())return '先摧毁东岸炮台';
+        if(!ready())return nextSupplyRound===null?'无法呼叫炮援':'第 '+nextSupplyRound+' 个王军回合补给';
         if(!canCommand())return '阿德里安无法指挥';
         if(!canDeployPetraGuns(state))return '南岸炮位被占';
         return '';
@@ -79,7 +105,7 @@ export function createPetraSalvo(state,{api,sequence,fighting,finishAction}) {
         const blocked=reason();
         return {kind:'campaignSkill',key:'campaign:petra',buttonId:'boardPetraSalvo',unitId:adrian.id,
             icon:'📯',label:'呼叫炮援',kicker:'佩特拉齐射',theme:'specialization',
-            desc:'王军每损失 450 点生命，可请卡托向指定区域齐射三轮。每轮四发，每发对落点造成 80 点伤害。可摧毁能量塔，不消耗阿德里安的行动。',
+            desc:'摧毁东岸炮台后获得炮援，此后每 3 个王军回合补给一次，最多保留 1 次。向指定区域齐射三轮，每轮四发，每发 80 点伤害。可摧毁能量塔，不消耗阿德里安的行动。',
             canUse:!blocked,reason:blocked,active:!blocked};
     }
     function begin(unitId) {
@@ -146,8 +172,7 @@ export function createPetraSalvo(state,{api,sequence,fighting,finishAction}) {
                 firing=false;
                 if(!signal.aborted) {
                     if(landed) {
-                        charge=0;
-                        announced=false;
+                        stocked=false;
                         logMessage('佩特拉炮兵完成三轮齐射。');
                         finishAction();
                     }
@@ -157,6 +182,5 @@ export function createPetraSalvo(state,{api,sequence,fighting,finishAction}) {
         });
     }
 
-    function dispose() { off(); removeReadySeal(); }
-    return {action,begin,cast,canTarget,area,announce,get charge(){return charge;},dispose};
+    return {action,begin,cast,canTarget,area,onCrownTurn,isSuppressor,onUnitKilled,dispose:removeReadySeal};
 }

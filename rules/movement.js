@@ -2,7 +2,7 @@
 // execution validation. Presentation code must not duplicate these checks.
 import { HEX_NEIGHBORS } from './hex.js';
 import { canonicalRiverSegmentKey } from './hydrography.js';
-import { canonicalHexEdgeKey, getTileSurface, isLandTile, isWaterTile, SURFACE_KIND, tileCoordinateKey } from './surfaces.js';
+import { canonicalHexEdgeKey, getTileSurface, isCampaignBridgeDeckTile, isLandTile, isLandTravelTile, isWaterTile, SURFACE_KIND, tileCoordinateKey } from './surfaces.js';
 import { UNIT_CONFIG } from './units.js';
 import { isRiverSegmentFlooded } from './riverGate.js';
 
@@ -82,8 +82,24 @@ export function isBoardWallBetween(state, fromTile, toTile) {
     return state?._campaignBlockedEdges?.has(canonicalHexEdgeKey(fromTile,toTile)) === true;
 }
 
+function touchesBridgeDeck(fromTile,toTile) {
+    return isCampaignBridgeDeckTile(fromTile) || isCampaignBridgeDeckTile(toTile);
+}
+
+function isDeckLane(fromTile,toTile) {
+    return fromTile?._campaignBridgeLinks?.has(tileCoordinateKey(toTile))===true
+        || toTile?._campaignBridgeLinks?.has(tileCoordinateKey(fromTile))===true;
+}
+
+function usesDryDeck(unitOrType,fromTile,toTile) {
+    if (!touchesBridgeDeck(fromTile,toTile)) return false;
+    const type=typeof unitOrType==='string'?unitOrType:unitOrType?.type;
+    return type!=='drone' && !unitOrType?._isDrone && getUnitMovementDomain(unitOrType)!==MOVEMENT_DOMAIN.NAVAL;
+}
+
 export function canUnitAssaultOccupiedTile(unit, targetTile, state = null) {
-    return !!unit && !!targetTile && !isBoardWallBetween(state,unit.tile,targetTile);
+    return !!unit && !!targetTile && !isBoardWallBetween(state,unit.tile,targetTile)
+        && (!usesDryDeck(unit,unit.tile,targetTile) || isDeckLane(unit.tile,targetTile));
 }
 
 export function isPortTile(tile, state = null) {
@@ -117,7 +133,7 @@ export function canUnitOccupyTile(unitOrType, tile, state = null) {
     if (domain === MOVEMENT_DOMAIN.AMPHIBIOUS) {
         return isLandTile(tile) || isWaterTile(tile);
     }
-    return isLandTile(tile) || (unitOrType?.isEmbarked === true && isWaterTile(tile));
+    return isLandTravelTile(tile) || (unitOrType?.isEmbarked === true && isWaterTile(tile));
 }
 
 /** Deployments, air drops and fortifications are intentionally land-only. */
@@ -212,7 +228,8 @@ export function resolveMovementStep(unitOrType, fromTile, toTile, state = null, 
     if (isBoardWallBetween(state,fromTile,toTile)) {
         return Object.freeze({ allowed: false, reason: 'wall', cost: Infinity, requiresFullCost: true });
     }
-    if (!canTraverseSurfaceBoundary(unitOrType, fromTile, toTile, state)) {
+    const dryDeck=usesDryDeck(unitOrType,fromTile,toTile);
+    if (dryDeck ? !isDeckLane(fromTile,toTile) : !canTraverseSurfaceBoundary(unitOrType, fromTile, toTile, state)) {
         return Object.freeze({ allowed: false, reason: 'surface', cost: Infinity, requiresFullCost: true });
     }
 
@@ -220,15 +237,15 @@ export function resolveMovementStep(unitOrType, fromTile, toTile, state = null, 
         ? options.baseCost
         : 1;
     const domain = getUnitMovementDomain(unitOrType);
-    const embarking = isEmbarkableLandUnit(unitOrType) && isLandTile(fromTile) && isWaterTile(toTile);
-    const disembarking = isEmbarkableLandUnit(unitOrType) && isWaterTile(fromTile) && isLandTile(toTile);
+    const embarking = !dryDeck && isEmbarkableLandUnit(unitOrType) && isLandTile(fromTile) && isWaterTile(toTile);
+    const disembarking = !dryDeck && isEmbarkableLandUnit(unitOrType) && isWaterTile(fromTile) && isLandTile(toTile);
     if (embarking && unitOrType?.commander === 'martyr' && unitOrType?._martyrPrimed) {
         return Object.freeze({ allowed: false, reason: 'martyr-primed', cost: Infinity, requiresFullCost: true });
     }
     // Rivers are obstacles only when a step crosses an edge between two land
     // cells. A river segment may visually meet a coast, but it must not block
     // a ship docking at a port or an amphibious unit changing surface there.
-    const crossesLandRiver = domain !== MOVEMENT_DOMAIN.NAVAL
+    const crossesLandRiver = !dryDeck && domain !== MOVEMENT_DOMAIN.NAVAL
         && isLandTile(fromTile)
         && isLandTile(toTile);
     const river = !crossesLandRiver

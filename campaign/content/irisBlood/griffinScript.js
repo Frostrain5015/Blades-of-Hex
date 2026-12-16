@@ -81,8 +81,11 @@ export const griffinScenes = {
 
 export const griffinBattleLines = {
     shieldUp: [
-        { cut:'shield-up-1', name:'阿格利乌斯', text:'是近卫军的城防罩！三座供能塔不断流，炮弹砸上去连火星都溅不起来！' },
-        { cut:'shield-up-2', name:'马库斯', text:'那就陆上与河面分头抢射位，在同一轮里把三座供能塔全拔掉！' }
+        { cut:'shield-up-1', name:'瓦罗', text:'近卫军，架盾！', quiet:true }
+    ],
+    reliefRequest: [
+        { cut:'petra-relief-1', name:'卡托', text:'陛下，我的炮车一上河堤，东岸炮台就开火。能替我把那座炮台拔了吗？' },
+        { cut:'petra-relief-2', name:'阿德里安', text:'交给王军。卡托，等那边一停火，我要借你的炮开路。' }
     ],
     towerRestore: [
         { cut:'tower-restore-1', name:'瓦罗', text:'差一座，就等于一座都没拆。狮鹫门的防线，没那么容易漏风。' },
@@ -96,15 +99,15 @@ export const griffinBattleLines = {
         { cut:'recall-charge-2', name:'马库斯', text:'他在蓄力重开护盾！本轮结束前拿不下的地段，所有人立刻撤出护区！' }
     ],
     reclosed: [
-        { cut:'reclosed-1', name:'瓦罗', text:'三塔归位，合盾！想进阿克罗斯，就再把这三座塔找出来！' },
-        { cut:'reclosed-2', name:'阿格利乌斯', text:'供能塔换位置了！别在原地干瞪眼，分头把新立的三座塔拔了！' }
+        { cut:'reclosed-1', name:'瓦罗', text:'双塔归位，合盾！想进阿克罗斯，就再把这两座塔找出来！' },
+        { cut:'reclosed-2', name:'阿格利乌斯', text:'供能塔换位置了！别在原地干瞪眼，分头把新立的两座塔拔了！' }
     ],
     reclosedTrapped: [
-        { cut:'reclosed-trapped-1', name:'瓦罗', text:'三塔归位，合盾！——我提醒过你，马库斯，留在罩子里就寸步难行了。' },
-        { cut:'reclosed-trapped-2', name:'马库斯', text:'前锋被护盾困在里头了！快锁定新立的三座供能塔，再次破盾救人！' }
+        { cut:'reclosed-trapped-1', name:'瓦罗', text:'双塔归位，合盾！——我提醒过你，马库斯，留在罩子里就寸步难行了。' },
+        { cut:'reclosed-trapped-2', name:'马库斯', text:'前锋被护盾困在里头了！快锁定新立的两座供能塔，再次破盾救人！' }
     ],
     petraSalvo: [
-        { cut:'petra-salvo-1', name:'卡托', text:'陛下，让前头的弟兄喘口气。南岸的炮，我都带来了。' },
+        { cut:'petra-salvo-1', name:'卡托', text:'东岸哑火了。陛下，您要的炮，一门不少，都上了河堤。' },
         { cut:'petra-salvo-2', name:'阿德里安', text:'隔着这层烟，你看得清北岸吗？' },
         { cut:'petra-salvo-3', name:'卡托', direction:'点选阿德里安 → 📯 呼叫炮援 → 指定区域', text:'看得清您的旗。陛下，替我指个方向，剩下的交给佩特拉。' }
     ],

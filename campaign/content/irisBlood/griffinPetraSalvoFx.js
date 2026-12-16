@@ -66,12 +66,38 @@ function drawReadySeal(ctx,unit,glow) {
     ctx.restore();
 }
 
-export function registerPetraSalvoReady({adrian,cato,visible}) {
+// The native objective ring is reserved for the main objective. Use Petra's
+// gold on the flanks, clear of the battery's flag, HP and place name.
+function drawReliefMarker(ctx,battery,now) {
+    const {x,y}=getUnitVisualPos(battery);
+    const r=UNIT_HUD_OUTER_RADIUS+2+(quietMotion()?0:1+Math.sin(now/340));
+    ctx.save();
+    ctx.translate(x,y+UNIT_BADGE_CENTER_Y);
+    ctx.lineJoin='round';
+    ctx.strokeStyle='#65370e';
+    ctx.fillStyle='#ffe18a';
+    ctx.lineWidth=1;
+    ctx.beginPath();
+    for(const side of [-1,1]) {
+        ctx.moveTo(side*r,0);
+        ctx.lineTo(side*(r+6),-7);
+        ctx.lineTo(side*(r+5),0);
+        ctx.lineTo(side*(r+6),7);
+        ctx.closePath();
+    }
+    ctx.stroke();
+    ctx.fill();
+    ctx.restore();
+}
+
+export function registerPetraSalvoReady({adrian,cato,battery,underFire,visible}) {
     preloadSound(projectileAudio.fire);
     preloadSound(projectileAudio.impact);
     const units=[adrian,cato];
     return registerFxLayer('aboveUnits',(ctx,now)=>{
-        if(ctx!==boardCtx || !visible())return;
+        if(ctx!==boardCtx)return;
+        if(underFire())return drawReliefMarker(ctx,battery,now);
+        if(!visible())return;
         const glow=quietMotion() ? 0 : 1.7+Math.sin(now/420)*1.25;
         for(const unit of units) {
             if(unit._campaignHidden || unit._airliftLandAt>now || unit._soulRecallLandAt>now

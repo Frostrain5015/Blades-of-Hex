@@ -19,7 +19,7 @@ function edge(a,b) {
     return line(offset(-1),offset(1));
 }
 
-export function griffinPreview({board,units,sites,walls}) {
+export function griffinPreview({board,units,sites}) {
     const { columns, rows } = board.dimensions;
     const { cities } = board;
     const cells = [], land = new Map();
@@ -28,7 +28,10 @@ export function griffinPreview({board,units,sites,walls}) {
     for (const port of ports) surfaces.set(key(port),'shallowWater');
     const terrain = new Map((board.terrain || []).map(cell => [key(cell),cell.type]));
     const districts = new Map((board.districts || []).map(cell => [key(cell),cell.districtId]));
-    const urban = p => cities.find(c => c.radius > 0 && dist(p,c) <= c.radius);
+    const authored = new Map(cities.filter(c=>Array.isArray(c.footprint))
+        .map(c=>[c,new Set([c,...c.footprint].map(key))]));
+    const covers = (p,c)=>authored.has(c)?authored.get(c).has(key(p)):dist(p,c)<=c.radius;
+    const urban = p => cities.find(c => c.radius > 0 && covers(p,c));
     for(let r = -Math.floor(rows/2); r < Math.ceil(rows/2); ++r) {
         for(let col = -Math.floor(columns/2); col < Math.ceil(columns/2); ++col) {
             const p = { q: col-Math.floor(r/2), r };
@@ -42,9 +45,9 @@ export function griffinPreview({board,units,sites,walls}) {
         }
     }
     const defensiveAreas = cities.filter(c => c.radius>0).map(city => cells
-        .filter(({p,water}) => !water && dist(p,city)<=city.radius)
+        .filter(({p,water}) => !water && covers(p,city))
         .flatMap(({p}) => directions.map(([dq,dr]) => ({q:p.q+dq,r:p.r+dr}))
-            .filter(n => !land.has(key(n)) || dist(n,city)>city.radius).map(n=>edge(p,n))).join(''));
+            .filter(n => !land.has(key(n)) || !covers(n,city)).map(n=>edge(p,n))).join(''));
     const districtEdges=[...land.values()].flatMap(p=>directions.slice(0,3).map(([dq,dr])=>({q:p.q+dq,r:p.r+dr}))
         .filter(n=>land.has(key(n))&&districts.has(key(p))&&districts.has(key(n))
             &&districts.get(key(p))!==districts.get(key(n))).map(n=>edge(p,n))).join('');
@@ -60,8 +63,16 @@ export function griffinPreview({board,units,sites,walls}) {
         const a=[(x+xx)/2,(y+yy)/2], dx=xx-x, dy=yy-y;
         return line([a[0]-dy*.52,a[1]+dx*.52],[a[0]+dy*.52,a[1]-dx*.52]);
     }).join('');
-    const wallEdges=(walls || []).map(([a,b])=>edge({q:a[0],r:a[1]},{q:b[0],r:b[1]})).join('');
-    // The briefing can show the old foundations, never the next active trio.
+    const roads=(board.roads||[]).map(({kind,cells})=>{
+        const points=cells.map(([q,r])=>point({q,r}).map(round).join(' '));
+        const road=kind==='avenue';
+        const tone=kind==='barracks'?'#c5b2d0':'#e0ba8e';
+        return '<path data-approach="'+kind+'" d="M'+points.join('L')+'" stroke="'+tone+
+            '" stroke-width="'+(road?2.7:1.7)+'" stroke-opacity=".85"/>';
+    }).join('');
+    const bridgeHead=board.bridge?.[0], bridgeEnd=board.bridge?.at(-1);
+    const bridge=bridgeHead&&bridgeEnd?line(point(bridgeHead),point(bridgeEnd)):'';
+    // The briefing can show the foundations, never the next active pair.
     const foundations=(sites || []).map(p=>`<path data-tower-site="${esc(p.id)}"
         transform="${at(p)}" d="M-3 -2.5 0 -4 3 -2.5 3 2.5 0 4 -3 2.5Z"
         fill="#1c2931" stroke="#9ebfce" stroke-width="1.2"/>`).join('');
@@ -73,17 +84,31 @@ export function griffinPreview({board,units,sites,walls}) {
     const x = cells.map(c=>point(c.p)[0]), y = cells.map(c=>point(c.p)[1]);
     const left = Math.min(...x)-half-3, top=Math.min(...y)-size-3;
     const w=Math.max(...x)+half+3-left, h=Math.max(...y)+size+3-top;
-    return `<svg class="palace-preview griffin-preview" role="img"
-        aria-label="狮鹫门开局布阵：王军水师从西湾向东，佩特拉驻在伊瑟河南岸。"
+    const names=(board.placeNames||[]).map(p=>{
+        const [x,y]=point(p), radius=cities.find(city=>key(city)===key(p))?.radius||0;
+        return '<text data-place-label x="'+round(x)+'" y="'+round(y+10+15*radius)+'" text-anchor="middle">'+esc(p.text)+'</text>';
+    }).join('');
+    const riverPaths=(board.riverLabels||[]).map(({id,cells})=>{
+        const path=cells.map(([q,r])=>point({q,r}).map(round).join(' ')).join('L');
+        return '<path id="griffin-river-'+esc(id)+'" d="M'+path+'"/>';
+    }).join('');
+    const riverNames=(board.riverLabels||[]).map(({id,name})=>
+        '<text data-river-label><textPath href="#griffin-river-'+esc(id)+
+        '" startOffset="50%">'+esc(name)+'</textPath></text>').join('');
+    return `<svg xmlns="http://www.w3.org/2000/svg" class="palace-preview griffin-preview" role="img"
+        aria-label="狮鹫门开局布阵：电车桥跨过洛汀河；伊瑟河两处浅滩连接佩特拉南岸。"
         viewBox="${[left,top,w,h].map(round).join(' ')}">
-        <defs><path id="griffin-cell" d="M0 -10 8.66 -5 8.66 5 0 10 -8.66 5 -8.66 -5Z"/></defs>
+        <defs><path id="griffin-cell" d="M0 -10 8.66 -5 8.66 5 0 10 -8.66 5 -8.66 -5Z"/>${riverPaths}</defs>
         <g stroke="#e9cfac" stroke-opacity=".23" stroke-width=".7">${cells.map(({p,water,fill}) =>
             `<use href="#griffin-cell" data-cell="${key(p)}" ${water?'data-water="true"':''} transform="${at(p)}" fill="${fill}"/>`).join('')}</g>
         <g fill="none" stroke-linecap="round">
             ${[...rivers.values()].map(points=>`<path d="M${points.join('L')}" stroke="#6ba0b9" stroke-width="2"/>`).join('')}
             <path d="${districtEdges}" stroke="#e0c7a5" stroke-opacity=".65" stroke-width="1.05" stroke-dasharray="1.6 1.8"/>
             <path d="${crossings}" stroke="#e2bc85" stroke-width="3.4"/>
-            <path d="${wallEdges}" stroke="#3f3028" stroke-width="3.8"/>
+            ${roads}
+            <path data-tram-bridge d="${bridge}" stroke="#30231d" stroke-width="6.7"/>
+            <path d="${bridge}" stroke="#cdac79" stroke-width="5.3"/>
+            <path d="${bridge}" stroke="#624d3d" stroke-width="3.1" stroke-dasharray=".45 1.45"/>
             ${defensiveAreas.map(path => `<path d="${path}" stroke="#91cadc" stroke-width="1.7"/>`).join('')}
         </g>
         <g fill="#292524" stroke="#e0bd88" stroke-width="1.5">${cities.map(c=>`<g data-city="${key(c)}" transform="${at(c)}">
@@ -94,5 +119,9 @@ export function griffinPreview({board,units,sites,walls}) {
             <circle cy="-4" r="1.5"/><path d="M0-2.5V5M-3-1h6M-5 1q0 4 5 4t5-4"/></g>`).join('')}</g>
         <g stroke="#261c25" stroke-width="1.3">${troops}</g>
         ${foundations}
+        <g font-family="Noto Serif SC,Songti SC,SimSun,serif" font-size="5.6" font-weight="600" text-anchor="middle"
+            fill="#aec9d9" stroke="#162532" stroke-width="1.25" paint-order="stroke fill">${riverNames}</g>
+        <g font-family="Microsoft YaHei,Noto Sans CJK SC,sans-serif" font-size="5.5" font-weight="600"
+            fill="#fff0d4" stroke="#161e21" stroke-width="1.5" paint-order="stroke fill">${names}</g>
     </svg>`;
 }

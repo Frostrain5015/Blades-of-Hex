@@ -16,7 +16,7 @@ import { readProgress } from '../../progress.js';
 import { IRIS_BLOOD_STORAGE_KEY } from './chronicle.js';
 import { enableRoyal } from './royal.js';
 import { animate, createSequence, delay } from './sequence.js';
-import { createGriffinGarrison, nextGuardStep, nextPetraStep } from './griffinGarrison.js';
+import { createGriffinGarrison, nextGuardStep, nextPetraStep, nextTowerEscortStep } from './griffinGarrison.js';
 import { executeGriffinGuardAir, launchGriffinReprisal, planGriffinGuardAir } from './griffinAir.js';
 import {
     GRIFFIN_PERSONAL_SHIELD, GRIFFIN_RECOVERY, GRIFFIN_REQUIRED, GRIFFIN_ROUTE_VARIABLE,
@@ -99,31 +99,31 @@ export function createGriffinGateFlow(state,api) {
         if(tower.tile?._campaignStructure===tower)delete tower.tile._campaignStructure;
     }
     function useTowerLayout(layout) {
+        const changed=[];
         stage.towers.forEach((tower,index)=>{
             forgetTower(tower);
             const {id:siteId,sector,name,tile,q,r,maxHp}=layout[index];
+            if(tower.siteId!==siteId)changed.push(tower);
             Object.assign(tower,{siteId,sector,name,tile,q,r,maxHp,hp:maxHp});
         });
         stage.towerLayoutVersion=(stage.towerLayoutVersion||0)+1;
+        garrison.reinforceFreshSites(changed,{present:visible});
     }
-    function sync() {
+    function sync(reveal) {
         Object.assign(stage,clock.view);
         const coverOuter=outerWard()?outerTiles:[];
         const coverBarracks=barracksWard()?barracksTiles:[];
         const targetCity=stage.outerBroken?stage.sites.barracks:stage.sites.outwork;
         const feedTiles=targetCity.camp===guard()?(stage.outerBroken?barracksTiles:outerTiles):[];
         if(bossAlive())stage.boss._campaignCanMove=varoMayRoam();
-        const activeNames=[];
         for(const tower of stage.towers) {
             if(clock.view.closed && tower.hp>0 && tower.tile) {
                 tower.tile._campaignStructure=tower;
-                activeNames.push({q:tower.q,r:tower.r,text:tower.name});
             } else forgetTower(tower);
         }
-        state._campaignDynamicPlaceNames=activeNames;
         if (fx && visible) fx.update({...clock.view,coverOuter,coverBarracks,feedTiles,
             coveredTiles:[...coverOuter,...coverBarracks],outerBroken:stage.outerBroken,
-            recharge:stage.recharge&&bossAlive(),towerLayoutVersion:stage.towerLayoutVersion});
+            recharge:stage.recharge&&bossAlive(),towerLayoutVersion:stage.towerLayoutVersion,reveal});
         invalidateBoard();
     }
     function airWardAt(tile) {
@@ -188,8 +188,8 @@ export function createGriffinGateFlow(state,api) {
         }
         sync();
         logMessage(stage.outerBroken
-            ?'三塔同轮摧毁，兵营护盾解除。第 '+breach.reopenRound+' 个王军回合开始时将在新位置重建。'
-            :'三塔同轮摧毁，外郭护盾解除，瓦罗仍在维持兵营护盾。');
+            ?'双塔同轮摧毁，兵营护盾解除。第 '+breach.reopenRound+' 个王军回合开始时将在新位置重建。'
+            :'双塔同轮摧毁，外郭护盾解除，瓦罗仍在维持兵营护盾。');
         if (breach.first) {
             // Block new commands while the short scene runs, not selection
             // or the remainder of the attack that triggered it.
@@ -225,18 +225,18 @@ export function createGriffinGateFlow(state,api) {
         if (!wasClosed && clock.view.closed) {
             useTowerLayout(layout);
             if(!wasOuter&&outerWard()) {
-                logMessage('三塔在新址重建，外郭护盾恢复。');
+                logMessage('双塔在新址重建，外郭护盾恢复。');
                 confineCrown(outerTiles,'外郭');
                 freshlyReclosed=true;
             } else if(!wasBarracks&&barracksWard()) {
-                logMessage('三塔在新址重建，兵营护盾恢复。');
+                logMessage('双塔在新址重建，兵营护盾恢复。');
                 confineCrown(barracksTiles,'兵营');
                 freshlyReclosed=true;
             }
             updateUI();
         }
         else if(due && !layout)logMessage('缺少可用的供能塔址，城防护盾未能重建。');
-        else if(partial)logMessage('三塔未在同一回合摧毁，已在原址恢复。');
+        else if(partial)logMessage('双塔未在同一回合摧毁，已在原址恢复。');
         sync();
         if (freshlyReclosed && !reprisal && bossAlive()) {
             const speak=sayOnce('reclosed',wardCaptives.size?'reclosedTrapped':'reclosed');
@@ -288,7 +288,7 @@ export function createGriffinGateFlow(state,api) {
         if(due)reprisalRound=null;
         if(!due || !canRetaliate()) {
             startPlayerRound();
-            salvo.announce();
+            salvo.onCrownTurn();
             return;
         }
         sequence.run(async s=>{
@@ -297,44 +297,45 @@ export function createGriffinGateFlow(state,api) {
             const retaliate=canRetaliate();
             startPlayerRound(retaliate);
             if(retaliate)await launchGriffinReprisal(state,stage,s);
-            if(fighting())salvo.announce();
+            if(fighting())salvo.onCrownTurn();
         });
     }
 
     async function opening() {
         const watchedOpening=await playGriffinOpening(signal);
         if (!fighting()) return;
-        const saved={...camera.view};
+        if (!watchedOpening) {
+            // Universal skip lands in an already playable battle.
+            visible=true;sync('instant');
+            return;
+        }
+        const home={...camera.home}, at=stage.boss?.tile;
+        const travel=at && !quiet();
         try {
-            if (!quiet()) {
-                const {outwork,barracks,camp,market}=stage.sites;
-                // Same ordinary board camera used for manual pan/zoom.
-                for (const group of [[outwork,barracks],[camp,market,...stage.towers.flatMap(t=>t.tile?[t.tile]:[])],[outwork,barracks]]) {
-                    if (!fighting()) return;
-                    const from={...camera.view};
-                    const xs=group.map(t=>t.x),ys=group.map(t=>t.y);
-                    const left=Math.min(...xs)-115,right=Math.max(...xs)+115,top=Math.min(...ys)-108,bottom=Math.max(...ys)+108;
-                    const to={x:(left+right)/2,y:(top+bottom)/2,
-                        zoom:Math.min(1.20,1000/(right-left),750/(bottom-top))};
-                    await animate(360,t=>camera.pan(from,to,t/360),signal);
-                    await delay(290,signal);
-                }
+            if (travel) {
+                const from={...camera.view}, focus={x:at.x,y:at.y-14,zoom:1.95};
+                await animate(540,t=>camera.pan(from,focus,t/540),signal);
             }
             if (!fighting()) return;
+            const order=sayOnce('shieldUp');
+            if (order) await order(signal);
+            if (!fighting()) return;
             visible=true;
-            sync();
-            await fx.ready?.();
-            if (!quiet() && fighting()) {
+            sync(travel?'stagger':'instant');
+            if (travel) {
                 const from={...camera.view};
-                await animate(360,t=>camera.pan(from,saved,t/360),signal);
+                // The first blue contours and both towers emerge during
+                // this same pullback, not in a second round of close-ups.
+                await Promise.all([
+                    animate(1050,t=>camera.pan(from,home,t/1050),signal), fx.ready()
+                ]);
             }
         } finally {
-            if (!signal.aborted) camera.pan(saved,saved,1);
+            if (!signal.aborted) camera.pan(home,home,1);
         }
-        if (watchedOpening && fighting()) {
-            const speak=sayOnce('shieldUp');
-            if (speak) await speak(signal);
-        }
+        if (!fighting()) return;
+        const request=sayOnce('reliefRequest');
+        if (request) await request(signal);
     }
 
     async function pauseForOrder(camp,earliest) {
@@ -347,10 +348,12 @@ export function createGriffinGateFlow(state,api) {
         if (unit.movePath) await delay(Math.max(16,(unit.movePathStart||now())+(unit.movePathDuration||0)+24-now()),signal);
     }
     function petraTarget(tile) {
-        return !tile._campaignStructure && !protects(tile,tile.unit)
+        // Petra's column can still advance; leave the battery pinning its
+        // reserves to the Crown instead of solving the side quest by AI.
+        return !salvo.isSuppressor(tile.unit) && !tile._campaignStructure && !protects(tile,tile.unit)
             && (tile.unit?tile.unit.camp===guard():tile.isUrban && !tile.isCity && tile.camp===guard());
     }
-    function chooseAttack(unit,goal=null) {
+    function chooseAttack(unit,goal=null,escort=null) {
         if(unit.camp===petra()) {
             return getAttackableTiles(unit,{forAiAction:true}).filter(petraTarget)
                 .sort((a,b)=>Number(!!b.unit)-Number(!!a.unit)
@@ -362,7 +365,7 @@ export function createGriffinGateFlow(state,api) {
         const coastal=unit.movementDomain==='naval' || unit.type==='shoreBattery';
         const score=tile=>(goal && getCityPoolTile(tile,state.tileMap)===goal?-40:0)+(tile.unit?0:20)
             +(coastal && tile.unit?.movementDomain==='naval'?-10:0)
-            +(goal?hexDistance(tile,goal)*3:0)+(tile.unit?.hp||0)*.01;
+            +(goal?hexDistance(tile,goal)*3:escort?hexDistance(tile,escort.tile)*3:0)+(tile.unit?.hp||0)*.01;
         return list.sort((a,b)=>score(a)-score(b))[0];
     }
     async function scriptedTurn(camp) {
@@ -390,6 +393,7 @@ export function createGriffinGateFlow(state,api) {
         state.aiActing=true;
         try {
             const units=troops(camp).sort((a,b)=>Number(raidGoals.has(b.id))-Number(raidGoals.has(a.id)));
+            const escorts=camp===guard()?garrison.planTowerGuard(HOLD):new Map();
             for(const unit of units) {
                 if(!fighting()) break;
                 if(!unit.canAct || unit.hp<=0 || unit.isNewRecruit) continue;
@@ -399,14 +403,15 @@ export function createGriffinGateFlow(state,api) {
                 const ally=camp===petra();
                 const hold=HOLD.has(unit.id) || !unit.config.speed
                     || (isVaro&&!varoMayRoam());
-                let target=chooseAttack(unit,goal);
-                if (!hold && (ally || !target || goal && getCityPoolTile(target,state.tileMap)!==goal)) {
+                const escort=escorts.get(unit);
+                let target=chooseAttack(unit,goal,escort);
+                if (!hold && (escort || ally || !target || goal && getCityPoolTile(target,state.tileMap)!==goal)) {
                     const anchor=anchors.get(unit.id);
-                    if(SENTRIES.has(unit.id) && anchor && !troops(crown()).some(u=>
+                    if(!escort && SENTRIES.has(unit.id) && anchor && !troops(crown()).some(u=>
                         u.movementDomain!=='naval' && hexDistance(u.tile,anchor)<=2)) continue;
                     // Varo only advances one hex at a time in his courtyard;
                     // he must already be able to face a nearby Crown unit.
-                    const destination=ally?nextPetraStep(state,unit,
+                    const destination=escort?nextTowerEscortStep(state,unit,escort):ally?nextPetraStep(state,unit,
                         stage.outerBroken?stage.sites.barracks:stage.sites.outwork,petraTarget)
                         :isVaro?getMovableTiles(unit).find(tile=>
                         hexDistance(unit.tile,tile)===1 && barracksSet.has(tile)
@@ -419,14 +424,14 @@ export function createGriffinGateFlow(state,api) {
                             issued=true;await waitMovement(unit);earliest=now()+AI_ACTION_DELAY_MS;
                         }
                     }
-                    target=chooseAttack(unit,goal);
+                    target=chooseAttack(unit,goal,escort);
                 }
                 if (!unit.canAct || !target) continue;
                 if(!(await pauseForOrder(camp,earliest))) break;
-                const legal=chooseAttack(unit,goal);
+                const legal=chooseAttack(unit,goal,escort);
                 if (!unit.canAct || !legal) continue;
-                if (legal.unit)attackUnit(unit,legal.unit,{forAiAction:true,holdPosition:hold||isVaro||(ally&&legal.isCity)});
-                else attackCityTile(unit,legal,{forAiAction:true,holdPosition:hold||isVaro});
+                if (legal.unit)attackUnit(unit,legal.unit,{forAiAction:true,holdPosition:hold||isVaro||!!escort||(ally&&legal.isCity)});
+                else attackCityTile(unit,legal,{forAiAction:true,holdPosition:hold||isVaro||!!escort});
                 issued=true;await waitMovement(unit);earliest=now()+AI_ACTION_DELAY_MS;
             }
             if(camp===guard() && fighting() && garrison.reserveType() && await pauseForOrder(camp,earliest)) {
@@ -476,6 +481,8 @@ export function createGriffinGateFlow(state,api) {
             closing=true;
             stage.result={...clock.view,supplyLost:stage.supplyLost};
             status('gateway','completed');
+            status('vanguard','completed');
+            if(state.objectiveStates.relief==='active')status('relief','failed');
             status('supply',stage.supplyLost?'failed':'completed');
             sequence.run(async()=>{
                 stopBattleBGM();
@@ -500,6 +507,7 @@ export function createGriffinGateFlow(state,api) {
             stage.outerBroken=false;stage.recharge=false;
             outerTiles=guardsIn(stage.sites.outwork);outerSet=new Set(outerTiles);
             barracksTiles=guardsIn(stage.sites.barracks);barracksSet=new Set(barracksTiles);
+            garrison=createGriffinGarrison(state,stage);
             const initialLayout=drawTowerLayout();
             if(initialLayout)useTowerLayout(initialLayout);
             clock=createGriffinClock(stage.towers);
@@ -509,10 +517,9 @@ export function createGriffinGateFlow(state,api) {
                 stage.boss._shieldTurns=999;
                 logMessage('缺少可用的供能塔址，城防护盾无法建立。');
             }
-            garrison=createGriffinGarrison(state,stage);
             for(const unit of troops(guard())) if(unit.movementDomain!=='naval') anchors.set(unit.id,unit.tile);
             active=true;
-            salvo=createPetraSalvo(state,{api,sequence,fighting,finishAction});
+            salvo=createPetraSalvo(state,{api,sequence,fighting,finishAction,round:()=>clock.view.round});
             unbind=installCampaignCombat(state,{protects,airWardAt,canDamageStructure:canDamage,damageStructure:damageTower,
                 airWardSignature:()=>Number(outerWard())+2*Number(barracksWard()),
                 skill:salvo,showProtectedAttackDodge:true,
@@ -535,13 +542,14 @@ export function createGriffinGateFlow(state,api) {
             clock.endRound();
             stage.recharge=false;
             if(clock.view.closed && stage.towers.some(t=>t.hp<t.maxHp)) {
-                api.showHint?.('三塔未在同回合被摧毁，下个王军回合将在原址复原。');
+                api.showHint?.('双塔未在同回合被摧毁，下个王军回合将在原址复原。');
             }
             sync();
         },
         onUnitKilled({unitId}) {
             if(!live())return;
             if(Object.hasOwn(GRIFFIN_REQUIRED,unitId)) {fail(GRIFFIN_REQUIRED[unitId]+'阵亡。');return;}
+            salvo?.onUnitKilled?.(unitId);
             if(unitId==='varo') {
                 bossDefeated=true;stage.recharge=false;sync();
             }
@@ -558,6 +566,8 @@ export function createGriffinGateFlow(state,api) {
             winCheck();
             if(cityTile===stage.sites.outwork && camp===crown() && !stage.outerBroken) {
                 stage.outerBroken=true;
+                status('gateway','completed');
+                status('vanguard','active');
                 reprisalRound=clock.view.round+1;
                 sync();
                 if(canRetaliate())warnAboutReclosure();
@@ -585,9 +595,8 @@ export function createGriffinGateFlow(state,api) {
             releaseWardCaptives(false);
             for(const tower of stage?.towers||[])forgetTower(tower);
             for(const {tile} of stage?.towerSites||[])delete tile._campaignReservedForTower;
-            delete state._campaignDynamicPlaceNames;
             delete state._griffinGate;
-            delete state._campaignBlockedEdges;
+            for(const tile of stage?.bridge||[])if(tile)delete tile._campaignBridgeLinks;
         }
     };
 }

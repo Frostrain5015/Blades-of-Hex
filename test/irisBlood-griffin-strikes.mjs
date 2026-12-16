@@ -95,14 +95,14 @@ try {
         agrius.canAct=true;
         agrius._berserkerQixue=true;
         strike(agrius,land,'fan');
-        strike(find('marcus'),land,'melee',true);
         // A non-roster culture unit exercises the same shared structure path.
         const vacant=s.tiles.find(t=>!t.unit&&canUnitOccupyTile('ru_katyusha',t,s));
         const rockets=new Unit('ru_katyusha',s.factions.crown,vacant,false,'rocket-probe');
-        strike(rockets,towers.find(t=>t!==land&&isLandTile(t.tile)),'rockets');
+        strike(rockets,land,'rockets');
+        strike(find('marcus'),land,'melee',true);
         return [s._griffinGate.closed,towers.filter(t=>t.hp>0).length];
     });
-    assert.deepEqual(result,[true,2]);
+    assert.deepEqual(result,[true,1]);
     assert.deepEqual(errors,[]);
     console.log('✓ tower strikes: live melee lunge/return through destruction, 泣血, cannon/ship recoil, tracer burst and rocket salvo');
 } finally {

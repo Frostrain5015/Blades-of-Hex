@@ -9,10 +9,16 @@ import { isCityDisabled, isCitySiegeBlocked } from '../../../rules/citySiege.js'
 import { getHistoricalRecruitCost } from '../../../rules/cultures.js';
 import { HEX_NEIGHBORS, hexDistance } from '../../../rules/hex.js';
 import { isMechanicEnabled } from '../../../rules/mechanics.js';
-import { canUnitOccupyTile, resolveMovementStep } from '../../../rules/movement.js';
-import { isLandTile } from '../../../rules/surfaces.js';
+import { canUnitOccupyTile, getUnitMovementDomain, MOVEMENT_DOMAIN, resolveMovementStep } from '../../../rules/movement.js';
+import { isLandTravelTile, tileCoordinateKey } from '../../../rules/surfaces.js';
 import { UNIT_CONFIG } from '../../../rules/units.js';
 import { GRIFFIN_FERRY_CELLS, GRIFFIN_RAIDS } from './griffinGateMap.js';
+const TOWER_ESCORTS=2;
+const STATION_RADIUS=2;
+const GUARD_TRAVEL_LIMIT=6;
+const ferryKeepClear=new Set([...GRIFFIN_FERRY_CELLS.map(tile=>tileCoordinateKey(tile)),'-1,2','4,2']);
+const seaUnit=unit=>getUnitMovementDomain(unit)===MOVEMENT_DOMAIN.NAVAL;
+const troopOnMap=unit=>unit?.hp>0 && unit.tile?.unit===unit;
 
 // These are entrances, not rally points. Never search farther inland when
 // the player has blocked both cells; a cancelled slot does not carry over.
@@ -29,7 +35,7 @@ const waves=[
 ];
 
 export function createGriffinGarrison(state,stage) {
-    const spent=new Set(),raidGoals=new Map();
+    const spent=new Set(),raidGoals=new Map(),detachments=new Map();
     const guard=state.factions.guard;
     const at=({q,r})=>state.tileMap.get(q+','+r);
     function deploy(round) {
@@ -68,7 +74,7 @@ export function createGriffinGarrison(state,stage) {
         if(state.currentCamp!==guard || !isMechanicEnabled(state,'recruitment')
             || isCityDisabled(city) || city.camp!==guard || city.unit) return;
         const raiders=state.tiles.filter(t=>t.unit?.hp>0 && t.unit.camp!==guard
-            && isLandTile(t) && hexDistance(t,city)<=4);
+            && isLandTravelTile(t) && hexDistance(t,city)<=4);
         const preferred=raiders.some(t=>t.unit.type==='archer')?'cavalry':
             raiders.some(t=>t.unit.type==='cavalry')?'archer':'infantry';
         return [preferred,'infantry'].find(type=>canRecruitTypeAtSelectedSite(type,city,state,guard)
@@ -85,17 +91,140 @@ export function createGriffinGarrison(state,stage) {
             return !!stage.sites.outwork.unit;
         } finally {state.selectedCityTile=previous;}
     }
-    return {deploy,raidGoals,reserveType,muster};
+    function reinforceFreshSites(changed,{present=true}={}) {
+        let arrivals=0;
+        const absent=changed.filter(tower=>tower.hp>0&&tower.tile&&!state.tiles.some(({unit})=>troopOnMap(unit)
+            && unit.camp===guard&&hexDistance(unit.tile,tower.tile)===1));
+        for(const tower of absent) {
+            // These two rotating slots are not an endless wave. A surviving
+            // detachment moves to its new station and keeps all damage.
+            if(!detachments.has(tower.id))detachments.set(tower.id,[]);
+            const detachment=detachments.get(tower.id);
+            const order=isLandTravelTile(tower.tile)?['infantry','destroyer']:['destroyer','infantry'];
+            const placed=new Set();
+            for(let i=0;i<TOWER_ESCORTS;i++) {
+                const old=detachment[i];
+                const live=troopOnMap(old);
+                const berths=types=>types.flatMap(type=>state.tiles
+                    .filter(tile=>!placed.has(tile) && (!tile.unit || tile.unit===old) && !tile.isUrban
+                        && towerStation(state,tower.tile,type,tile,guard))
+                    .map(tile=>({type,tile})))
+                    .sort((a,b)=>hexDistance(a.tile,tower.tile)-hexDistance(b.tile,tower.tile)
+                        || order.indexOf(a.type)-order.indexOf(b.type));
+                const choice=(live&&berths([old.type])[0])||berths(order)[0];
+                if(!choice)continue;
+                const {tile,type}=choice;
+                if(live&&old.type===type) {
+                    if(old.tile===tile) {placed.add(tile);continue;}
+                    old.tile.unit=null;
+                    old.tile=tile;tile.unit=old;
+                    old.movePath=null;old.isEmbarked=false;
+                    old.canAct=false;old.remainingMP=old.displaySpeed=0;
+                } else {
+                    // An inland station may have no berth for the former
+                    // ship (or conversely no island for its infantry).
+                    // Replace the slot, not the casualties it had suffered.
+                    const health=live?old.hp/old.maxHp:1;
+                    if(live)old.tile.unit=null;
+                    const unit=new Unit(type,guard,tile,true,'tower-escort-'+tower.id+'-'+i);
+                    unit.hp=unit.displayHp=Math.max(1,Math.round(unit.maxHp*health));
+                    detachment[i]=unit;
+                }
+                placed.add(tile);
+                if(present)spawnRecruitEffect(tile.x,tile.y);
+                arrivals++;
+            }
+        }
+        if(arrivals&&present) {
+            playSound('spawn');
+            logMessage('近卫军换防，抵达供能塔外围。');
+        }
+        return arrivals;
+    }
+
+    function planTowerGuard(fixedIds) {
+        const duty=new Map(),used=new Set(raidGoals.keys());
+        const roster=state.tiles.map(t=>t.unit).filter(unit=>troopOnMap(unit)
+            && unit.camp===guard && unit!==stage.boss);
+        const towers=stage.towers.filter(tower=>tower.hp>0&&tower.tile?._campaignStructure===tower);
+        for(const tower of towers) {
+            const scored=[],aquatic=!isLandTravelTile(tower.tile);
+            for(const unit of roster) {
+                if(used.has(unit.id))continue;
+                const close=hexDistance(unit.tile,tower.tile)===1;
+                const fixed=fixedIds.has(unit.id)||!unit.config.speed||unit._campaignCanMove===false;
+                if(close && (fixed || towerStation(state,tower.tile,unit,unit.tile,guard))) {
+                    scored.push({unit,fixed,rank:fixed?-2:-1});
+                } else if(!fixed && unit.canAct && !unit.isNewRecruit
+                    && hexDistance(unit.tile,tower.tile)<=GUARD_TRAVEL_LIMIT+STATION_RADIUS) {
+                    const route=towerRoute(state,unit,tower);
+                    const distance=route.get(unit.tile);
+                    if(distance!==undefined&&distance<=GUARD_TRAVEL_LIMIT)
+                        scored.push({unit,fixed,rank:distance+Number(aquatic!==seaUnit(unit))});
+                }
+            }
+            scored.sort((a,b)=>a.rank-b.rank);
+            for(const {unit,fixed} of scored.slice(0,TOWER_ESCORTS)) {
+                used.add(unit.id);
+                if(!fixed)duty.set(unit,tower);
+            }
+        }
+        return duty;
+    }
+    return {deploy,raidGoals,reserveType,muster,reinforceFreshSites,planTowerGuard};
+}
+
+function towerStation(state,site,unit,tile,camp) {
+    return !!tile && tile!==site && hexDistance(tile,site)<=STATION_RADIUS && !tile.isCity && !tile.isPort
+        && !tile._minePlanted && !tile._campaignBridgeLinks && !ferryKeepClear.has(tileCoordinateKey(tile))
+        && !tile.installation && !isCitySiegeBlocked(tile,camp,state)
+        && canUnitOccupyTile(unit,tile,state) && (seaUnit(unit)||isLandTravelTile(tile));
+}
+
+function towerRoute(state,unit,tower) {
+    const passable=t=>t && (!t.unit || t.unit===unit || t.unit.camp===unit.camp)
+        && !isCitySiegeBlocked(t,unit.camp,state)
+        && canUnitOccupyTile(unit,t,state) && (seaUnit(unit)||isLandTravelTile(t));
+    const positions=state.tiles.filter(t=>(!t.unit||t.unit===unit)
+        && towerStation(state,tower.tile,unit,t,unit.camp));
+    const close=positions.filter(t=>hexDistance(t,tower.tile)===1);
+    if(close.length) {
+        const distances=roadDistances(state,unit,close,passable);
+        if(distances.has(unit.tile))return distances;
+    }
+    return roadDistances(state,unit,positions,passable);
+}
+
+export function nextTowerEscortStep(state,unit,tower) {
+    if(!tower?.hp || tower.tile?._campaignStructure!==tower
+        || hexDistance(unit.tile,tower.tile)===1&&towerStation(state,tower.tile,unit,unit.tile,unit.camp))return;
+    const route=towerRoute(state,unit,tower);
+    const current=route.get(unit.tile);
+    if(current===undefined || current===0)return;
+    const mobile=getMovableTiles(unit);
+    let best=current,choice;
+    for(const tile of mobile) {
+        if(tile.isCity || tile.isPort || tile._minePlanted || tile._campaignBridgeLinks
+            || ferryKeepClear.has(tileCoordinateKey(tile)))continue;
+        const distance=route.get(tile);
+        if(distance!==undefined&&distance<best) {best=distance;choice=tile;}
+    }
+    return choice;
 }
 
 // Preserve the two short crossings through the open waterway. Verify the
 // native path too: an apparently safe landing can approach via deep water.
 function griffinCrossing(state,unit,direction) {
     const ferries=new Set(GRIFFIN_FERRY_CELLS.map(({q,r})=>state.tileMap.get(q+','+r)));
-    const allows=(from,to)=>isLandTile(from)&&isLandTile(to)
-        || (ferries.has(to)&&isLandTile(from)||ferries.has(from)&&isLandTile(to))
-            && (to.r-from.r)*direction>0;
-    const passable=t=>t && (ferries.has(t)||isLandTile(t)&&canUnitOccupyTile(unit,t,state));
+    const allows=(from,to)=>{
+        const fromLand=isLandTravelTile(from),toLand=isLandTravelTile(to);
+        const forward=(to.r-from.r)*direction>0;
+        const alongShallows=from.r===to.r&&(to.q-from.q)*direction>0
+            && ferries.has(from)&&ferries.has(to);
+        return (fromLand&&toLand) || ((forward||alongShallows)
+            && (fromLand||ferries.has(from)) && (toLand||ferries.has(to)));
+    };
+    const passable=t=>t && (ferries.has(t)||isLandTravelTile(t)&&canUnitOccupyTile(unit,t,state));
     const follows=destination=>{
         if(!passable(destination))return false;
         for(let to=destination;to!==unit.tile;) {
@@ -108,7 +237,7 @@ function griffinCrossing(state,unit,direction) {
     return {ferries,allows,passable,follows};
 }
 
-// Board from the south, then disembark north on the next Petra turn.
+// Board in the south, take the shallow passage, then disembark north.
 export function nextPetraStep(state,unit,objective,canHit) {
     const crossing=griffinCrossing(state,unit,-1);
     const mobile=getMovableTiles(unit).filter(t=>!t.isCity && crossing.follows(t));
@@ -119,9 +248,9 @@ export function nextPetraStep(state,unit,objective,canHit) {
     const rank=tile=>{
         // Boarding is not a fighting position, and the native transport
         // lock prevents a freshly landed unit from firing this turn.
-        const targets=unit.isEmbarked||!isLandTile(tile)?[]:
+        const targets=unit.isEmbarked||!isLandTravelTile(tile)?[]:
             (tile===unit.tile?getAttackableTiles(unit):getAttackableTilesFrom(unit,tile)).filter(canHit);
-        const fire=targets.some(isLandTile)?16:targets.length?9:0;
+        const fire=targets.some(isLandTravelTile)?16:targets.length?9:0;
         const distance=distances.get(tile)??Infinity;
         // Keep the gun behind the screen rather than parking beside enemy
         // cavalry just because both squares offer the same shot.
@@ -129,9 +258,11 @@ export function nextPetraStep(state,unit,objective,canHit) {
         const guns=enemies.filter(t=>t.unit.type==='shoreBattery' && hexDistance(tile,t)<=t.unit.getEffectiveRange()).length;
         return fire-distance-(unit.type==='archer'?6*contact+2*guns:contact);
     };
-    // Do not sit in a transport to trade shots if a legal landing is open.
+    // Leave the boat as soon as the engine offers a reachable landing;
+    // the two-hex channel has no reason to stage a turn on the second ford.
+    const landings=unit.isEmbarked?mobile.filter(isLandTravelTile):[];
     let best=unit.isEmbarked?-Infinity:rank(unit.tile),destination;
-    for(const tile of mobile) {
+    for(const tile of landings.length?landings:mobile) {
         const score=rank(tile);
         if(score>best) {best=score;destination=tile;}
     }
@@ -154,7 +285,7 @@ export function nextGuardStep(state,unit,goal,anchor,{crossSouth=false}={}) {
     const passable=t=>t && (!t.unit || t.unit===unit)
         && (crossing?crossing.passable(t):canUnitOccupyTile(unit,t,state))
         && !isCitySiegeBlocked(t,unit.camp,state);
-    const positions=state.tiles.filter(t=>passable(t) && (!crossing || isLandTile(t)) && (t===goal
+    const positions=state.tiles.filter(t=>passable(t) && (!crossing || isLandTravelTile(t)) && (t===goal
         || targets.some(enemy=>hexDistance(t,enemy)<=range)
             && getAttackableTilesFrom(unit,t).some(target=>targets.includes(target))));
     const distances=roadDistances(state,unit,positions,passable,crossing?.allows);
