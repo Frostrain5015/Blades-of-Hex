@@ -38,8 +38,9 @@ export const GRIFFIN_FERRY_CELLS = Object.freeze([cell(-1,4),cell(-1,3),cell(0,4
 export const GRIFFIN_BRIDGE_CELLS = Object.freeze([cell(0,0),cell(1,0),cell(2,0),cell(3,0)].map(Object.freeze));
 export const GRIFFIN_MINES=Object.freeze([cell(2,-1),cell(2,2)].map(Object.freeze));
 export const GRIFFIN_SALVO_BATTERIES = Object.freeze([
-    Object.freeze(cell(-5,5)),Object.freeze(cell(-3,5)),Object.freeze(cell(2,6))
+    Object.freeze(cell(-5,5)),Object.freeze(cell(-3,5))
 ]);
+export const GRIFFIN_SALVO_SHOTS=GRIFFIN_SALVO_BATTERIES.length+1;
 export const GRIFFIN_ROADS = Object.freeze([
     {kind:'avenue',cells:[[-8,0],[-7,0],[-6,0],[-5,0],[-4,0],[-3,0],[-2,0],[-1,0],[0,0],[1,0],[2,0],[3,0]]},
     {kind:'barracks',cells:[[3,0],[3,-1],[3,-2],[3,-3]]},
@@ -169,6 +170,11 @@ export const griffinStoryCommanders = [
     {id:'varo',name:'瓦罗',archetype:'ironGuard'}
 ];
 
+export const griffinFleetGroups=[
+    {id:'marcus-west-bay-fleet',unitIds:['crown-river-cruiser','crown-river-destroyer']},
+    {id:'agrius-yser-fleet',unitIds:['crown-estuary-cover','crown-yser-escort']}
+];
+
 export const griffinUnits = [
     unit('marcus','cavalry','crown',-7,-1,3,'lightCavalry','marcus'),
     unit('agrius','cavalry','crown',0,5,3,'lightCavalry','agrius'),
@@ -181,9 +187,12 @@ export const griffinUnits = [
     unit('crown-center-gun','archer','crown',-8,1,2,'fieldGun'),
     unit('crown-south-gun','archer','crown',-2,5,2,'fieldGun'),
     unit('crown-south-rider','cavalry','crown',1,5,2,'lightCavalry'),
-    unit('crown-river-cruiser','warship','crown',-3,4),
-    unit('crown-river-destroyer','destroyer','crown',-4,4),
-    unit('crown-estuary-cover','destroyer','crown',-6,3),
+    // Marcus: short line off West Bay. Agrius: same-bank cover for Cato.
+    // The east pair stays in the northern row; neither ford is occupied.
+    unit('crown-river-cruiser','warship','crown',-9,4),
+    unit('crown-river-destroyer','destroyer','crown',-8,3),
+    unit('crown-estuary-cover','destroyer','crown',2,3),
+    unit('crown-yser-escort','destroyer','crown',3,3),
     unit('cato','archer','petra',2,5,3,'fieldGun','cato'),
     unit('petra-mill-screen','infantry','petra',-1,5,2,'garrisonInfantry'),
     unit('petra-market-lancers','cavalry','petra',0,6,2,'lightCavalry'),

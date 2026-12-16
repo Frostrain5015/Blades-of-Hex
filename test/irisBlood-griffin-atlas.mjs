@@ -132,9 +132,13 @@ try {
         &&bayTest.s.movableTiles.includes(bayTest.s.tileMap.get('-1,3')));
     await clickHex('-1,3');
     await page.waitForFunction(()=>bayTest.rider.tile.q===-1&&bayTest.rider.tile.r===3&&bayTest.rider.isEmbarked);
-    for(const [round,from,to] of [[2,'-3,4','-1,4'],[3,'-1,4','1,4'],[4,'1,4','3,4'],[5,'3,4','4,4']]) {
+    for(const [round,from,to] of [
+        [2,'-9,4','-7,4'],[3,'-7,4','-5,4'],[4,'-5,4','-3,4'],
+        [5,'-3,4','-1,4'],[6,'-1,4','1,4'],[7,'1,4','3,4'],[8,'3,4','4,4']]) {
         if(round>2) {
             await page.evaluate(()=>{void bayTest.endTurn({skipConfirmation:true});});
+            if(round===6)for(const cut of ['north-raid-1','north-raid-2'])
+                await page.locator('.iris-theatre[data-cut="'+cut+'"] .next').click();
             await page.waitForFunction(n=>bayTest.s._griffinGate.round===n
                 && bayTest.s.currentCamp===bayTest.s.factions.crown&&!bayTest.s._campaignSequence,round);
         }

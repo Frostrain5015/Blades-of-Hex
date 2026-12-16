@@ -31,7 +31,7 @@ try {
     await page.locator('#missionClose').click();
     await page.evaluate(async()=>{
         const {getBoardCamera}=await import('/js/boardCamera.js');
-        const {pickPetraTargets}=await import('/campaign/content/irisBlood/griffinPetraSalvo.js');
+        const {pickPetraTargets,petraBlastHits,petraSplashTiles}=await import('/campaign/content/irisBlood/griffinPetraSalvo.js');
         const {campaignProtected,damageCampaignStructure,withCampaignCombatAction}=await import('/rules/campaignCombat.js');
         const {resolveTargetingPreview,isResolvedTargetingCandidate}=await import('/rules/targeting.js');
         const check=(ok,msg)=>{if(!ok)throw Error(msg);};
@@ -44,7 +44,7 @@ try {
         };
         for(const n of [0,1,2,6])for(let trial=0;trial<50;trial++) {
             const roll=pickPetraTargets([0,1,2,3,4,5],x=>x<n,s.rng);
-            check(roll.length===4&&new Set(roll).size===(n===1?2:n===2?3:4),'unexpected repeat');
+            check(roll.length===3&&new Set(roll).size===Math.min(n||3,3),'unexpected repeat');
             check(!n||roll.filter(x=>x<n).length>=3,'three aimed shots when possible');
         }
         const guards=Array.from({length:4},()=>({guard:true}));
@@ -53,7 +53,7 @@ try {
         const mixed=[...guards,wreck,tower];
         const withTower=pickPetraTargets(mixed,effective,firstIndex);
         check(withTower.includes(tower)&&withTower.some(t=>t.guard),'live tower lost to other effective targets');
-        check(new Set(withTower).size===4,'tower should reserve only one shot when guards are present');
+        check(new Set(withTower).size===3,'tower should reserve only one shot when guards are present');
         const towerOnly=pickPetraTargets([...guards.map(()=>({})),tower],effective,firstIndex);
         check(towerOnly.filter(t=>t===tower).length===3,'lone tower still receives three aimed shots when viable');
         const almostGone={_campaignStructure:{hp:30}},otherTarget={unit:{hp:130}};
@@ -62,6 +62,16 @@ try {
             t=>!!knownPool(t),firstIndex,knownPool);
         check(capacities.filter(t=>t===almostGone).length===1
             &&capacities.filter(t=>t===otherTarget).length===2,'do not waste locked shots on already-lost HP');
+        const cells=Array.from({length:7},()=>({}));
+        const full=petraBlastHits(cells[0],cells.slice(1),tile=>tile);
+        check(full.length===7 && full[0].damage===88 && full.slice(1).every(hit=>hit.damage===9),
+            'one shell must splash six neighbours');
+        check(Math.abs(3*full.reduce((sum,hit)=>sum+hit.damage,0)/(4*88)-1.2)<.02,
+            'the full-coverage volley should be about 20% stronger');
+        const city={};
+        const overlap=petraBlastHits(cells[0],cells.slice(1),tile=>cells.indexOf(tile)<4?city:null);
+        check(overlap.length===1 && overlap[0].tile===cells[0] && overlap[0].damage===88,
+            'one shared city pool must take its strongest hit once per shell');
         const oneCity={hp:80},footprintA={},footprintB={},footprintC={};
         const cityCells=[footprintA,footprintB,footprintC];
         const shared=pickPetraTargets([...cityCells,otherTarget,{},{}],
@@ -105,7 +115,10 @@ try {
         const zone=skill.area(west.tile);
         check(!!west.hp&&gate.closed&&zone.length>0,'invalid fixture');
         check(skill.area(gate.sites.outwork).length===19,'radius must be two');
-        check(!skill.area(s.tileMap.get('2,4')).includes(cato.tile),'impact zone crossed the river');
+        check(!skill.area(s.tileMap.get('2,4')).includes(cato.tile),'south bank cannot be a direct target');
+        const splashAcross=petraSplashTiles(river,s.tileMap);
+        check(splashAcross.length===6 && splashAcross.includes(cato.tile),
+            'visual blast must reach all six playable neighbours, including the south bank');
         // Even an externally relocated commander must not put his own
         // position in the preview or the randomized impact pool.
         const originalCatoTile=cato.tile;
@@ -120,12 +133,19 @@ try {
             dest.unit=tile.unit;dest.unit.tile=dest;tile.unit=null;
         }
         // Leave an exposed competitor for the tower during the real cast.
-        const gunTarget=zone.find(t=>!t.unit&&!t._campaignStructure&&!campaignProtected(s,t)
+        const gunTarget=zone.find(t=>Math.max(Math.abs(t.q-west.tile.q),Math.abs(t.r-west.tile.r),
+            Math.abs(t.q-west.tile.q+t.r-west.tile.r))===1 && !t.unit&&!t._campaignStructure&&!campaignProtected(s,t)
             && t.terrain!=='mountain' && !t.isCity && !t.isUrban);
         check(!!gunTarget,'no legal competing target in live fixture');
         enemy.tile.unit=null;
         gunTarget.unit=enemy;enemy.tile=gunTarget;
-        const enemyHp=enemy.hp;
+        enemy.hp=300; // Survive until both the direct and splash hits are observed.
+        const enemyHp=enemy.hp, salvoDamage=[];
+        const applyDamage=enemy.applyDamage;
+        enemy.applyDamage=function(amount,options) {
+            if(options?.effect==='petraSalvo')salvoDamage.push(amount);
+            return applyDamage.call(this,amount,options);
+        };
         const covered=zone.filter(t=>campaignProtected(s,t,t.unit));
         check(covered.length,'no protected tiles in fixture');
         const hp=()=>covered.map(t=>[t.hp,t.unit?.hp]);
@@ -136,8 +156,8 @@ try {
             check(isResolvedTargetingCandidate(p,gate.towerSites.find(t=>t.sector==='river').tile),'river missing');
             check(!isResolvedTargetingCandidate(p,cato.tile),'south bank selectable');
         };
-        window.a={skill,point,validate,takeLosses,king,cato,west,gate,enemy,enemyHp,victim,hp,start:hp(),
-            marker:[king.canAct,king.remainingMP,cato.canAct,cato.remainingMP],empty:s.tileMap.get('-7,0')};
+        window.a={skill,point,validate,takeLosses,king,cato,west,gate,enemy,enemyHp,salvoDamage,victim,hp,start:hp(),
+            marker:[king.canAct,king.remainingMP,cato.canAct,cato.remainingMP,cato.hp],empty:s.tileMap.get('-7,0')};
     });
     const read=async cuts=>{
         for(const cut of cuts)await page.locator('.iris-theatre[data-cut="'+cut+'"] .next').click();
@@ -171,11 +191,14 @@ try {
     await click('west');
     await read(['wounded','passage','soldier','cover']);
     await idle();
-    const volley=[...Array(4).fill('cannon.mp3'),...Array(4).fill('explosion.mp3')];
+    const volley=[...Array(3).fill('cannon.mp3'),...Array(3).fill('explosion.mp3')];
     assert.deepEqual(await page.evaluate(()=>a.shots),[...volley,...volley,...volley]);
     assert.equal(await page.evaluate(()=>a.enemy.hp<a.enemyHp),true,'second reserve should still hit the exposed guard');
+    const incoming=await page.evaluate(()=>a.salvoDamage);
+    assert(incoming.includes(88) && incoming.includes(9) && incoming.every(amount=>amount===88 || amount===9),
+        'the exposed guard must receive both the direct hit and the tower hit splash');
     assert.deepEqual(await page.evaluate(()=>[a.gate.closed,a.west.hp,a.skill.action(a.king).canUse,a.hp(),a.king.canAct,
-        a.king.remainingMP,a.cato.canAct,a.cato.remainingMP]),
+        a.king.remainingMP,a.cato.canAct,a.cato.remainingMP,a.cato.hp]),
         [false,0,false,...await page.evaluate(()=>[a.start,...a.marker])]);
     assert.equal(await page.evaluate(()=>{
         a.takeLosses();

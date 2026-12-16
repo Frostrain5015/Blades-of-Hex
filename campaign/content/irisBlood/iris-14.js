@@ -6,7 +6,7 @@ import { isWaterTile, tileCoordinateKey } from '../../../rules/surfaces.js';
 import { createRng } from '../../../core/rng.js';
 import { IRIS_BLOOD_ID, IRIS_BLOOD_STORAGE_KEY } from './chronicle.js';
 import {
-    griffinBoard,griffinUnits,griffinFactions,griffinStoryCommanders,griffinObjectives,
+    griffinBoard,griffinUnits,griffinFleetGroups,griffinFactions,griffinStoryCommanders,griffinObjectives,
     GRIFFIN_BRIDGE_CELLS,GRIFFIN_CITY_HP,GRIFFIN_MINES,GRIFFIN_SITES,GRIFFIN_TOWER_SITES
 } from './griffinGateMap.js';
 import { GRIFFIN_PERSONAL_SHIELD, GRIFFIN_SPEED_ROUND, GRIFFIN_TOWER_COUNT, GRIFFIN_VARO_HP, griffinStars } from './griffinGateRules.js';
@@ -22,7 +22,7 @@ const config = scenarioFromConfig({
     factions:griffinFactions,
     diplomacy:{crown:{petra:'ally',guard:'enemy'},petra:{crown:'ally',guard:'enemy'},guard:{crown:'enemy',petra:'enemy'}},
     gold:{crown:28,petra:0,guard:22},hands:{crown:[],petra:[],guard:[]},
-    storyCommanders:griffinStoryCommanders,board:griffinBoard,units:griffinUnits,objectives:griffinObjectives,
+    storyCommanders:griffinStoryCommanders,board:griffinBoard,units:griffinUnits,unitGroups:griffinFleetGroups,objectives:griffinObjectives,
     result:{eliminateEnemy:false,winText:'狮鹫门外郭与近卫兵营已经接管。',loseText:'王军未能接管狮鹫门。'}
 }, {storageKey:IRIS_BLOOD_STORAGE_KEY});
 

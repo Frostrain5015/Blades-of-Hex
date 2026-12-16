@@ -8,7 +8,7 @@ import { buildRiverTopology } from '../rules/hydrography.js';
 import { resolveMovementStep } from '../rules/movement.js';
 import { HEX_NEIGHBORS } from '../rules/hex.js';
 import { createDefaultLevel, normalizeLevel, validateLevel } from '../campaign/runtime/schema.js';
-import { griffinBoard,griffinFactions,griffinObjectives,griffinStoryCommanders,griffinUnits,
+import { griffinBoard,griffinFactions,griffinObjectives,griffinStoryCommanders,griffinUnits,griffinFleetGroups,
     GRIFFIN_BRIDGE_CELLS,GRIFFIN_MINES,GRIFFIN_FERRY_CELLS,GRIFFIN_RAIDS,GRIFFIN_SALVO_BATTERIES,GRIFFIN_SITES,GRIFFIN_TOWER_SITES,
     isGriffinSalvoCenter } from '../campaign/content/irisBlood/griffinGateMap.js';
 import { createGriffinClock,canAdvanceGriffin,griffinStars,persistedGriffinRoute,GRIFFIN_REQUIRED,chooseGriffinTowerSites,griffinTowerMatchesPhase }
@@ -20,7 +20,7 @@ const distance=(a,b)=>Math.max(Math.abs(a.q-b.q),Math.abs(a.r-b.r),Math.abs(a.q+
 test('Stage 14 has exact ordinary borderless geometry, legal deployments, and authored river banks',()=>{
     const level=normalizeLevel({...createDefaultLevel(),id:'iris-14',title:'铁花不开',localPlayerCamp:'crown',
         turnOrder:['crown','petra','guard'],factions:griffinFactions,storyCommanders:griffinStoryCommanders,
-        board:griffinBoard,units:griffinUnits,objectives:griffinObjectives});
+        board:griffinBoard,units:griffinUnits,unitGroups:griffinFleetGroups,objectives:griffinObjectives});
     assert.deepEqual(validateLevel(level),{errors:[],warnings:[]});
     assert.equal(griffinBoard.layout,'borderless');
     assert.deepEqual(griffinBoard.dimensions,{columns:19,rows:13});
@@ -91,7 +91,17 @@ test('Stage 14 has exact ordinary borderless geometry, legal deployments, and au
     const northBank=opening.find(t=>t.id==='griffin-river-1');
     assert.equal(key(northBank),'7,0');
     assert.ok(distance(northBank,GRIFFIN_SITES.market)>=5);
-    assert.equal(griffinUnits.filter(u=>u.camp==='crown'&&['destroyer','warship'].includes(u.type)).length,3);
+    const fleet=griffinUnits.filter(u=>u.camp==='crown'&&['destroyer','warship'].includes(u.type));
+    assert.equal(fleet.length,4);
+    assert.deepEqual(griffinFleetGroups.flatMap(g=>g.unitIds).sort(),fleet.map(u=>u.id).sort());
+    assert.equal(new Set(griffinUnits.map(key)).size,griffinUnits.length);
+    const [westFleet,eastFleet]=griffinFleetGroups.map(group=>group.unitIds.map(id=>fleet.find(u=>u.id===id)));
+    for(const [ships,anchor] of [[westFleet,GRIFFIN_SITES.bayPort],[eastFleet,GRIFFIN_SITES.market]]) {
+        assert.equal(distance(...ships),1);
+        assert(ships.every(ship=>distance(ship,anchor)<=3 && water.has(key(ship))));
+    }
+    for(const gap of [...GRIFFIN_FERRY_CELLS,{q:2,r:4},{q:4,r:4},GRIFFIN_SITES.bayPort])
+        assert(!fleet.some(ship=>key(ship)===key(gap)),'fleet blocks a port, ford or channel');
     for(const key of ['4,4','5,4','6,4','7,4','6,3','7,3','5,5','5,6'])assert.ok(water.has(key));
     for(const key of ['0,2','4,2','2,5','-1,5'])assert.ok(!water.has(key));
     const depths=new Map(griffinBoard.surface.map(t=>[key(t),t.kind]));

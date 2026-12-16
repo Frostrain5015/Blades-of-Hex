@@ -13,13 +13,13 @@ import { isUnitWaitingForAirdrop } from '../../../rules/attackPresentation.js';
 import { HEX_NEIGHBORS } from '../../../rules/hex.js';
 import { canUnitOccupyTile } from '../../../rules/movement.js';
 import { GRIFFIN_SALVO_BATTERIES } from './griffinGateMap.js';
-import { PETRA_FLIGHT_MS, drawPetraRound, petraArc } from './griffinPetraMortarArt.js';
+import { PETRA_GUN_GAP_MS, drawPetraRound, petraArc } from './griffinPetraMortarArt.js';
 import { animate, delay } from './sequence.js';
 
 const motion=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
 const quietMotion=()=>settings.reducedMotion || !!motion?.matches;
 const READY_RADIUS=6.6;
-const GUN_GAP_MS=110, PRIME_MS=1100;
+const PRIME_MS=1100;
 // Axial q alone ignores row staggering. Match on the board, after all
 // substitutions and rolls, without feeding an ordering back into the RNG.
 const westFirst=(a,b)=>a.x-b.x || a.y-b.y;
@@ -110,7 +110,7 @@ export function registerPetraSalvoReady({adrian,cato,battery,underFire,visible})
     },190);
 }
 
-// Keep all three sites if possible. Two blocked batteries can share a single
+// Keep both battery sites if possible. Two blocked batteries can share a single
 // fallback cell, so assigning the first empty neighbour greedily isn't safe.
 function batterySites(state) {
     const choices=GRIFFIN_SALVO_BATTERIES.map(({q,r})=>{
@@ -147,8 +147,8 @@ function fieldGun(tile,index) {
 
 // Keep the battery on one presentation clock. The same frame that first
 // paints a launch or a strike plays its sound, even at a low refresh rate.
-function fire(shots,signal,quiet) {
-    const lastImpact=shots.at(-1).at+PETRA_FLIGHT_MS;
+function fire(shots,signal,quiet,onLand) {
+    const lastImpact=shots.at(-1).at+shots.at(-1).flightMs;
     let remove;
     return new Promise(resolve=>{
         let fired=0,landed=0;
@@ -158,17 +158,26 @@ function fire(shots,signal,quiet) {
             resolve();
         }
         // A suspended render loop must not strand the campaign input lock.
-        const timer=setTimeout(finish,lastImpact-performance.now()+300);
+        const land=now=>{
+            const shot=shots[landed++];
+            shot.landedAt=now;
+            // Don't mutate board state mid-render; commit before the next frame.
+            queueMicrotask(()=>{if(!signal?.aborted)onLand(shot);});
+        };
+        const timer=setTimeout(()=>{
+            while(landed<shots.length)land(performance.now());
+            finish();
+        },lastImpact-performance.now()+300);
         signal?.addEventListener('abort',finish,{once:true});
         remove=registerFxLayer('projectiles',(ctx,now)=>{
             if(ctx!==boardCtx)return;
             while(fired<shots.length && now>=shots[fired].at) {
-                const {from,to}=shots[fired++];
+                const {source,to}=shots[fired++];
                 playSound(projectileAudio.fire,{requireReady:true});
-                if(!quiet)triggerRecoil(from.x,from.y,to.x,to.y);
+                if(!quiet)triggerRecoil(source.x,source.y,to.x,to.y);
             }
-            while(landed<shots.length && now>=shots[landed].at+PETRA_FLIGHT_MS) {
-                shots[landed++].landedAt=now;
+            while(landed<shots.length && now>=shots[landed].at+shots[landed].flightMs) {
+                land(now);
                 playSound(projectileAudio.impact,{requireReady:true});
                 if(landed===shots.length)finish();
             }
@@ -176,7 +185,7 @@ function fire(shots,signal,quiet) {
     }).finally(()=>remove());
 }
 
-export async function playPetraSalvo({state,cato,signal,pickTargets,impact}) {
+export async function playPetraSalvo({state,cato,signal,pickTargets,impact,splashAt=()=>[]}) {
     const sites=batterySites(state);
     if(!sites || signal?.aborted) return false;
     const guns=sites.map(fieldGun);
@@ -189,11 +198,11 @@ export async function playPetraSalvo({state,cato,signal,pickTargets,impact}) {
     let opacity=0;
     const shots=[];
     // Keep the last flames alive during the post-impact beat, not the input
-    // lock: damage and picking the next targets still wait for all four hits.
+    // lock: the next target selection waits for the entire volley.
     const removeShots=registerFxLayer('projectiles',(ctx,now)=>{
         if(ctx!==boardCtx)return;
         for(const shot of shots) {
-            const age=shot.landedAt===undefined ? now-shot.at : PETRA_FLIGHT_MS+now-shot.landedAt;
+            const age=shot.landedAt===undefined ? now-shot.at : shot.flightMs+now-shot.landedAt;
             drawPetraRound(ctx,shot,age,shot.index,quiet);
         }
     },190);
@@ -225,12 +234,12 @@ export async function playPetraSalvo({state,cato,signal,pickTargets,impact}) {
             const top=camera?.unproject(0,0).y??0;
             const first=performance.now()+(quiet?100:PRIME_MS);
             const volley=sources.map((source,i)=>({
-                ...petraArc(source,targets[i],top,i),index:i,at:first+i*GUN_GAP_MS
+                ...petraArc({x:source.x,y:source.y-15},targets[i],top,i,quiet),
+                source,splash:splashAt(targets[i]),index:i,at:first+i*PETRA_GUN_GAP_MS
             }));
             shots.push(...volley);
-            await fire(volley,signal,quiet);
+            await fire(volley,signal,quiet,shot=>impact(shot.to,round,shot.index));
             if(signal?.aborted) return false;
-            targets.forEach((tile,i)=>impact(tile,round,i));
             await delay(quiet ? 80 : round===2 ? 370 : 145,signal);
         }
         if(signal?.aborted) return false;

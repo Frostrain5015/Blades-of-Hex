@@ -1,31 +1,47 @@
 import { makeGriffinArtwork } from './griffinGateArt.js';
 
 // World coordinates only. The stage camera, not the projectile, handles scale.
-// The four staggered launches all precede the first landing.
-const RISE=180, HANG=70, DROP=145;
-export const PETRA_FLIGHT_MS=RISE+HANG+DROP;
+// Form a visible three-shell canopy, then close up the spacing on descent.
+const FIRST_IMPACT_MS=860, FALL_GAP_MS=50;
+export const PETRA_GUN_GAP_MS=95;
+export const PETRA_QUIET_FLIGHT_MS=395;
 const TAU=Math.PI*2;
 const clamp=t=>Math.max(0,Math.min(1,t));
 
-export function petraArc(from,to,top,index) {
-    // Even on a nearly vertical crossing, show the bend against the sky.
-    // Fan the arcs slightly so repeated hits on one tower remain legible.
+export function petraArc(from,to,top,index,quiet=false) {
     const dx=to.x-from.x;
-    const bend=(index-1.5)*24;
     const above=Math.min(from.y,to.y);
-    // At the northernmost rim a clipped crown beats an upward "landing".
-    return {from,to,peakX:from.x+dx*.61+bend,
-        peakY:Math.min(above-40,Math.max(top+34,above-94-Math.min(Math.abs(dx)*.14,78)-index*7))};
+    // Keep some horizontal travel across a near-vertical route, with the
+    // three tracks fanning in their west-to-east order, even on one target.
+    const travel=Math.sign(Math.abs(dx)>8 ? dx : index===0 ? -1 : 1);
+    const flightMs=quiet ? PETRA_QUIET_FLIGHT_MS : FIRST_IMPACT_MS-index*(PETRA_GUN_GAP_MS-FALL_GAP_MS);
+    const crestAt=flightMs*(.558-index*.012);
+    return {from,to,flightMs,crestAt,
+        peakX:from.x+dx*.69+(index-1)*16,
+        // At the north rim, let the curve clip rather than land uphill.
+        peakY:Math.min(above-26,Math.max(top+23,above-54-Math.min(Math.abs(dx)*.04,18)-index*2)),
+        drift:travel*(.088+Math.min(Math.abs(dx)*.00016,.071))};
+}
+
+// Cubic interpolation of one coordinate, with explicit start/end slopes.
+// The crest has one continuous tangent, not a time interval at a fixed point.
+function travelX(a,b,k0,k1,t) {
+    const d=b-a;
+    return a+t*d+t*(1-t)*((1-t)*(k0-d)-t*(k1-d));
 }
 
 export function petraPosition(arc,ms) {
-    const {from,to,peakX,peakY}=arc;
-    const rising=ms<RISE;
-    const end=rising?from:to;
-    // Both halves have a horizontal tangent at the crown. The shell hangs
-    // there for a few frames rather than drifting through its highlight.
-    const t=clamp(rising ? 1-ms/RISE : (ms-RISE-HANG)/DROP);
-    return {x:peakX+(end.x-peakX)*t,y:peakY+(end.y-peakY)*t*t};
+    const {from,to,peakX,peakY,crestAt,flightMs,drift}=arc;
+    if(ms<=0)return {x:from.x,y:from.y};
+    if(ms>=flightMs)return {x:to.x,y:to.y};
+    if(ms<=crestAt) {
+        const t=ms/crestAt;
+        return {x:travelX(from.x,peakX,1.36*(peakX-from.x),drift*crestAt,t),
+            y:peakY+(from.y-peakY)*(1-t)**3};
+    }
+    const time=flightMs-crestAt, t=(ms-crestAt)/time;
+    return {x:travelX(peakX,to.x,drift*time,1.48*(to.x-peakX),t),
+        y:peakY+(to.y-peakY)*t**3};
 }
 
 function disc(c,x,y,r,color) {
@@ -60,34 +76,63 @@ function flash(c,x,y,r) {
     c.fillStyle='#fffbd8';c.fill();
 }
 
-function shell(c,arc,age) {
-    // Interrupted soot and copper sparks, never a luminous line to the target.
-    for(let i=7;i>0;i--) {
-        const t=age-i*10;
-        if(t<0 || (t>=RISE && t<RISE+HANG))continue;
-        const p=petraPosition(arc,t);
-        c.globalAlpha=(8-i)*.095;
-        puff(c,p.x,p.y,6+i*.8,true);
-        disc(c,p.x+Math.sin(i*2)*2,p.y,3.8-i*.43,i<4?'#ffe890':'#fe7124');
-    }
-    c.globalAlpha=1;
+function shell(c,arc,age,index) {
     const {x,y}=petraPosition(arc,age);
-    puff(c,x,y,14);
-    disc(c,x,y,6.1,'#ffdb85');
-    disc(c,x,y,5.1,'#2e2020');
-    disc(c,x-.7,y-1.1,3.8,'#8b4827');
-    disc(c,x-1.7,y-2,2.1,'#ffbc55');
-    disc(c,x-2.1,y-2.7,1,'#fffde5');
-    const glint=1-Math.abs(age-RISE-HANG/2)/48;
-    if(glint>0)flash(c,x,y,10+glint*22);
+    const before=petraPosition(arc,age-9), after=petraPosition(arc,age+9);
+    const dx=after.x-before.x, dy=after.y-before.y;
+    const pace=Math.hypot(dx,dy)/18;
+    const angle=Math.atan2(dy,dx);
+    const heat=clamp(1-Math.abs(age-arc.crestAt-(index-1)*9)/64);
+    // Use short broken sparks and low-opacity soot, not dots resembling a
+    // chain of beads or a beam that joins the cannon to the target.
+    for(let i=6;i>0;i--) {
+        const t=age-i*16;
+        if(t<0)continue;
+        const p=petraPosition(arc,t), b=petraPosition(arc,t-6);
+        const tip=1-i/7;
+        c.globalAlpha=.43*tip;
+        if(i>2)puff(c,p.x,p.y,6+i*.72,true);
+        c.globalAlpha=tip*.88;
+        c.strokeStyle=i<3?'#ffe3a0':'#e77637';
+        c.lineWidth=1.17+tip*1.17;
+        const flicker=Math.sin(age*.034+i*4+index)*i*.54;
+        c.beginPath();
+        c.moveTo(b.x+flicker,b.y-i*.3);
+        c.lineTo(p.x+flicker,p.y-i*.3);
+        c.stroke();
+    }
+    // A thin incandescent wedge, steered by the real velocity. The glow
+    // warms only the tip at the crest, and does not obscure its movement.
+    c.translate(x,y);
+    c.rotate(angle);
+    c.scale(1.08,1.14);
+    const tail=12+Math.min(pace*10,13), nose=3+heat*1.8, width=2.85+heat*.7;
+    c.save();
+    c.scale(1.42,.33);
+    c.globalAlpha=.32+heat*.19;
+    puff(c,-1,0,11+heat*3.5);
+    c.restore();
+    c.globalAlpha=1;
+    c.fillStyle='#c66029';
+    c.beginPath();
+    c.moveTo(-tail,0);
+    c.quadraticCurveTo(-tail*.32,-width*1.32,nose,-width*.47);
+    c.quadraticCurveTo(nose+3.5,0,nose,width*.44);
+    c.quadraticCurveTo(-tail*.34,width,-tail,0);
+    c.fill();
+    c.fillStyle=heat>.36?'#fff0ad':'#ffd386';
+    c.beginPath();
+    c.moveTo(-tail*.63,0);
+    c.quadraticCurveTo(-tail*.04,-width*.55,nose+1.55,-.24);
+    c.quadraticCurveTo(nose*.3,width*.51,-tail*.63,0);
+    c.fill();
 }
 
 // Layered, wind-torn fans: a hot contact point, rising lobes, then cinders.
 // The angles and offsets are authored, never drawn from the match RNG.
-function burst(c,tile,ms,index) {
+function burst(c,ms,index) {
     const t=ms/550;
     if(t>=1)return;
-    c.translate(tile.x,tile.y);
     const open=1-(1-clamp((ms+12)/140))**3;
     const fade=clamp((1-t)*1.85);
     const lift=56*t;
@@ -122,8 +167,10 @@ function burst(c,tile,ms,index) {
 
 function impact(c,tile,ms,index) {
     if(ms>=550)return;
-    c.save();burst(c,tile,ms,index);c.restore();
-    const {x,y}=tile,t=ms/550;
+    c.translate(tile.x,tile.y);
+    c.scale(1.15,1.18);
+    c.save();burst(c,ms,index);c.restore();
+    const x=0,y=0,t=ms/550;
     if(ms<86)flash(c,x,y-4,29*(1-ms/86));
     c.lineCap='round';
     for(let i=0;i<12;i++) {
@@ -142,16 +189,69 @@ function impact(c,tile,ms,index) {
     }
 }
 
+function splashFire(c,from,tiles,ms,index,quiet) {
+    if(!tiles?.length || ms<0 || ms>=380)return;
+    c.save();
+    c.lineCap='round';
+    for(const tile of tiles) {
+        const dx=tile.x-from.x,dy=tile.y-from.y;
+        if(quiet) {
+            c.globalAlpha=.22*(1-clamp(ms/150));
+            puff(c,tile.x,tile.y,16);
+            continue;
+        }
+        const age=ms-26;
+        if(age<0)continue;
+        const t=clamp(age/350), fade=1-t;
+        const front=.43+.66*(1-(1-clamp(age/135))**2);
+        const x=from.x+dx*front,y=from.y+dy*front;
+        // The pressure front carries flames across the cell edge before
+        // breaking into shorter tongues and glowing fragments in the hex.
+        c.globalAlpha=.76*fade;
+        puff(c,x,y-5,14+12*t);
+        const length=Math.hypot(dx,dy)||1, ux=dx/length,uy=dy/length;
+        const swell=Math.sin(Math.PI*clamp((age+24)/280))*fade;
+        for(let n=-1;n<=1;n++) {
+            const offset=7*n;
+            const fx=x-uy*offset,fy=y+ux*offset;
+            const height=(25-Math.abs(n)*5)*swell;
+            c.fillStyle=n===0?'#ffbd56':'#ed5e27';
+            c.beginPath();
+            c.moveTo(fx-5,fy+2);
+            c.quadraticCurveTo(fx-8+ux*height*.3,fy-height*.4,fx+ux*height*.65,fy-height);
+            c.quadraticCurveTo(fx+8+ux*height*.32,fy-height*.32,fx+5,fy+2);
+            c.fill();
+        }
+        for(let i=0;i<5;i++) {
+            const seed=i*2.4+index*1.3+tile.x*.04+tile.y*.067;
+            const way=(13+i*4)*t;
+            const side=Math.sin(seed)*(6+i*2)*t;
+            const sx=tile.x+ux*way-uy*side,sy=tile.y+uy*way+ux*side;
+            const lift=(16+i*3)*4*t*(1-t);
+            c.globalAlpha=.93*fade;
+            c.strokeStyle=i%2?'#ff923b':'#fff3a8';
+            c.lineWidth=i%2?1.35:1.8;
+            c.beginPath();
+            c.moveTo(sx-ux*(3+i),sy-lift-uy*(3+i)+2);
+            c.lineTo(sx,sy-lift);
+            c.stroke();
+        }
+    }
+    c.restore();
+}
+
 export function drawPetraRound(c,arc,age,index,quiet) {
-    if(age < -360 || age>=PETRA_FLIGHT_MS+550)return;
+    const {flightMs}=arc;
+    if(age < -360 || age>=flightMs+550)return;
     c.save();
     const {from,to}=arc;
-    const x=from.x, y=from.y-15;
+    const {x,y}=from;
     if(quiet) {
         // Keep local source and destination cues, not a reduced-speed flash.
-        const landed=age>=PETRA_FLIGHT_MS;
-        const since=landed ? age-PETRA_FLIGHT_MS : age;
+        const landed=age>=flightMs;
+        const since=landed ? age-flightMs : age;
         if(since>=0 && since<150) {
+            if(landed)splashFire(c,to,arc.splash,since,index,true);
             c.globalAlpha=.7*(1-since/150);
             puff(c,landed?to.x:x,landed?to.y:y,landed?24:14);
         }
@@ -161,13 +261,17 @@ export function drawPetraRound(c,arc,age,index,quiet) {
             c.globalAlpha=heat;
             puff(c,x,y,5+heat*12);
             for(let i=-1;i<=1;i++)disc(c,x+i*(9-heat*6),y+3-heat*(8-i*4),1.35,'#ffda83');
-        } else if(age<PETRA_FLIGHT_MS) {
+        } else if(age<flightMs) {
             if(age<145) {
                 c.globalAlpha=1-age/145;
                 flash(c,x,y-age*.08,16);
             }
-            shell(c,arc,age);
-        } else impact(c,to,age-PETRA_FLIGHT_MS,index);
+            shell(c,arc,age,index);
+        } else {
+            const elapsed=age-flightMs;
+            splashFire(c,to,arc.splash,elapsed,index,false);
+            impact(c,to,elapsed,index);
+        }
     }
     c.restore();
 }

@@ -5,13 +5,14 @@ import { clearselection, hideTargetingBanner, logMessage, showTargetingBanner, u
 import { isPlayableBoardTile } from '../../../rules/boardLayout.js';
 import { campaignProtected, damageCampaignStructure, withCampaignCombatAction } from '../../../rules/campaignCombat.js';
 import { damageCityPool, getCityPoolTile } from '../../../rules/citySiege.js';
-import { hexDistance } from '../../../rules/hex.js';
-import { isGriffinSalvoCenter } from './griffinGateMap.js';
+import { HEX_NEIGHBORS, hexDistance } from '../../../rules/hex.js';
+import { GRIFFIN_SALVO_SHOTS, isGriffinSalvoCenter } from './griffinGateMap.js';
 import { playGriffinBattleLine } from './griffinTheatre.js';
 import { delay } from './sequence.js';
 import { canDeployPetraGuns, playPetraSalvo, registerPetraSalvoReady } from './griffinPetraSalvoFx.js';
 
-const HIT=80, SUPPORT_INTERVAL=3;
+export const PETRA_DIRECT_DAMAGE=88, PETRA_SPLASH_DAMAGE=9;
+const SUPPORT_INTERVAL=3;
 const alive=u=>u?.hp>0 && u.tile?.unit===u;
 
 // Reserve three effective hits per volley when the live targets can absorb
@@ -26,20 +27,38 @@ export function pickPetraTargets(tiles,effective,rng,damagePool=null) {
     };
     const towers=candidates.filter(({tile})=>tile._campaignStructure?.hp>0);
     if(towers.length)reserve(draw(towers));
-    while(result.length<3) {
+    while(result.length<GRIFFIN_SALVO_SHOTS) {
         const viable=candidates.filter(({pool})=>{
             const hp=damagePool?pool?.hp:Infinity;
-            return (shotsByPool.get(pool)||0)<Math.ceil(hp/HIT);
+            return (shotsByPool.get(pool)||0)<Math.ceil(hp/PETRA_DIRECT_DAMAGE);
         });
         if(!viable.length)break;
         const untouched=viable.filter(({pool})=>!shotsByPool.has(pool));
         reserve(draw(untouched.length?untouched:viable));
     }
     const rest=tiles.filter(tile=>!result.includes(tile));
-    while(result.length<4)result.push(draw(rest.length?rest:tiles.slice()));
-    const ordered=[];
-    while(result.length)ordered.push(draw(result));
-    return ordered;
+    while(result.length<GRIFFIN_SALVO_SHOTS)result.push(draw(rest.length?rest:tiles.slice()));
+    return result;
+}
+
+// Centre first: a city spanning several cells takes at most one hit per
+// shell, and receives the centre damage if the shell lands directly on it.
+export function petraBlastHits(center,splash,poolAt) {
+    const hits=[],seen=new Set();
+    for(const tile of [center,...splash]) {
+        const pool=poolAt(tile);
+        if(!pool || seen.has(pool))continue;
+        seen.add(pool);
+        hits.push({tile,damage:tile===center?PETRA_DIRECT_DAMAGE:PETRA_SPLASH_DAMAGE});
+    }
+    return hits;
+}
+
+// The order still has to target the north bank or river. Once a shell
+// lands there, its reach is geometric, including across the waterline.
+export function petraSplashTiles(center,tileMap) {
+    return HEX_NEIGHBORS.map(([q,r])=>tileMap.get((center.q+q)+','+(center.r+r)))
+        .filter(t=>t && isPlayableBoardTile(t));
 }
 
 export function createPetraSalvo(state,{api,sequence,fighting,finishAction,round}) {
@@ -112,7 +131,7 @@ export function createPetraSalvo(state,{api,sequence,fighting,finishAction,round
         const blocked=reason();
         return {kind:'campaignSkill',key:'campaign:petra',buttonId:'boardPetraSalvo',unitId:adrian.id,
             icon:'📯',label:'呼叫炮援',kicker:'佩特拉齐射',theme:'specialization',
-            desc:'摧毁东岸炮台后获得炮援，此后每 3 个王军回合补给一次，最多保留 1 次。向指定区域齐射三轮，每轮四发，每发 80 点伤害。可摧毁能量塔，不消耗阿德里安的行动。',
+            desc:`摧毁东岸炮台后获得炮援，此后每 3 个王军回合补给一次，最多保留 1 次。向指定区域齐射三轮，每轮三发。落点 ${PETRA_DIRECT_DAMAGE} 点，相邻格 ${PETRA_SPLASH_DAMAGE} 点。可摧毁能量塔，不消耗阿德里安的行动。`,
             canUse:!blocked,reason:blocked,active:!blocked};
     }
     function begin(unitId) {
@@ -129,13 +148,20 @@ export function createPetraSalvo(state,{api,sequence,fighting,finishAction,round
     const area=center=>state.tiles.filter(t=>isPlayableBoardTile(t) && canTarget(t) && hexDistance(t,center)<=2);
 
     function target(tile) {
+        if(tile===cato.tile)return null;
         if(tile._campaignStructure?.hp>0)return 'tower';
         if(tile.unit)return tile.unit.camp===guard && tile.unit.hp>0?'unit':null;
         const city=getCityPoolTile(tile,state.tileMap);
         return city?.camp===guard && city.hp>0?'city':null;
     }
     const protectedAt=tile=>campaignProtected(state,tile,tile.unit);
-    function impact(tile) {
+    const poolAt=tile=>{
+        const kind=target(tile);
+        return kind==='tower'?tile._campaignStructure : kind==='unit'?tile.unit
+            : kind==='city'?getCityPoolTile(tile,state.tileMap) : null;
+    };
+    const splashAt=tile=>petraSplashTiles(tile,state.tileMap);
+    function impact(tile,damage) {
         const kind=target(tile);
         if(!kind || !fighting())return;
         if(protectedAt(tile)) {
@@ -145,16 +171,16 @@ export function createPetraSalvo(state,{api,sequence,fighting,finishAction,round
         let loss;
         if(kind==='tower') {
             // This is a Crown command. The south-bank props never receive
-            // attack authority. The ward closes out only after all 12 shots.
+            // attack authority. The ward closes out only after all nine shots.
             loss=withCampaignCombatAction(state,{kind:'petraSalvo'},()=>
-                damageCampaignStructure(state,tile,HIT,{kind:'area',attacker:adrian,sourceCampKey:crown.id}));
+                damageCampaignStructure(state,tile,damage,{kind:'area',attacker:adrian,sourceCampKey:crown.id}));
         } else if(kind==='unit') {
             const {unit}=tile, before=unit.hp;
-            unit.applyDamage(HIT,{source:'ranged',attacker:cato,sourceCampKey:petra.id,effect:'petraSalvo'});
+            unit.applyDamage(damage,{source:'ranged',attacker:cato,sourceCampKey:petra.id,effect:'petraSalvo'});
             loss=before-unit.hp;
         } else {
             const city=getCityPoolTile(tile,state.tileMap);
-            loss=city.hp-damageCityPool(tile,HIT,state.tileMap);
+            loss=city.hp-damageCityPool(tile,damage,state.tileMap);
         }
         if(loss>0)enqueueFloatText({x:tile.x,y:tile.y,value:loss,timeLeft:850},{gs:state});
         invalidateBoard();
@@ -171,9 +197,14 @@ export function createPetraSalvo(state,{api,sequence,fighting,finishAction,round
             let landed=false;
             try {
                 const completed=await playPetraSalvo({state,cato,signal,
-                    pickTargets:()=>pickPetraTargets(zone,t=>target(t)&&!protectedAt(t),state.rng,
-                        t=>t._campaignStructure || t.unit || getCityPoolTile(t,state.tileMap)),
-                    impact:t=>{landed=true;impact(t);}
+                    pickTargets:()=>pickPetraTargets(zone,t=>target(t)&&!protectedAt(t),state.rng,poolAt),
+                    splashAt,
+                    impact:t=>{
+                        landed=true;
+                        for(const hit of petraBlastHits(t,splashAt(t),tile=>!protectedAt(tile)&&poolAt(tile)))
+                            impact(hit.tile,hit.damage);
+                        if(target(t) && protectedAt(t))presentCombatDodge(state,t,0,t.unit?.id,true);
+                    }
                 });
                 if(!completed && !signal.aborted && !landed)api.showHint?.('南岸炮位被占，已保留炮援。');
             } finally {
