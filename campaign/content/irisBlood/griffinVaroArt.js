@@ -185,8 +185,23 @@ export function drawVaroRecharge(c,{x,y},elapsed,quiet) {
 
 // A single clock drives the cast, both crystal landings and the exact
 // receiving outline. No camera or timer owns a second gameplay transition.
-export const CAST_MS=1440, WARD_RISE_MS=560;
-export const towerIgnition=index=>405+85*index;
+export const CAST_MS=1440, TOWER_DESCENT_MS=215, TOWER_BUILD_MS=310, WARD_FEED_MS=225;
+export const towerIgnition=index=>300+75*index;
+export const towerCrystalReady=index=>towerIgnition(index)+TOWER_BUILD_MS;
+export const towerPowerArrives=index=>towerCrystalReady(index)+WARD_FEED_MS;
+export const WARD_SCAN_START=towerPowerArrives(1);
+export const WARD_SCAN_MS=CAST_MS-WARD_SCAN_START;
+export const TOWER_COLLAPSE_MS=465, WARD_FALTER_MS=510;
+export const QUIET_TOWER_MS=110, QUIET_WARD_MS=140;
+
+// Three uneven dips read as a failing circuit, not a screen strobe.
+// Low-motion mode uses one short monotone fade with no flicker or particles.
+export function wardFalter(elapsed,quiet) {
+    if(quiet)return 1-ease(frac(elapsed,0,QUIET_WARD_MS));
+    const fade=1-ease(frac(elapsed,173,WARD_FALTER_MS-173));
+    const dip=(at,span)=>Math.max(0,1-Math.abs(elapsed-at)/span);
+    return fade*(1-.59*dip(120,59)-.48*dip(237,46)-.39*dip(334,41));
+}
 
 function ring(c,x,y,r,alpha,thin=false) {
     if(alpha<=0)return;
@@ -221,62 +236,111 @@ function current(c,from,to,progress,bend) {
     c.restore();
 }
 
-// Collapse the intake into a bright point, then reverse its motion. This
-// pulse follows the map even if Varo is outside the current viewport.
-export function drawVaroRecast(c,origin,routes,elapsed,ripples) {
-    const source={x:origin.x,y:origin.y-10};
-    const p=frac(elapsed,100,830),flare=1-ease(frac(elapsed,160,430));
-    c.save();c.lineCap='round';
-    if(flare>0) {
-        c.save();c.translate(source.x,source.y);
-        const pinch=ease(frac(elapsed,0,155));
-        if(pinch<1) {
-            c.scale(1-.68*pinch,1-.68*pinch);
-            drawCorona(c,{x:0,y:9},elapsed*3);
+const braidViolet=[[0,'#efe5fff5'],[.21,'#ba8affcb'],[.61,'#713afa7f'],[1,'#4c1fc500']];
+
+// Each pad receives the same two-strand spell. Stagger their landings so
+// players see two distinct sites, not two unrelated projectiles from Varo.
+export function drawTowerRebuildBeam(c,tile,index,elapsed) {
+    const drop=frac(elapsed,-TOWER_DESCENT_MS,TOWER_DESCENT_MS);
+    const assembly=frac(elapsed,0,TOWER_BUILD_MS);
+    const tailFade=1-ease(frac(elapsed,85,230));
+    if(drop<=0||tailFade<=0)return;
+    const {x,y}=tile, length=332, top=y-length;
+    const head=drop===1?1:drop**1.48;
+    c.save();c.translate(x,top);c.lineCap='round';c.lineJoin='round';
+    // The white-hot head moves down. Purple and blue bear equal visual
+    // weight, spiralling around the same chimney of light in antiphase.
+    const fade=Math.min(1,drop*3.5)*tailFade;
+    const neck=Math.max(0,head-.82), headY=length*head;
+    c.globalAlpha*=fade;
+    const wash=c.createLinearGradient(0,neck*length,0,headY);
+    wash.addColorStop(0,'#4275ff00');wash.addColorStop(.43,'#6e4aff83');
+    wash.addColorStop(.85,'#623cf2ae');wash.addColorStop(1,'#9dc5ff');
+    c.beginPath();c.moveTo(0,neck*length);c.lineTo(0,headY);
+    c.strokeStyle=wash;c.lineWidth=27;c.stroke();
+    for(let strand=0;strand<2;strand++) {
+        const blue=strand===0, curl=index?-.009:.009;
+        const gradient=c.createLinearGradient(0,neck*length,0,headY);
+        gradient.addColorStop(0,blue?'#4998ff00':'#7638ed00');
+        gradient.addColorStop(.36,blue?'#389fffb0':'#a45bffbb');
+        gradient.addColorStop(.74,blue?'#67dfff':'#d88fff');
+        gradient.addColorStop(1,blue?'#d7fbff':'#f3ccff');
+        c.strokeStyle=gradient;
+        c.beginPath();
+        for(let k=0;k<=28;k++) {
+            const at=neck+(head-neck)*k/28;
+            const twist=at*TAU*2.95+elapsed*curl+strand*Math.PI;
+            const width=(12+8*at)*(1-.73*frac(at,head-.095,.095));
+            const bx=Math.sin(twist)*width;
+            if(k)c.lineTo(bx,at*length);else c.moveTo(bx,at*length);
         }
-        glow(c,0,0,153,133,charge,flare);
-        glow(c,0,0,42+267*pinch,6+11*pinch,comet,flare);
-        glow(c,0,0,15,168,indigo,flare*pinch);
+        c.save();c.globalAlpha*=.47;c.lineWidth=27;c.stroke();c.restore();
+        c.lineWidth=11;c.stroke();
+        c.save();c.globalAlpha*=.9;c.lineWidth=2.5;c.strokeStyle=blue?'#e4ffff':'#fff0ff';c.stroke();c.restore();
+    }
+    glow(c,0,headY,35,44,braidViolet,.9);
+    glow(c,0,headY,22,24,comet,1);
+    if(elapsed>=0) {
+        const landing=1-ease(frac(elapsed,25,190)), travel=ease(assembly);
+        c.lineCap='round';
+        // A wide charged ground contact, followed by the narrower, rising
+        // condensation on the actual tower's bottom-to-top assembly line.
+        glow(c,0,length,121,73,charge,landing*.92);
+        glow(c,0,length,86,29,braidViolet,landing);
+        glow(c,0,length-61*travel,45,19,comet,.91*Math.sin(Math.PI*assembly));
+        const radius=15+42*frac(elapsed,0,235);
+        c.save();c.translate(0,length+5);c.scale(1,.36);
+        ring(c,0,0,radius,.82*landing,true);
+        ring(c,0,0,radius*.68,.78*landing,true);
         c.restore();
-    }
-    if(p>0&&p<1) {
-        ring(c,source.x,source.y,30+970*(1-(1-p)**1.5),.85*(1-p));
-        ring(c,source.x,source.y,20+840*(1-(1-p)**1.5),.68*(1-p),true);
-    }
-    for(const {tower,index,contact} of routes) {
-        if(!contact||!tower.tile)continue;
-        const fire=towerIgnition(index),land=fire+315;
-        const tip={x:tower.tile.x,y:tower.tile.y-35};
-        current(c,source,tip,frac(elapsed,fire-280,350),index?152:-152);
-        const age=frac(elapsed,fire-48,470);
-        if(age>0&&age<1) {
-            const light=Math.min(age*6,1)*(1-age);
-            glow(c,tip.x,tip.y,96,93,charge,light);
-            glow(c,tip.x,tip.y,13,192,comet,light);
-            glow(c,tip.x,tip.y,98,9,comet,light);
-            ring(c,tip.x,tip.y,13+81*age,light);
-        }
-        current(c,tip,contact,frac(elapsed,fire,394),0);
-        const impact=frac(elapsed,land,CAST_MS-land);
-        if(impact>0&&impact<1) {
-            glow(c,contact.x,contact.y,86,83,comet,(1-impact)**2);
-            ripples.push({at:contact,progress:impact});
+        for(let j=0;j<13;j++) {
+            const p=frac(elapsed,j*6,231), a=j*2.399963+index;
+            if(p<=0||p>=1)continue;
+            const d=8+p*(29+j%4*12), x=Math.cos(a)*d;
+            const y=length+Math.sin(a)*d*.35-43*p*(1-p);
+            const life=(1-p)**1.35;
+            c.save();c.globalAlpha*=life;
+            spark(c,x,y,10,8);c.fillStyle=j%2?'#f5c7ff':'#e2faff';
+            c.fillRect(x-1,y-1,j%3===0?3.5:2,2);c.restore();
         }
     }
     c.restore();
 }
 
-// Trace only the real protected perimeter; no dome or rectangular overlay.
-export function drawVaroSeal(c,shape,elapsed) {
-    const light=Math.sin(Math.PI*frac(elapsed,940,CAST_MS-940))**2;
-    if(light<=.001)return;
-    c.save();c.lineJoin='round';c.globalAlpha*=light;
-    for(const {path} of shape) {
-        if(!path)continue;
-        c.fillStyle='#73d6ff54';c.fill(path);
-        c.lineWidth=21;c.strokeStyle='#3e7ff84f';c.stroke(path);
-        c.lineWidth=9;c.strokeStyle='#66e6ff9a';c.stroke(path);
-        c.lineWidth=2.7;c.strokeStyle='#f2ffff';c.stroke(path);
+// Collapse the residual board-wide intake into Varo's casting focus; the
+// two shafts then descend on their own pads before any energy reaches a ward.
+export function drawVaroRecast(c,origin,routes,elapsed,ripples) {
+    const source={x:origin.x,y:origin.y-10};
+    const focus=1-ease(frac(elapsed,155,350)), p=frac(elapsed,95,735);
+    c.save();c.lineCap='round';
+    if(focus>0) {
+        c.save();c.translate(source.x,source.y);
+        const pinch=ease(frac(elapsed,0,165));
+        if(pinch<1) {
+            c.scale(1-.64*pinch,1-.64*pinch);
+            drawCorona(c,{x:0,y:9},elapsed*3);
+        }
+        glow(c,0,0,150,131,charge,focus);
+        glow(c,0,0,42+237*pinch,6+10*pinch,comet,focus);
+        glow(c,0,0,17,148,indigo,focus*pinch);
+        c.restore();
+    }
+    if(p>0&&p<1) {
+        ring(c,source.x,source.y,30+970*(1-(1-p)**1.5),.74*(1-p));
+        ring(c,source.x,source.y,20+840*(1-(1-p)**1.5),.61*(1-p),true);
+    }
+    for(const {tower,index,contact} of routes) {
+        if(!contact||!tower.tile||tower.hp<=0)continue;
+        const ready=towerCrystalReady(index), land=towerPowerArrives(index);
+        const tip={x:tower.tile.x,y:tower.tile.y-35};
+        // current() reaches its contact at 80% of its own travel clock.
+        // Align first contact exactly to land/scan start, not its fade-out.
+        current(c,tip,contact,frac(elapsed,ready,WARD_FEED_MS*1.25),index?14:-14);
+        const impact=frac(elapsed,land,CAST_MS-land);
+        if(impact>0&&impact<1) {
+            glow(c,contact.x,contact.y,71,52,comet,(1-impact)**2*.82);
+            if(elapsed>=WARD_SCAN_START)ripples.push({at:contact,progress:impact});
+        }
     }
     c.restore();
 }

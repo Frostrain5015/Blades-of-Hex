@@ -1,3 +1,4 @@
+import { AURELIA_REGENT_NAME } from '../content/aureliaRegency.js';
 import chronicle, { IRIS_BLOOD_ACTS as acts } from '../content/irisBlood/chronicle.js';
 import { objectives, palaceBoard, palaceUnits } from '../content/irisBlood/palacePlan.js';
 import { palacePreview } from './palacePreview.js';
@@ -6,7 +7,7 @@ import { griffinPreview } from './griffinPreview.js';
 
 // 统一坐标。王国图从西北角起，城内地标和各关部署采用所在分图坐标。
 const houses={
- crown:['奥雷利亚王军','#ad2722'], regent:['摄政府','#654479'],petra:['佩特拉自治领','#ad7313']
+ crown:['奥雷利亚王军','#ad2722'], regent:[AURELIA_REGENT_NAME,'#654479'],petra:['佩特拉自治领','#ad7313']
 };
 // 原画中的人脸中心和取景宽度。
 // 预留 T 提图斯、N 妮娅，原画到位后启用。
@@ -86,7 +87,7 @@ const locations = {
             enemy:{ commander:'V', faction:'regent', title:'皇家近卫铁卫' },
             preview:{
                 board:griffinBoard, units:griffinUnits, sites:GRIFFIN_TOWER_SITES, draw:griffinPreview,
-                legend:[['王国军','#f06658'],['佩特拉','#f3c577'],['摄政府','#c19aee'],['塔基','#9ebfce']]
+                legend:[['王国军','#f06658'],['佩特拉','#f3c577'],[AURELIA_REGENT_NAME,'#c19aee'],['塔基','#9ebfce']]
             }
         }
     },
@@ -99,7 +100,7 @@ const locations = {
             enemy:{ commander:'S', faction:'regent', title:'奥雷利亚王国摄政' },
             preview:{
                 board:palaceBoard, units:palaceUnits, draw:palacePreview,
-                legend:[['王国军','#fa5857'],['佩特拉','#ffcf47'],['摄政府','#bf86ff']]
+                legend:[['王国军','#fa5857'],['佩特拉','#ffcf47'],[AURELIA_REGENT_NAME,'#bf86ff']]
             }
         }
     },

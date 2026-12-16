@@ -81,8 +81,8 @@ try {
         !document.querySelector('.iris-theatre'));
     assert.deepEqual(await page.evaluate(async()=>{
         const {gameState:s}=await import('/js/state.js');
-        return [s.scenarioId,s.tiles.length,!!s.tiles.find(t=>t.unit?.id==='varo'),['shallowWater','deepWater'].includes(s.tileMap.get('5,4')?.surface),s.tileMap.get('1,3')?.surface];
-    }),['iris-14',247,true,true,'shallowWater']);
+        return [s.scenarioId,s.factions.guard.name,s.tiles.length,!!s.tiles.find(t=>t.unit?.id==='varo'),['shallowWater','deepWater'].includes(s.tileMap.get('5,4')?.surface),s.tileMap.get('1,3')?.surface];
+    }),['iris-14','摄政府',247,true,true,'shallowWater']);
     const coast=await page.evaluate(async({townKey,portKey})=>{
         const {gameState:s}=await import('/js/state.js');
         const {getBoardCamera}=await import('/js/boardCamera.js');

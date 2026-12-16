@@ -1,3 +1,4 @@
+import { AURELIA_REGENT_NAME } from '../content/aureliaRegency.js';
 import { $, pad, stage, media, cleared, closed, status, currentMission, main, drills } from './map.js';
 import { acts, towns, districts, people, missions } from './kingdom.js';
 
@@ -96,7 +97,7 @@ function buildBookSpreads(){
    section:0,
    left:'<div class="book-emblem"><svg><use href="#iris"/></svg></div><h2 style="text-align:center">奥雷利亚王国志</h2><p style="text-align:center;color:#7a522c;font-size:12.8px">染血的鸢尾花 · 军务舆地总纂</p><p>奥雷利亚西临蔚蓝海，南控珍珠湾与琥珀海航道，伊瑟河横贯腹地，东越维克山脉与佩特拉自治领相接。</p><h3>境内三方旗号</h3><div class="book-factions">'+
     '<div class="book-faction"><img src="'+media.flags.crown+'" alt=""><div><b>奥雷利亚王军</b>　奉王室金鸢尾旗，统辖近卫与效忠诸军团。</div></div>'+
-    '<div class="book-faction"><img src="'+media.flags.regent+'" alt=""><div><b>王都摄政府</b>　悬紫底鸢尾旗，控制内廷枢机与部分驻防军。</div></div>'+
+    '<div class="book-faction"><img src="'+media.flags.regent+'" alt=""><div><b>'+AURELIA_REGENT_NAME+'</b>　悬紫底鸢尾旗，控制内廷枢机与部分驻防军。</div></div>'+
     '<div class="book-faction"><img src="'+media.flags.petra+'" alt=""><div><b>佩特拉自治领</b>　东境山河重镇，凭维克天险与干渠粮仓自立。</div></div></div>',
    right:'<h2>当世战局纪要</h2><div class="book-quote"><b>【'+curStage[1]+'】</b> '+curStage[2]+'</div><p>主线战事已完成 <b>'+pad(finished.length)+' / 16</b> 役，皇家演武已习得 <b>'+drills.filter(q=>cleared(q.id)).length+' / 4</b> 课。</p><h3>五幕战局纲目</h3><div class="book-places">'+
     acts.map((a,i)=>{

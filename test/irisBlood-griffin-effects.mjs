@@ -3,6 +3,7 @@ import { mkdir } from 'node:fs/promises';
 import { createServer } from 'vite';
 import { launchBrowser, skipGriffinPrologue } from './lib/helpers.mjs';
 import { GRIFFIN_PERSONAL_SHIELD } from '../campaign/content/irisBlood/griffinGateRules.js';
+import { towerIgnition, WARD_SCAN_START, WARD_SCAN_MS } from '../campaign/content/irisBlood/griffinVaroArt.js';
 
 const root='.tmp-iris';
 await mkdir(root,{recursive:true});
@@ -78,13 +79,13 @@ try {
         const {getCityPoolTile}=await import('/rules/citySiege.js');
         const {updateDistrictColor}=await import('/js/gameLogic.js');
         const {relocate}=await import('/campaign/content/irisBlood/palaceRules.js');
-        const sample=(at,layer='ground',offset=1200,camera=null)=>{
+        const sample=(at,layer='ground',offset=1200,camera=null,stamp=performance.now())=>{
             const canvas=document.createElement('canvas');
             canvas.width=1000;canvas.height=750;
             const c=canvas.getContext('2d',{willReadFrequently:true});
             const xy=camera?camera.project(at.x,at.y):at;
             if(camera)camera.transform(c);
-            drawFxLayer(layer,c,performance.now()+offset);
+            drawFxLayer(layer,c,stamp+offset);
             const pixels=c.getImageData(Math.round(xy.x)-10,Math.round(xy.y)-10,21,21).data;
             let richBlue=0,coverage=0;
             for(let i=0;i<pixels.length;i+=4){
@@ -94,11 +95,49 @@ try {
             }
             return {richBlue,coverage};
         };
+        const makeProbe=()=>{
+            const canvas=document.createElement('canvas');canvas.width=1000;canvas.height=750;
+            const c=canvas.getContext('2d',{willReadFrequently:true});
+            return {canvas,c};
+        };
         window.griffinVisualProbe={
             sample,camera:getBoardCamera(s),s,refs:[...s._griffinGate.towers],
-            feedMatches(which) {
+            foundations() {
+                const {c}=makeProbe(), shown=[];
+                const native=c.drawImage.bind(c);
+                c.drawImage=(...args)=>{
+                    const [_,left,top,width,height]=args;
+                    if(width===40&&height===24)shown.push([left+20,top+10].join(','));
+                    return native(...args);
+                };
+                drawFxLayer('ground',c,performance.now()+1200);
+                const eligible=s._griffinGate.towerSites.map(site=>site.tile).filter(tile=>tile._campaignReservedForTower);
+                return JSON.stringify(shown.sort())===JSON.stringify(eligible.map(({x,y})=>[x,y].join(',')).sort());
+            },
+            attackProfile(stamp,ms,tile,colors,layer='underUnits') {
+                // Let the real renderer set its clip masks and transforms,
+                // but capture only the chosen world-space stroke passes.
+                const {canvas,c}=makeProbe(), native=c.stroke.bind(c);
+                const styles=colors.map(value=>{c.strokeStyle=value;return c.strokeStyle;});
+                c.stroke=(...args)=>{if(styles.includes(c.strokeStyle))native(...args);};
+                c.fill=()=>{};c.fillRect=()=>{};c.drawImage=()=>{};c.fillText=()=>{};c.strokeRect=()=>{};
+                drawFxLayer(layer,c,stamp+ms);
+                const span=tile?44:1000, y0=0, x0=tile?Math.max(0,Math.round(tile.x)-22):0;
+                const data=c.getImageData(x0,y0,span,canvas.height).data;
+                let bottom=-1,top=Infinity,count=0,xSum=0,coverage=0;
+                for(let i=0;i<data.length;i+=4) {
+                    if(data[i+3]<24)continue;
+                    const y=y0+Math.floor(i/4/span),x=x0+i/4%span;
+                    bottom=Math.max(bottom,y);top=Math.min(top,y);count++;xSum+=x;coverage+=data[i+3];
+                }
+                return {top,bottom,count,coverage,meanX:count?xSum/count:0};
+            },
+            envelope(which) {
                 const city=s._griffinGate.sites[which];
-                const envelope=buildGateEnvelope(s.tiles.filter(t=>getCityPoolTile(t,s.tileMap)===city));
+                return buildGateEnvelope(s.tiles.filter(t=>getCityPoolTile(t,s.tileMap)===city));
+            },
+            feedMatches(which) {
+                const envelope=this.envelope(which);
                 const expected=s._griffinGate.towers.map(t=>nearestWardEdge(t.tile,envelope));
                 const curves=[], c=document.createElement('canvas').getContext('2d');
                 const path=c.quadraticCurveTo.bind(c);
@@ -224,9 +263,27 @@ try {
     assert.ok(outer.richBlue>200 && inner.richBlue>200,'closed Phase 1 paints both independently protected areas');
     assert.equal(await page.evaluate(()=>griffinVisualProbe.feedMatches('outwork')),true,'both native feed paths hit the nearest outer edge');
     await page.screenshot({path:root+'/iris14-shield-closed.png'});
-    await page.evaluate(()=>griffinVisualProbe.damage([0],999));
+    assert.equal(await page.evaluate(()=>griffinVisualProbe.foundations()),true,'initial phase shows every and only blocked tower pad');
+    const crumble=await page.evaluate(()=>{
+        const q=griffinVisualProbe, tower=q.s._griffinGate.towers[0].tile;
+        q.damage([0],999);
+        const stamp=performance.now();
+        const shell=['#122542','#c9e1e9','#c7fcff'];
+        return {
+            start:q.attackProfile(stamp,8,tower,shell),
+            halfway:q.attackProfile(stamp,235,tower,shell),
+            gone:q.attackProfile(stamp,499,tower,shell),
+            foot:q.foundations(),
+        };
+    });
+    assert.ok(crumble.start.count>0&&crumble.halfway.count>0&&crumble.halfway.top>crumble.start.top+13,JSON.stringify(crumble));
+    assert.equal(crumble.gone.count,0,'destroyed tower crumbles all the way to the fixed base');
+    assert.equal(crumble.foot,true,'destroyed tower leaves a visible impassable pad');
     assert.equal(await hud.locator('.griffin-tower [role=meter]').first().getAttribute('aria-valuenow'),'0');
     assert.equal(await hud.locator('.griffin-tower-value').first().textContent(),'0 / '+openingSet[0].max);
+    assert.equal(await hud.locator('.griffin-tower-glyph').first().evaluate(icon=>
+        icon.getContext('2d').getImageData(0,0,icon.width,icon.height).data.some((v,i)=>i%4===3&&v>40)),true,
+        'destroyed tower HUD shows the socket instead of a blank glyph');
     assert.doesNotMatch(await hud.innerText(),/第|轮|供能|击破/);
     assert.deepEqual(await nativePlaceNames(),mapLabels,'destroyed tower does not affect map labels');
     [outer,inner]=await pixels();
@@ -239,7 +296,18 @@ try {
     }
     await released();
     assert.deepEqual(await readSet(),openingSet,'incomplete ordinary turn restores the same sites');
-    await page.evaluate(()=>griffinVisualProbe.damage([0,1],999));
+    const failing=await page.evaluate(()=>{
+        const q=griffinVisualProbe,{outwork}=q.s._griffinGate.sites;
+        const east={x:Math.max(...q.envelope('barracks').map(region=>region.right))-6};
+        q.damage([0,1],999);
+        const stamp=performance.now();
+        return {outer:[45,120,175,237,275,525].map(ms=>q.sample(outwork,'ground',ms,null,stamp).coverage),
+            inner:[45,120,175,237,275,525].map(ms=>q.attackProfile(stamp,ms,east,['#e2f8fff5'],'ground').coverage)};
+    });
+    const [bright,dip,again,secondDip,residual]=failing.outer.map(v=>v-failing.outer.at(-1));
+    assert.ok(bright>dip*1.6 && again>dip*1.55 && again>secondDip*1.55 && residual>secondDip*1.15,
+        'collapsing outer ward flickers over the unchanged road before disappearing: '+JSON.stringify(failing));
+    assert.ok(failing.inner[0]>5000&&failing.inner.every(n=>n===failing.inner[0]),'independent barracks perimeter does not flicker with the outer ward');
     await hudMode('closed');
     assert.equal(await varo.count(),0,'Varo remains warded by the independent barracks');
     assert.deepEqual(await hud.locator('.griffin-tower-value').allTextContents(),openingSet.map(t=>'0 / '+t.max));
@@ -348,21 +416,36 @@ try {
     assert.equal(field.still,true,'the reduced-motion signal is static');
     await page.screenshot({path:root+'/iris14-varo-recharge.png'});
     assert.doesNotMatch(await varo.innerText(),/第|轮|复盾|禁锢/,'warning remains outside the boss HUD');
-    const release=await page.evaluate(()=>{
+    const release=await page.evaluate(({ignition,scanAt,scanMs})=>{
         const q=griffinVisualProbe,gate=q.s._griffinGate;
         q.round();
-        const tips=gate.towers.map(({tile})=>({x:tile.x,y:tile.y-35}));
-        const reading=(at,ms)=>q.sample(at,'ground',ms).richBlue;
+        const stamp=performance.now(), sites=gate.towers.map(({tile})=>tile);
+        const edges=['#e2f8fff5'], violet=['#fff0ff'], blue=['#e4ffff'];
+        const rim=ms=>q.attackProfile(stamp,ms,null,edges,'ground');
         return {
             lock:!!q.s._campaignInputLock,closed:gate.closed,charge:gate.recharge,
-            focus:reading(gate.boss.tile,170),
-            ignitions:tips.map((at,i)=>reading(at,485+85*i)),
-            seal:reading(gate.sites.barracks,1190),
+            focus:q.sample(gate.boss.tile,'ground',170,null,stamp).richBlue,
+            descents:sites.map((tile,i)=>[ignition[i]-90,ignition[i]-27].map(ms=>({
+                violet:q.attackProfile(stamp,ms,tile,violet),
+                blue:q.attackProfile(stamp,ms,tile,blue),
+            }))),
+            assembly:sites.map((tile,i)=>[ignition[i]+125,ignition[i]+237].map(ms=>
+                q.attackProfile(stamp,ms,tile,['#122542','#c9e1e9','#c7fcff']))),
+            rim:[scanAt-32,scanAt+scanMs*.36,scanAt+scanMs*.71,scanAt+scanMs+37].map(rim),
+            foundation:q.foundations(),
         };
-    });
+    },{ignition:[towerIgnition(0),towerIgnition(1)],scanAt:WARD_SCAN_START,scanMs:WARD_SCAN_MS});
     assert.ok(release.lock&&release.closed&&!release.charge,'the cast holds the Guard turn with the rule already active');
-    assert.ok(release.focus>200 && release.ignitions.every(n=>n>200)&&release.seal>200,
-        'the release lights Varo, both real tower crystals, then the inner ward: '+JSON.stringify(release));
+    assert.ok(release.focus>200,'Varo initiates the spell visibly: '+JSON.stringify(release));
+    assert.ok(release.descents.every(([early,late])=>['violet','blue'].every(color=>
+        early[color].count>10&&late[color].bottom>early[color].bottom+38)),
+        'both distinct strands descend together on both real pads: '+JSON.stringify(release.descents));
+    assert.ok(release.assembly.every(([early,late])=>early.count>0&&late.top<early.top-12),
+        'tower housing grows from its fixed base toward the crystal: '+JSON.stringify(release.assembly));
+    const [before,near,mid,full]=release.rim;
+    assert.ok(before.count===0&&near.count>0&&mid.count>near.count*1.24&&full.count>mid.count&&full.meanX>near.meanX+24,
+        'first directional scan draws the true boundary from near to far instead of jumping to the full zone: '+JSON.stringify(release.rim));
+    assert.equal(release.foundation,true,'phase change keeps exactly the still-blocked pads marked');
     await hudMode('closed');
     for(const cut of ['reclosed-1','reclosed-2']) {
         await page.locator('.iris-theatre[data-scene="battle"][data-cut="'+cut+'"] .next').click();
@@ -415,7 +498,18 @@ try {
         return gate.recharge&&gate.boss.tile===gate.sites.barracks&&!gate.boss._campaignHidden;
     });
     assert.equal(await varo.getAttribute('data-still'),'true','reduced-motion landing is immediate and the static recharge remains');
-    await page.evaluate(()=>griffinVisualProbe.round());
+    const quietRebuild=await page.evaluate(()=>{
+        const q=griffinVisualProbe,{barracks}=q.s._griffinGate.sites;
+        q.round();
+        const stamp=performance.now();
+        return {
+            ward:[50,180,260].map(ms=>q.sample(barracks,'ground',ms,null,stamp).coverage),
+            strands:q.s._griffinGate.towers.map(({tile})=>q.attackProfile(stamp,180,tile,['#fff0ff','#e4ffff']).count),
+        };
+    });
+    assert.ok(quietRebuild.ward[0]<quietRebuild.ward[1]&&quietRebuild.ward[1]<quietRebuild.ward[2],
+        'quiet mode settles with a brief fade');
+    assert.deepEqual(quietRebuild.strands,[0,0],'reduced motion avoids the high-energy downrushing beams');
     await hudMode('closed');
     await page.setViewportSize({width:390,height:844});
     assert.equal(await page.locator('#portraitWarning').isVisible(),true,'portrait preserves the existing rotation prompt');
@@ -423,7 +517,7 @@ try {
     await page.setViewportSize({width:844,height:390});
     assert.equal(await hud.isVisible(),true,'HUD returns on rotation without reinstalling the effect');
     assert.deepEqual(errors,[]);
-    console.log('✓ Stage 14 live shield: moving tower HP cards, native Varo panel swap/typography, exact edge supply, scoped reclosure and desktop/mobile layouts');
+    console.log('✓ Stage 14 live shield: moving tower HP cards, native Varo panel swap/typography, fixed foundations, top-down collapse, synchronized twin beams and first scan, desktop/mobile layouts');
 } finally {
     await browser?.close();
     await vite.close();

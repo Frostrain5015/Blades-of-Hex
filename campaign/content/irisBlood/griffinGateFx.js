@@ -9,12 +9,13 @@ import { playSound } from '../../../js/audio.js';
 import { animate, delay } from './sequence.js';
 import { getBoardCamera } from '../../../js/boardCamera.js';
 import {
-    drawVaroRecall, drawVaroRecharge, drawVaroIntake, drawVaroRecast, drawVaroSeal,
-    CAST_MS, WARD_RISE_MS, towerIgnition
+    drawVaroRecall, drawVaroRecharge, drawVaroIntake, drawVaroRecast, drawTowerRebuildBeam,
+    CAST_MS, TOWER_BUILD_MS, WARD_SCAN_START, WARD_SCAN_MS, TOWER_COLLAPSE_MS,
+    QUIET_TOWER_MS, QUIET_WARD_MS, towerIgnition, towerPowerArrives, wardFalter
 } from './griffinVaroArt.js';
 import {
     buildGateEnvelope, nearestWardEdge, drawGriffinEnergy, drawShieldFootprint,
-    drawTowerFoundation, drawGateTower, frac, ease, makeGriffinArtwork, paintGriffinArtwork
+    drawTowerFoundation, drawGateTower, drawTowerCollapse, frac, ease, makeGriffinArtwork, paintGriffinArtwork
 } from './griffinGateArt.js';
 import { mountGriffinGateHud } from './griffinGateHud.js';
 import { GRIFFIN_BRIDGE_CELLS, GRIFFIN_ROADS, griffinBoard } from './griffinGateMap.js';
@@ -25,8 +26,6 @@ const still=()=>!!(settings.reducedMotion || motion?.matches || settings.perform
 const clock=()=>performance.now();
 const raiseMs=925;
 const openingTowerStagger=175;
-const rebuildMs=560;
-const vanishMs=285;
 const recallMs=810, transferAt=415, unveilAt=698;
 const TAU=Math.PI*2;
 const tileKey=(q,r)=>q+','+r;
@@ -177,25 +176,26 @@ export function createGriffinGateFx(state,{towers,boss,signal}) {
     let quietHudRoot=null,lastQuietHud=null;
     const foundations=state._griffinGate?.towerSites?.map(({tile})=>tile) || [];
     const track=towers.map(t=>({tower:t,hp:t.hp,tile:t.tile,spawnAt:-Infinity,
-        hitAt:-Infinity,repairAt:-Infinity}));
+        rebuildAt:-Infinity,collapseAt:-Infinity,hitAt:-Infinity,repairAt:-Infinity}));
     let scene=null,feedKey='',feeds=[],sourceWard=null,chargeAt=0,recall=null,cast=null;
     let disposed=false;
-    const createZone=()=>({key:'',shape:[],active:false,riseAt:-Infinity,fallAt:-Infinity,riseMs:raiseMs});
+    const createZone=()=>({key:'',shape:[],active:false,riseAt:-Infinity,quietAt:-Infinity,fallAt:-Infinity,riseMs:raiseMs});
     const outer=createZone(), barracks=createZone(), zones=[outer,barracks];
     const asTile=tile=>tile?.x!=null?tile:tile?.q!=null?state.tileMap.get(tileKey(tile.q,tile.r))
         :state.tileMap.get(Array.isArray(tile)?tile.join(','):tile);
     const realTiles=items=>(items||[]).map(asTile).filter(t=>t&&t.renderOnly!==true&&t.playable!==false);
     const keyOf=tiles=>tiles.map(t=>tileKey(t.q,t.r)).sort().join('|');
 
-    function setZone(zone,tiles,now,first,reveal) {
+    function setZone(zone,tiles,now,reveal) {
         const key=keyOf(tiles);
         if (key) {
             if (key!==zone.key) zone.shape=buildGateEnvelope(tiles);
             if (!zone.active || key!==zone.key) {
-                zone.riseMs=first?raiseMs:rebuildMs;
+                zone.riseMs=reveal==='recast'?WARD_SCAN_MS:raiseMs;
                 zone.riseAt=reveal==='instant'?now-zone.riseMs
                     :reveal==='stagger'?now+(zone===outer?300:100)
-                    :reveal==='recast'?now+WARD_RISE_MS:now;
+                    :reveal==='recast'?now+WARD_SCAN_START:now;
+                zone.quietAt=reveal==='instant'?-Infinity:reveal==='recast'?now+QUIET_TOWER_MS:now;
             }
             zone.key=key;
         } else if (zone.active) {
@@ -220,16 +220,23 @@ export function createGriffinGateFx(state,{towers,boss,signal}) {
                     quietHudRoot.dataset.still=String(quiet);
                 }
             }
-            if(cast && (quiet||now-cast.start>=CAST_MS))cast=null;
-            const elapsed=cast?Math.max(0,now-cast.start):0;
-            const growth=zone=>quiet?1:ease(frac(now,zone.riseAt,zone.riseMs));
+            const casting=cast&&!quiet&&now<cast.start+CAST_MS;
+            const elapsed=casting?Math.max(0,now-cast.start):0;
+            const growth=zone=>quiet?ease(frac(now,zone.quietAt,QUIET_WARD_MS)):ease(frac(now,zone.riseAt,zone.riseMs));
             const ripples=sourceWard?.active&&scene.closed
-                ?drawGriffinEnergy(c,feeds,{quiet,now,start:sourceWard.riseAt+sourceWard.riseMs*.56,gain:growth(sourceWard)})
+                ?drawGriffinEnergy(c,feeds,{quiet,now,start:sourceWard.riseAt+sourceWard.riseMs+135,
+                    gain:casting?1:growth(sourceWard),routeGain:index=>{
+                        if(casting)return ease(frac(elapsed,towerPowerArrives(index),100));
+                        const marker=track[index];
+                        const connected=quiet?(marker.quietAt??-Infinity)+QUIET_TOWER_MS
+                            :Number.isFinite(marker.rebuildAt)?marker.rebuildAt+TOWER_BUILD_MS:marker.spawnAt+260;
+                        return ease(frac(now,connected,100));
+                    }})
                 :[];
-            if(cast) {
+            if(casting) {
                 // Carry the last inbound streams across the hand-off, then
                 // route the two outward pulses into the native ward ripples.
-                if(elapsed<180) {
+                if(cast.wasCharging&&elapsed<180) {
                     c.save();c.globalAlpha*=1-ease(elapsed/180);
                     drawVaroIntake(c,cast.origin,now-chargeAt,false,getBoardCamera(state));
                     c.restore();
@@ -237,18 +244,16 @@ export function createGriffinGateFx(state,{towers,boss,signal}) {
                 drawVaroRecast(c,cast.origin,feeds,elapsed,ripples);
             }
             for (const zone of zones) {
-                if(zone.active && !quiet && now<zone.riseAt)continue;
-                const spread=zone.active?growth(zone):1;
-                const alpha=zone.active ? .21+.79*spread : quiet ? 0 : (1-ease(frac(now,zone.fallAt,vanishMs)))*.82;
+                const progress=zone.active?growth(zone):1;
+                const alpha=zone.active?(quiet?progress:progress>0?1:0):wardFalter(now-zone.fallAt,quiet);
                 if (alpha<=0||!zone.shape.length) continue;
-                drawShieldFootprint(c,zone.shape,alpha,spread,{quiet,now,start:zone.riseAt+zone.riseMs,
-                    closed:zone.active,ripples:zone===sourceWard?ripples:[]});
-                if(cast&&zone===sourceWard)drawVaroSeal(c,zone.shape,elapsed);
+                drawShieldFootprint(c,zone.shape,alpha,quiet?1:progress,{quiet,now,
+                    start:zone.riseAt+zone.riseMs+1540,closed:zone.active,ripples:zone===sourceWard?ripples:[]});
             }
-            for(const pad of foundations) {
-                if(!pad._campaignReservedForTower)continue;
-                if(!scene.closed||!track.some(({tower})=>tower.hp>0&&tower.tile===pad))drawTowerFoundation(c,pad);
-            }
+            // An empty, destroyed or still-assembling tower never exposes
+            // an invisible blocker. Obsolete, now-walkable sites stay bare.
+            for(const pad of foundations)
+                if(pad._campaignReservedForTower)drawTowerFoundation(c,pad);
             if (charging())drawVaroIntake(c,getUnitVisualPos(boss),now-chargeAt,quiet,getBoardCamera(state));
         },181),
         registerFxLayer('underUnits',(c,now)=>{
@@ -260,25 +265,25 @@ export function createGriffinGateFx(state,{towers,boss,signal}) {
             if (recall) drawVaroRecall(c,recall,recall.t);
             track.forEach((marker,i)=>{
                 const {tower}=marker;
-                if(tower.tile!==marker.tile) {
-                    marker.tile=tower.tile;marker.spawnAt=now;marker.hitAt=-Infinity;
+                if (marker.ruinTile) {
+                    const collapse=frac(now,marker.collapseAt,quiet?QUIET_WARD_MS:TOWER_COLLAPSE_MS);
+                    if(collapse<1)drawTowerCollapse(c,marker.ruinTile,i,collapse,quiet,marker.ruinBuild);
                 }
-                if (tower.hp!==marker.hp) {
-                    if (tower.hp<marker.hp)marker.hitAt=now;
-                    else if(tower.hp>0)marker.repairAt=now;
-                    marker.hp=tower.hp;
+                if(!scene.closed||tower.hp<=0)return;
+                if(Number.isFinite(marker.rebuildAt)) {
+                    const timing=now-marker.rebuildAt;
+                    if(!quiet)drawTowerRebuildBeam(c,tower.tile,i,timing);
+                    const build=quiet?frac(now,marker.quietAt,QUIET_TOWER_MS):frac(timing,0,TOWER_BUILD_MS);
+                    drawGateTower(c,tower,i,{closed:true,now,quiet,build,
+                        hit:quiet?0:1-frac(now,marker.hitAt,265),repair:quiet?0:1-frac(now,marker.repairAt,450)});
+                    return;
                 }
+                if(!quiet&&now<marker.spawnAt)return;
                 const hit=quiet?0:1-frac(now,marker.hitAt,265);
                 const repair=quiet?0:1-frac(now,marker.repairAt,450);
                 const spawn=quiet?0:1-frac(now,marker.spawnAt,485);
-                if(!quiet && now<marker.spawnAt)return;
-                if((scene.closed&&tower.hp>0)||hit>0){
-                    const lift=marker.intro && !quiet?ease(frac(now,marker.spawnAt,260)):1;
-                    c.save();
-                    if(lift<1){c.globalAlpha*=.14+.86*lift;c.translate(0,10*(1-lift));}
-                    drawGateTower(c,tower,i,{closed:scene.closed,now,quiet,hit,repair,spawn});
-                    c.restore();
-                }
+                const build=marker.intro&&!quiet?frac(now,marker.spawnAt,260):1;
+                drawGateTower(c,tower,i,{closed:true,now,quiet,hit,repair,spawn,build});
             });
         },183)
     ];
@@ -297,13 +302,12 @@ export function createGriffinGateFx(state,{towers,boss,signal}) {
         update(next) {
             if (disposed) return;
             const now=clock(),previous=scene;
-            const recast=next.reveal==='recast' && previous?.recharge && !previous.closed
-                && next.closed && boss?.tile && !still();
-            const reveal=!previous||recast?next.reveal:null;
-            if(recast)cast={start:now,origin:boss.tile};
-            else if(!next.closed)cast=null;
-            setZone(outer,realTiles(next.coverOuter??(next.closed?next.coveredTiles:[])),now,!previous,reveal);
-            setZone(barracks,realTiles(next.coverBarracks),now,!previous,reveal);
+            const recast=previous&&!previous.closed&&next.closed&&boss?.tile;
+            const reveal=recast?'recast':!previous?next.reveal:null;
+            if(recast)cast={start:now,origin:boss.tile,wasCharging:previous.recharge};
+            else if(!next.closed||cast&&now-cast.start>=CAST_MS)cast=null;
+            setZone(outer,realTiles(next.coverOuter??(next.closed?next.coveredTiles:[])),now,reveal);
+            setZone(barracks,realTiles(next.coverBarracks),now,reveal);
             const feedKeyNow=keyOf(realTiles(next.feedTiles));
             const ward=feedKeyNow
                 ? zones.find(zone=>zone.active&&zone.key===feedKeyNow)
@@ -314,15 +318,29 @@ export function createGriffinGateFx(state,{towers,boss,signal}) {
                 feedKey=positions;
                 feeds=ward?towers.map((tower,index)=>({tower,index,contact:nearestWardEdge(tower.tile,ward.shape)})):[];
             }
-            if (next.closed&&!previous?.closed) {
-                for (const [index,marker] of track.entries()) {
-                    marker.tile=marker.tower.tile;marker.hitAt=-Infinity;
-                    marker.intro=recast||reveal==='stagger';
-                    marker.spawnAt=recast?now+towerIgnition(index)
-                        :marker.intro?now+index*openingTowerStagger:reveal==='instant'?-Infinity:now;
+            for (const [index,marker] of track.entries()) {
+                const {tower}=marker,moved=marker.tile!==tower.tile;
+                const changed=previous&&(moved||marker.hp<=0)&&tower.hp>0;
+                if(previous&&marker.hp>0&&tower.hp<=0) {
+                    marker.collapseAt=now;
+                    marker.ruinBuild=Number.isFinite(marker.rebuildAt)&&!still()?frac(now,marker.rebuildAt,TOWER_BUILD_MS):1;
+                    marker.ruinTile=marker.ruinBuild>0?marker.tile:null;
+                } else if(tower.hp>0&&tower.hp!==marker.hp&&!changed) {
+                    if(tower.hp>marker.hp)marker.repairAt=now;
+                    else marker.hitAt=now;
                 }
-                if(reveal!=='instant')playSound('shield');
+                if(recast||changed) {
+                    marker.quietAt=now;
+                    marker.rebuildAt=now+(recast?towerIgnition(index):215+index*46);
+                    marker.hitAt=marker.repairAt=-Infinity;
+                    if(marker.ruinTile===tower.tile)marker.ruinTile=null;
+                } else if(!previous) {
+                    marker.intro=reveal==='stagger';
+                    marker.spawnAt=marker.intro?now+index*openingTowerStagger:-Infinity;
+                }
+                marker.tile=tower.tile;marker.hp=tower.hp;
             }
+            if (next.closed&&!previous?.closed&&reveal!=='instant')playSound('shield');
             if (next.recharge&&!previous?.recharge) chargeAt=now;
             scene={...next};
             if(hud&&!previous)hud.root.style.removeProperty('display');

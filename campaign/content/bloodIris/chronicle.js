@@ -1,3 +1,4 @@
+import { AURELIA_REGENT_NAME } from '../aureliaRegency.js';
 // 保留既有 ID，旧档中的星级、誓章及调查记录仍然有效。
 import { BLOOD_IRIS_COLLECTIBLES, DOSSIERS } from './collectibles.js';
 
@@ -21,7 +22,7 @@ export const QUORUM = 6;
 
 const flags = {
     aureliaKingdom: ['aurelia-kingdom', '奥雷利亚王国', 'red'],
-    regency: ['aurelia-regency', '摄政府', 'purple'],
+    regency: ['aurelia-regency', AURELIA_REGENT_NAME, 'purple'],
     petraAutonomy: ['petra-autonomy', '佩特拉自治领', 'yellow'],
     trainingTargets: ['training-targets', '演习队', 'gray']
 };

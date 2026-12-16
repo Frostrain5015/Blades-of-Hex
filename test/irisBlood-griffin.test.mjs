@@ -22,6 +22,7 @@ test('Stage 14 has exact ordinary borderless geometry, legal deployments, and au
         turnOrder:['crown','petra','guard'],factions:griffinFactions,storyCommanders:griffinStoryCommanders,
         board:griffinBoard,units:griffinUnits,unitGroups:griffinFleetGroups,objectives:griffinObjectives});
     assert.deepEqual(validateLevel(level),{errors:[],warnings:[]});
+    assert.equal(level.factions.find(f=>f.id==='guard').name,'摄政府');
     assert.equal(griffinBoard.layout,'borderless');
     assert.deepEqual(griffinBoard.dimensions,{columns:19,rows:13});
     assert.equal(getPlayableBoardCoordinates(griffinBoard).length,247);

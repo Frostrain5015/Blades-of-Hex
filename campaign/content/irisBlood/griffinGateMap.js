@@ -1,3 +1,4 @@
+import { AURELIA_REGENT_NAME } from '../aureliaRegency.js';
 // Lightweight chapter data: battle, editor tests and atlas preview share
 // this geometry. No renderer, DOM or runtime imports belong in this module.
 const cell=(q,r)=>({q,r});
@@ -159,7 +160,7 @@ export const griffinFactions = [
         active:true,participatesInTurns:true,canRecruit:true},
     {id:'petra',name:'佩特拉自治领',color:'yellow',controller:'scripted',flagUrl:'img/flags/petra-autonomy.svg',
         active:true,participatesInTurns:true,canRecruit:false},
-    {id:'guard',name:'狮鹫门守军',color:'purple',controller:'scripted',flagUrl:'img/flags/aurelia-regency.svg',
+    {id:'guard',name:AURELIA_REGENT_NAME,color:'purple',controller:'scripted',flagUrl:'img/flags/aurelia-regency.svg',
         active:true,participatesInTurns:true,canRecruit:true}
 ];
 export const griffinStoryCommanders = [

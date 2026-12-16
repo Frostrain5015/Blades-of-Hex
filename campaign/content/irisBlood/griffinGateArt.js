@@ -69,8 +69,7 @@ export function buildGateEnvelope(tiles) {
         }
         const path=typeof Path2D==='function'?new Path2D():null;
         if(path)pathFrom(path,loop);
-        return {loop,x,y,left,right,top,bottom,scanMin,scanMax,path,
-            revealRadius:Math.hypot((right-left)*.5,(bottom-top)*.5)+12};
+        return {loop,x,y,left,right,top,bottom,scanMin,scanMax,path};
     });
 }
 
@@ -98,18 +97,20 @@ function energyPoint(from,control,to,p) {
 
 // A low steady thread makes living sources traceable. A brief spark rides it,
 // and only the receiving ward gets the impact pulse after the spark reaches it.
-export function drawGriffinEnergy(c,routes,{quiet,now,start,gain}) {
+export function drawGriffinEnergy(c,routes,{quiet,now,start,gain,routeGain}) {
     const ripples=[];
     if(gain<=0)return ripples;
     for(const {tower,contact,index} of routes) {
         if(tower.hp<=0||!tower.tile||!contact)continue;
+        const power=routeGain?.(index)??1;
+        if(power<=0)continue;
         const float=quiet?0:Math.sin(now/355+index*.72)*2;
         const from={x:tower.tile.x,y:tower.tile.y-35+float},to=contact;
         const length=Math.hypot(to.x-from.x,to.y-from.y);
         const travel=Math.min(730,Math.max(330,length*1.95));
         const lift=Math.min(26,length*.16);
         const control={x:(from.x+to.x)/2,y:(from.y+to.y)/2-lift};
-        c.save();c.globalAlpha*=gain*(quiet?.65:1);c.lineCap='round';c.lineJoin='round';
+        c.save();c.globalAlpha*=gain*power*(quiet?.65:1);c.lineCap='round';c.lineJoin='round';
         c.beginPath();c.moveTo(from.x,from.y);c.quadraticCurveTo(control.x,control.y,to.x,to.y);
         stroke(c,'#263f76a3',3.2);stroke(c,'#5eabf0b3',1.65);stroke(c,'#b5eaff90',.58);
         ellipse(c,to.x,to.y,2.45,2.45);paint(c,'#b5eaffbc');
@@ -166,18 +167,24 @@ function wardEdge(c,region) {
 
 // Keep the actual invulnerable cells apparent without drawing a canopy.
 // One broad low-level scan is synchronized across the exact protected areas.
-export function drawShieldFootprint(c,envelopes,strength,progress,{quiet,now,start,closed,ripples=[]}) {
+export function drawShieldFootprint(c,envelopes,strength,formation,{quiet,now,start,closed,ripples=[]}) {
     if (!strength||!envelopes.length) return;
     const nx=scanX,ny=scanY,soft=65;
     const elapsed=Math.max(0,now-start);
     const time=elapsed%3600;
-    let band=null;
-    if(closed&&!quiet&&progress>=1&&time<1640) {
+    let band=null, front=null, bandAlpha=1;
+    if(closed&&!quiet&&(formation<1||now>=start&&time<1640)) {
         let lower=Infinity,upper=-Infinity;
         for(const {scanMin,scanMax} of envelopes) {
             lower=Math.min(lower,scanMin);upper=Math.max(upper,scanMax);
         }
-        const center=lower-soft+(upper-lower+2*soft)*ease(time/1640);
+        // The reveal mask and the luminous first scan use the SAME moving
+        // plane. Only the section already swept can acquire its ward edge.
+        if(formation<1) {
+            front=lower+(upper-lower+6)*formation;
+            bandAlpha=1-ease(frac(formation,.84,.16));
+        }
+        const center=front===null?lower-soft+(upper-lower+2*soft)*ease(time/1640):front-soft*.36;
         band=c.createLinearGradient(nx*(center-soft),ny*(center-soft),nx*(center+soft),ny*(center+soft));
         band.addColorStop(0,'#6eafff00');band.addColorStop(.32,'#75b8ff25');
         band.addColorStop(.57,'#86d8ff73');band.addColorStop(.69,'#b1e8ff95');
@@ -186,17 +193,24 @@ export function drawShieldFootprint(c,envelopes,strength,progress,{quiet,now,sta
     c.save();
     c.lineJoin='round';
     for(const region of envelopes) {
-        const {path,x,y,left,right,top,bottom,revealRadius}=region;
+        const {path,left,right,top,bottom,scanMin,scanMax}=region;
+        if(front!==null&&front<=scanMin)continue;
         c.save();
-        if(progress<1) {
-            c.beginPath();c.arc(x,y,revealRadius*progress,0,TAU);c.clip();
+        if(front!==null&&front<scanMax+4) {
+            // Clip all paint in scan space; stroke the true outline, not the
+            // clipped polygon (otherwise the scan would acquire a fake wall).
+            const reach=Math.max(Math.abs(left),Math.abs(right),Math.abs(top),Math.abs(bottom))*2+16;
+            const point=(p,t)=>[nx*p-ny*t,ny*p+nx*t];
+            polygon(c,[point(front,-reach),point(front,reach),point(front-reach*2,reach),point(front-reach*2,-reach)]);
+            c.clip();
         }
         c.globalAlpha*=strength;
         wardBed(c,region);
-        if(band) {
-            c.fillStyle=band;
+        if(band&&bandAlpha>0) {
+            c.save();c.globalAlpha*=bandAlpha;c.fillStyle=band;
             if(path)c.fill(path);
             else {traceRegion(c,region);c.fill();}
+            c.restore();
         }
         // Clip the edge contact's spreading wave to its receiving ward only.
         // The separate global scan still reaches both zones once per cycle.
@@ -224,10 +238,14 @@ export function drawShieldFootprint(c,envelopes,strength,progress,{quiet,now,sta
 
 function placeFoundation(c,water) {
     c.lineJoin='round';
-    polygon(c,[[-13,-1],[-8,-7],[8,-7],[13,-1],[8,6],[-8,6]]);
-    paint(c,water?'#192d466b':'#665b694c');stroke(c,water?'#7097ac66':'#7a718273',1.4);
-    c.beginPath();c.moveTo(-7,0);c.lineTo(7,0);
-    stroke(c,water?'#7f9ba864':'#ae9c9859',.75);
+    ellipse(c,0,8,18,5);paint(c,'#10192769');
+    polygon(c,[[-17,0],[-11,-7],[11,-7],[17,0],[12,9],[-12,9]]);
+    paint(c,water?'#263d56':'#444555');stroke(c,water?'#7b9fb2':'#949097',1.35);
+    polygon(c,[[-11,0],[-7,-4],[7,-4],[11,0],[7,4],[-7,4]]);
+    paint(c,'#222d43');stroke(c,water?'#527e9a':'#6d6e82',.9);
+    for(const x of [-12,12]) {
+        c.fillStyle=water?'#94b8c8':'#a5a2ae';c.fillRect(x-1,.2,2.3,1.5);
+    }
 }
 
 const foundationArt=new Map();
@@ -238,7 +256,7 @@ let towerGlow,towerBracket,towerCrystal;
 export function drawTowerFoundation(c,tile) {
     const water=isWaterTile(tile);
     if(!foundationArt.has(water))
-        foundationArt.set(water,makeGriffinArtwork(-15,-10,15,8,c=>placeFoundation(c,water)));
+        foundationArt.set(water,makeGriffinArtwork(-20,-10,20,14,c=>placeFoundation(c,water)));
     if(paintGriffinArtwork(c,foundationArt.get(water),tile.x,tile.y))return;
     c.save();c.translate(tile.x,tile.y);placeFoundation(c,water);c.restore();
 }
@@ -307,15 +325,61 @@ function paintSteadyTower(c,tile,water,z) {
     return true;
 }
 
-// The towers are installations, not styled soldier counters. The lower tier
-// sits on its tile, including the caisson beneath the fixed water tower.
-export function drawGateTower(c,tower,index,{closed,now,quiet,hit,repair,spawn}) {
+export function drawTowerCollapse(c,tile,index,progress,quiet,built=1) {
+    if(progress>=1)return;
+    const drop=ease(progress), left=1-drop;
+    c.save();c.translate(tile.x,tile.y);c.lineJoin='round';c.lineCap='round';
+    // Keep the footer on the hex. The masking line shears through the
+    // crystal first, then the bracket and housing; they never sink as one.
+    const cut=Math.max(quiet?-47:-47+56*drop,13-75*ease(built));
+    c.save();c.beginPath();c.rect(-34,cut,68,17-cut);c.clip();
+    c.globalAlpha*=quiet?left:Math.min(1,3*left);
+    paintTowerCore(c);paintTowerBracket(c);
+    if(quiet||progress<.27) {
+        const dim=quiet?1:1-ease(progress/.27);
+        c.save();c.globalAlpha*=dim;
+        paintTowerGlow(c,0,0,0);paintTowerCrystal(c,0);c.restore();
+    }
+    c.restore();
+    if(!quiet&&built>.35) {
+        // Structural plates and luminous splinters fall lower than their
+        // respective fracture points, limited to the pad and its shoulder.
+        for(let k=0;k<13;k++) {
+            const p=(progress-k*.025)/(1-k*.025);
+            if(p<=0||p>=1)continue;
+            const sign=(k+index)%2?1:-1, crystal=k<4;
+            const x=sign*((k%4)*2.7+p*(10+k%5*3.4));
+            const y=-36+3*k-13*p+44*p*p;
+            const size=crystal?3.2:2.3+k%4*.63;
+            c.save();c.translate(x,y);c.rotate(sign*(.85+3.2*p));
+            c.globalAlpha*=(1-ease(p))*(crystal?1:.84);
+            polygon(c,[[-size,-1],[0,-size],[size,1],[0,size*.78]]);
+            paint(c,crystal?'#92adff':'#656983');
+            stroke(c,crystal?'#ebf8ff':'#aca9b7',.85);
+            c.restore();
+        }
+        const dust=frac(progress,.25,.75), radius=7+dust*24;
+        if(dust>0&&dust<1) {
+            c.save();c.globalAlpha*=.47*Math.sin(Math.PI*dust);
+            ellipse(c,0,7,radius,radius*.29);stroke(c,'#9294a5aa',1.8);
+            ellipse(c,0,11,radius*.76,radius*.2);stroke(c,'#b5b7c091',1);
+            c.restore();
+        }
+    }
+    c.restore();
+}
+
+// The native installation sprite is clipped from its base upward when cast.
+// A fixed footing beneath it makes it obvious that no movement hex opens.
+export function drawGateTower(c,tower,index,{closed,now,quiet,hit=0,repair=0,spawn=0,build=1}) {
     const tile=tower.tile;
     if (!tile) return;
     const water=isWaterTile(tile);
     const active=closed&&tower.hp>0;
-    const z=quiet?0:Math.sin(now/355+index*.72)*2;
-    if(active&&!spawn&&!hit&&!repair&&c.globalAlpha===1&&paintSteadyTower(c,tile,water,z))return;
+    if(!active) {drawTowerFoundation(c,tile);return;}
+    if(build<=0)return;
+    const z=quiet||build<1?0:Math.sin(now/355+index*.72)*2;
+    if(build>=1&&!spawn&&!hit&&!repair&&c.globalAlpha===1&&paintSteadyTower(c,tile,water,z))return;
     c.save();c.translate(tile.x,tile.y);
     c.lineJoin='round';c.lineCap='round';
     if(active&&spawn>0) {
@@ -325,41 +389,34 @@ export function drawGateTower(c,tower,index,{closed,now,quiet,hit,repair,spawn})
         ellipse(c,0,10,r*.73,r*.30);stroke(c,'#d3f8ffa5',.9);
         c.restore();
     }
+    const rising=build<1, edge=13-75*ease(build);
+    if(rising) {
+        c.save();
+        if(quiet)c.globalAlpha*=build;
+        else {c.beginPath();c.rect(-38,edge,76,32-edge);c.clip();}
+    }
     paintTowerBase(c,water,active);
-    if (active) {
-        paintTowerCore(c);
-        paintTowerGlow(c,z,repair,hit);
-        paintTowerBracket(c);
-        paintTowerCrystal(c,z);
-        if (hit>0) {
-            c.save();c.globalAlpha*=hit*.78;
-            for(let i=0;i<6;i++) {
-                const a=(i+.33)*TAU/6, r=14+(1-hit)*17;
-                c.beginPath();c.moveTo(Math.cos(a)*r,-14+Math.sin(a)*r);
-                c.lineTo(Math.cos(a)*(r+6),-14+Math.sin(a)*(r+6));
-                stroke(c,'#d6f5ff',1.65);
-            }
-            c.restore();
+    paintTowerCore(c);
+    paintTowerGlow(c,z,repair,hit);
+    paintTowerBracket(c);
+    paintTowerCrystal(c,z);
+    if (hit>0) {
+        c.save();c.globalAlpha*=hit*.78;
+        for(let i=0;i<6;i++) {
+            const a=(i+.33)*TAU/6, r=14+(1-hit)*17;
+            c.beginPath();c.moveTo(Math.cos(a)*r,-14+Math.sin(a)*r);
+            c.lineTo(Math.cos(a)*(r+6),-14+Math.sin(a)*r);
+            stroke(c,'#d6f5ff',1.65);
         }
-    } else {
-        for (const j of [-1,1]) {
-            polygon(c,[[j*5+5,7],[j*5-3,7],[j*5-4,-5],[j*5-1,-12],[j*5+3,-8]]);
-            paint(c,'#535765');stroke(c,'#a7a4ac',.85);
-        }
-        c.beginPath();c.moveTo(-9,1);c.lineTo(-3,-2);c.lineTo(0,1);c.lineTo(8,-3);
-        stroke(c,'#243244',2);
-        c.beginPath();c.moveTo(-9,-17);c.lineTo(-1,-25);c.moveTo(3,-23);c.lineTo(9,-29);
-        stroke(c,'#b8afb9',1.45);
-        if(hit>0) {
-            const p=1-hit;
-            c.save();c.globalAlpha*=hit*.85;
-            for(let i=0;i<5;i++) {
-                const a=(i+.33)*TAU/5,r=8+13*p;
-                const x=Math.cos(a)*r, y=-24+Math.sin(a)*r*.6+12*p;
-                c.beginPath();c.moveTo(x,y);c.lineTo(x+Math.cos(a)*4,y-6*hit);
-                stroke(c,i%2?'#89b7e8':'#d4f7ff',1.5);
-            }
-            c.restore();
+        c.restore();
+    }
+    if(rising) {
+        c.restore();
+        if(!quiet&&edge>-48) {
+            c.globalAlpha*=Math.sin(Math.PI*build)**.6;
+            const w=9+9*(1-build);
+            c.beginPath();c.moveTo(-w,edge);c.lineTo(w,edge);
+            stroke(c,'#6678fd5e',8);stroke(c,'#b4b8ff',3.4);stroke(c,'#f1f9ff',1.05);
         }
     }
     c.restore();

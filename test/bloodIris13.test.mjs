@@ -21,6 +21,7 @@ test('所有效忠摄政府的部队统一使用紫色阵营色与规定旗帜',
     const regency = level.factions.find(faction => faction.id === 'regency');
     const crown = level.factions.find(faction => faction.id === 'crown');
 
+    assert.equal(regency.name, '摄政府');
     assert.equal(regency.color, 'purple');
     assert.equal(regency.flagUrl, BLOOD_IRIS_FLAG_ASSETS.regency.url);
     assert.equal(regency.flagAlt, BLOOD_IRIS_FLAG_ASSETS.regency.alt);

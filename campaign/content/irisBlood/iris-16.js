@@ -1,3 +1,4 @@
+import { AURELIA_REGENT_NAME } from '../aureliaRegency.js';
 // 《染血的鸢尾花》终章 · 以战棋权谋修订版详稿为准，不使用旧版第 15 关地图。
 import { scenarioFromConfig } from '../../runtime/scenarioFromConfig.js';
 import { gameState } from '../../../js/state.js';
@@ -26,7 +27,7 @@ const scenario = scenarioFromConfig({
             active:true,participatesInTurns:true,canRecruit:true,airfieldCap:0},
         {id:'petra',name:'佩特拉自治领',color:'yellow',controller:'scripted',flagUrl:'img/flags/petra-autonomy.svg',
             active:true,participatesInTurns:true,canRecruit:false,airfieldCap:0},
-        {id:'guard',name:'摄政府',color:'purple',controller:'scripted',flagUrl:'img/flags/aurelia-regency.svg',
+        {id:'guard',name:AURELIA_REGENT_NAME,color:'purple',controller:'scripted',flagUrl:'img/flags/aurelia-regency.svg',
             active:true,participatesInTurns:true,canRecruit:false,airfieldCap:0}
     ],
     diplomacy:{crown:{petra:'ally',guard:'enemy'},petra:{crown:'ally',guard:'enemy'},guard:{crown:'enemy',petra:'enemy'}},
