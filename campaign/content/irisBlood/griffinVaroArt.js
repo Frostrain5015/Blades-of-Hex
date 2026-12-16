@@ -1,6 +1,6 @@
 // 阶段 14：回到兵营的紫蓝闪回与持续聚能。两者都在单位图层下。
 import { BOARD_RULES } from '../../../rules/constants.js';
-import { ease, frac } from './griffinGateArt.js';
+import { ease, frac, makeGriffinArtwork } from './griffinGateArt.js';
 const TAU=Math.PI*2;
 
 function glow(c,x,y,rx,ry,stops,alpha=1) {
@@ -58,6 +58,14 @@ export function drawVaroRecall(c,{from,to},elapsed) {
         glow(c,to.x,to.y,29+touchdown*10,15+touchdown*6,comet,(1-touchdown)*.61);
 }
 
+// Reuse the same soft point for all the motes in a long playable turn.
+let mote;
+function spark(c,x,y,rx,ry) {
+    if(mote===undefined)mote=makeGriffinArtwork(-12,-12,12,12,ctx=>glow(ctx,0,0,12,12,comet));
+    if(!mote)return glow(c,x,y,rx,ry,comet);
+    c.drawImage(mote.bitmap,x-rx,y-ry,rx*2,ry*2);
+}
+
 // The last open turn starts with a single, board-wide intake. The field
 // belongs below portraits: even if the player is zoomed into the far shore,
 // the currents point back toward the real, possibly off-screen, commander.
@@ -72,21 +80,25 @@ export function drawVaroIntake(c,position,elapsed,quiet,camera) {
     c.translate(origin.x,origin.y);
     c.scale(1/zoom,1/zoom);
     c.globalAlpha*=enter;
-    const shade=c.createRadialGradient(x,y,0,x,y,Math.max(w,h)*.74);
-    shade.addColorStop(0,'#1344b4');
-    shade.addColorStop(.28,'#081c55');
-    shade.addColorStop(1,'#020c2d');
-    c.save();
-    c.globalAlpha*=.1+.43*surge;
-    c.fillStyle=shade;
-    c.fillRect(-8,-8,w+16,h+16);
-    c.restore();
+    // Fade just the opening vignette. After that, no full-screen paint or
+    // repeating screen pulses while players inspect the board or Petra acts.
+    if(surge>0) {
+        const shade=c.createRadialGradient(x,y,0,x,y,Math.max(w,h)*.74);
+        shade.addColorStop(0,'#1344b4');
+        shade.addColorStop(.28,'#081c55');
+        shade.addColorStop(1,'#020c2d');
+        c.save();
+        c.globalAlpha*=.53*surge;
+        c.fillStyle=shade;
+        c.fillRect(-8,-8,w+16,h+16);
+        c.restore();
+    }
     c.translate(x,y);
     c.lineCap='round';
 
     // Short, curved comet tails rather than straight tower supply lines.
-    // One dense opening wave; only a handful of stragglers after it.
-    const count=surge>0?26:8;
+    // Keep active currents on every flank until the Guard actually casts.
+    const sustained=quiet?8:15,count=surge>0?26:sustained;
     for(let i=0;i<count;i++) {
         const a=i*2.399963;
         const dx=w*(.5+.7*Math.cos(a))-x,dy=h*(.5+.7*Math.sin(a))-y;
@@ -100,7 +112,7 @@ export function drawVaroIntake(c,position,elapsed,quiet,camera) {
         const px=distance*u,py=offset(u);
         const ex=distance*end,ey=offset(end);
         c.save();c.rotate(Math.atan2(dy,dx));
-        c.globalAlpha*=Math.sin(phase*Math.PI)**.5*(i<8?.5+.5*surge:surge);
+        c.globalAlpha*=Math.sin(phase*Math.PI)**.5*(i<sustained?.82+.18*surge:surge);
         const tail=c.createLinearGradient(px,py,ex,ey);
         tail.addColorStop(0,'#f0ffff');
         tail.addColorStop(.23,'#78e5ff');
@@ -113,7 +125,7 @@ export function drawVaroIntake(c,position,elapsed,quiet,camera) {
         c.globalAlpha*=.22;c.lineWidth=10;c.stroke();
         c.restore();
         c.lineWidth=i%3?1.35:2.4;c.stroke();
-        glow(c,px,py,13,11,comet);
+        spark(c,px,py,13,11);
         c.fillStyle='#f4ffff';
         c.beginPath();c.arc(px,py,i%3?2:3,0,TAU);c.fill();
         c.restore();
@@ -145,7 +157,7 @@ function drawCorona(c,{x,y},t) {
         c.strokeStyle=light;
         c.save();c.globalAlpha*=.26;c.lineWidth=7;c.stroke();c.restore();
         c.lineWidth=2.1;c.stroke();
-        glow(c,radius,0,10,10,comet);
+        spark(c,radius,0,10,10);
         c.restore();
     }
     c.restore();
@@ -164,9 +176,107 @@ export function drawVaroRecharge(c,{x,y},elapsed,quiet) {
         const size=i%3?1.6:2.6;
         c.save();c.translate(px,py);c.rotate(angle-.7);
         c.globalAlpha*=Math.sin(Math.PI*phase)**.56;
-        glow(c,0,0,size*5,size*3,comet);
+        spark(c,0,0,size*5,size*3);
         c.beginPath();c.moveTo(-size*2,0);c.lineTo(0,size);c.lineTo(size*3,0);c.lineTo(0,-size);c.closePath();
         c.fillStyle='#d7ffff';c.fill();c.restore();
+    }
+    c.restore();
+}
+
+// A single clock drives the cast, both crystal landings and the exact
+// receiving outline. No camera or timer owns a second gameplay transition.
+export const CAST_MS=1440, WARD_RISE_MS=560;
+export const towerIgnition=index=>405+85*index;
+
+function ring(c,x,y,r,alpha,thin=false) {
+    if(alpha<=0)return;
+    c.save();c.globalAlpha*=alpha;
+    c.beginPath();c.arc(x,y,r,0,TAU);
+    c.lineWidth=thin?5:17;c.strokeStyle='#2565ff60';c.stroke();
+    c.lineWidth=thin?1.6:5;c.strokeStyle='#63d9ffac';c.stroke();
+    c.lineWidth=thin?.75:1.8;c.strokeStyle='#f1ffff';c.stroke();
+    c.restore();
+}
+
+// In local coordinates the luminous head and the clipped quadratic tail
+// share a tangent, so even a nearby pad gets a continuous, directed current.
+function current(c,from,to,progress,bend) {
+    if(progress<=0||progress>=1)return;
+    const dx=to.x-from.x,dy=to.y-from.y,length=Math.hypot(dx,dy);
+    if(length<1)return;
+    c.save();c.translate(from.x,from.y);c.rotate(Math.atan2(dy,dx));
+    c.globalAlpha*=Math.min(1,progress*7,(1-progress)*6);
+    const head=Math.min(1,progress*1.25),tail=Math.max(0,head-.56);
+    const arc=p=>bend*p*(1-p),x=head*length,y=arc(head);
+    const gradient=c.createLinearGradient(tail*length,0,x,0);
+    gradient.addColorStop(0,'#5229e600');gradient.addColorStop(.45,'#4357ffad');
+    gradient.addColorStop(.8,'#5ce0ff');gradient.addColorStop(1,'#f8ffff');
+    c.beginPath();c.moveTo(tail*length,arc(tail));
+    c.quadraticCurveTo((head+tail)*length/2,arc(tail)+bend*(head-tail)*(.5-tail),x,y);
+    c.strokeStyle=gradient;
+    c.save();c.globalAlpha*=.28;c.lineWidth=21;c.stroke();c.restore();
+    c.lineWidth=6;c.stroke();
+    spark(c,x,y,31,21);spark(c,x,y,20,10);
+    c.beginPath();c.arc(x,y,4,0,TAU);c.fillStyle='#fff';c.fill();
+    c.restore();
+}
+
+// Collapse the intake into a bright point, then reverse its motion. This
+// pulse follows the map even if Varo is outside the current viewport.
+export function drawVaroRecast(c,origin,routes,elapsed,ripples) {
+    const source={x:origin.x,y:origin.y-10};
+    const p=frac(elapsed,100,830),flare=1-ease(frac(elapsed,160,430));
+    c.save();c.lineCap='round';
+    if(flare>0) {
+        c.save();c.translate(source.x,source.y);
+        const pinch=ease(frac(elapsed,0,155));
+        if(pinch<1) {
+            c.scale(1-.68*pinch,1-.68*pinch);
+            drawCorona(c,{x:0,y:9},elapsed*3);
+        }
+        glow(c,0,0,153,133,charge,flare);
+        glow(c,0,0,42+267*pinch,6+11*pinch,comet,flare);
+        glow(c,0,0,15,168,indigo,flare*pinch);
+        c.restore();
+    }
+    if(p>0&&p<1) {
+        ring(c,source.x,source.y,30+970*(1-(1-p)**1.5),.85*(1-p));
+        ring(c,source.x,source.y,20+840*(1-(1-p)**1.5),.68*(1-p),true);
+    }
+    for(const {tower,index,contact} of routes) {
+        if(!contact||!tower.tile)continue;
+        const fire=towerIgnition(index),land=fire+315;
+        const tip={x:tower.tile.x,y:tower.tile.y-35};
+        current(c,source,tip,frac(elapsed,fire-280,350),index?152:-152);
+        const age=frac(elapsed,fire-48,470);
+        if(age>0&&age<1) {
+            const light=Math.min(age*6,1)*(1-age);
+            glow(c,tip.x,tip.y,96,93,charge,light);
+            glow(c,tip.x,tip.y,13,192,comet,light);
+            glow(c,tip.x,tip.y,98,9,comet,light);
+            ring(c,tip.x,tip.y,13+81*age,light);
+        }
+        current(c,tip,contact,frac(elapsed,fire,394),0);
+        const impact=frac(elapsed,land,CAST_MS-land);
+        if(impact>0&&impact<1) {
+            glow(c,contact.x,contact.y,86,83,comet,(1-impact)**2);
+            ripples.push({at:contact,progress:impact});
+        }
+    }
+    c.restore();
+}
+
+// Trace only the real protected perimeter; no dome or rectangular overlay.
+export function drawVaroSeal(c,shape,elapsed) {
+    const light=Math.sin(Math.PI*frac(elapsed,940,CAST_MS-940))**2;
+    if(light<=.001)return;
+    c.save();c.lineJoin='round';c.globalAlpha*=light;
+    for(const {path} of shape) {
+        if(!path)continue;
+        c.fillStyle='#73d6ff54';c.fill(path);
+        c.lineWidth=21;c.strokeStyle='#3e7ff84f';c.stroke(path);
+        c.lineWidth=9;c.strokeStyle='#66e6ff9a';c.stroke(path);
+        c.lineWidth=2.7;c.strokeStyle='#f2ffff';c.stroke(path);
     }
     c.restore();
 }

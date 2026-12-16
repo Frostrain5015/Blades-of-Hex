@@ -20,7 +20,7 @@ const motion=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
 const quietMotion=()=>settings.reducedMotion || !!motion?.matches;
 const READY_RADIUS=6.6;
 const GUN_GAP_MS=110, FLIGHT_MS=395;
-const projectileAudio=Object.freeze({fire:'petraWhizz',impact:'petraImpact'});
+const projectileAudio=Object.freeze({fire:'petraFire',impact:'petraImpact'});
 
 function drawReadySeal(ctx,unit,glow) {
     const {x,y}=getUnitVisualPos(unit);
@@ -143,11 +143,9 @@ function fieldGun(tile,index) {
 }
 
 function fire(sources,targets,signal,quiet) {
-    // Four offset muzzle/flight events, each with its own launch and impact
-    // sound. Flight is longer than the spread so the two phrases don't overlap.
-    // Damage is still committed in the original slot order after all land.
+    // Use the French shell's visuals, not its sci-fi charge. The last of the
+    // four cannon reports precedes the first impact; damage still waits for all.
     const startedAt=performance.now()-(quiet ? HEAVY_CANNON_CHARGE_MS-100 : 0);
-    if(!quiet)playSound('heavyCannonCharge',{requireReady:true});
     return new Promise(resolve=>{
         let pending=sources.length;
         function landed() {

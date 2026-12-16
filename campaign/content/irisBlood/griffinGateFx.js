@@ -8,7 +8,10 @@ import { HEX_NEIGHBORS } from '../../../rules/hex.js';
 import { playSound } from '../../../js/audio.js';
 import { animate, delay } from './sequence.js';
 import { getBoardCamera } from '../../../js/boardCamera.js';
-import { drawVaroRecall, drawVaroRecharge, drawVaroIntake } from './griffinVaroArt.js';
+import {
+    drawVaroRecall, drawVaroRecharge, drawVaroIntake, drawVaroRecast, drawVaroSeal,
+    CAST_MS, WARD_RISE_MS, towerIgnition
+} from './griffinVaroArt.js';
 import {
     buildGateEnvelope, nearestWardEdge, drawGriffinEnergy, drawShieldFootprint,
     drawTowerFoundation, drawGateTower, frac, ease, makeGriffinArtwork, paintGriffinArtwork
@@ -175,7 +178,7 @@ export function createGriffinGateFx(state,{towers,boss,signal}) {
     const foundations=state._griffinGate?.towerSites?.map(({tile})=>tile) || [];
     const track=towers.map(t=>({tower:t,hp:t.hp,tile:t.tile,spawnAt:-Infinity,
         hitAt:-Infinity,repairAt:-Infinity}));
-    let scene=null,feedKey='',feeds=[],sourceWard=null,chargeAt=0,recall=null;
+    let scene=null,feedKey='',feeds=[],sourceWard=null,chargeAt=0,recall=null,cast=null;
     let disposed=false;
     const createZone=()=>({key:'',shape:[],active:false,riseAt:-Infinity,fallAt:-Infinity,riseMs:raiseMs});
     const outer=createZone(), barracks=createZone(), zones=[outer,barracks];
@@ -191,7 +194,8 @@ export function createGriffinGateFx(state,{towers,boss,signal}) {
             if (!zone.active || key!==zone.key) {
                 zone.riseMs=first?raiseMs:rebuildMs;
                 zone.riseAt=reveal==='instant'?now-zone.riseMs
-                    :reveal==='stagger'?now+(zone===outer?300:100):now;
+                    :reveal==='stagger'?now+(zone===outer?300:100)
+                    :reveal==='recast'?now+WARD_RISE_MS:now;
             }
             zone.key=key;
         } else if (zone.active) {
@@ -216,10 +220,22 @@ export function createGriffinGateFx(state,{towers,boss,signal}) {
                     quietHudRoot.dataset.still=String(quiet);
                 }
             }
+            if(cast && (quiet||now-cast.start>=CAST_MS))cast=null;
+            const elapsed=cast?Math.max(0,now-cast.start):0;
             const growth=zone=>quiet?1:ease(frac(now,zone.riseAt,zone.riseMs));
             const ripples=sourceWard?.active&&scene.closed
                 ?drawGriffinEnergy(c,feeds,{quiet,now,start:sourceWard.riseAt+sourceWard.riseMs*.56,gain:growth(sourceWard)})
                 :[];
+            if(cast) {
+                // Carry the last inbound streams across the hand-off, then
+                // route the two outward pulses into the native ward ripples.
+                if(elapsed<180) {
+                    c.save();c.globalAlpha*=1-ease(elapsed/180);
+                    drawVaroIntake(c,cast.origin,now-chargeAt,false,getBoardCamera(state));
+                    c.restore();
+                }
+                drawVaroRecast(c,cast.origin,feeds,elapsed,ripples);
+            }
             for (const zone of zones) {
                 if(zone.active && !quiet && now<zone.riseAt)continue;
                 const spread=zone.active?growth(zone):1;
@@ -227,6 +243,7 @@ export function createGriffinGateFx(state,{towers,boss,signal}) {
                 if (alpha<=0||!zone.shape.length) continue;
                 drawShieldFootprint(c,zone.shape,alpha,spread,{quiet,now,start:zone.riseAt+zone.riseMs,
                     closed:zone.active,ripples:zone===sourceWard?ripples:[]});
+                if(cast&&zone===sourceWard)drawVaroSeal(c,zone.shape,elapsed);
             }
             for(const pad of foundations) {
                 if(!pad._campaignReservedForTower)continue;
@@ -280,7 +297,11 @@ export function createGriffinGateFx(state,{towers,boss,signal}) {
         update(next) {
             if (disposed) return;
             const now=clock(),previous=scene;
-            const reveal=previous?null:next.reveal;
+            const recast=next.reveal==='recast' && previous?.recharge && !previous.closed
+                && next.closed && boss?.tile && !still();
+            const reveal=!previous||recast?next.reveal:null;
+            if(recast)cast={start:now,origin:boss.tile};
+            else if(!next.closed)cast=null;
             setZone(outer,realTiles(next.coverOuter??(next.closed?next.coveredTiles:[])),now,!previous,reveal);
             setZone(barracks,realTiles(next.coverBarracks),now,!previous,reveal);
             const feedKeyNow=keyOf(realTiles(next.feedTiles));
@@ -296,8 +317,9 @@ export function createGriffinGateFx(state,{towers,boss,signal}) {
             if (next.closed&&!previous?.closed) {
                 for (const [index,marker] of track.entries()) {
                     marker.tile=marker.tower.tile;marker.hitAt=-Infinity;
-                    marker.intro=reveal==='stagger';
-                    marker.spawnAt=marker.intro?now+index*openingTowerStagger:reveal==='instant'?-Infinity:now;
+                    marker.intro=recast||reveal==='stagger';
+                    marker.spawnAt=recast?now+towerIgnition(index)
+                        :marker.intro?now+index*openingTowerStagger:reveal==='instant'?-Infinity:now;
                 }
                 if(reveal!=='instant')playSound('shield');
             }
@@ -339,6 +361,7 @@ export function createGriffinGateFx(state,{towers,boss,signal}) {
         },
         ready() {
             const ends=zones.filter(zone=>zone.active).map(zone=>zone.riseAt+zone.riseMs);
+            if(cast)ends.push(cast.start+CAST_MS);
             return delay(still()?0:Math.max(0,Math.max(...ends)-clock()),signal);
         },
         dispose

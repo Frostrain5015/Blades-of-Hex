@@ -172,7 +172,7 @@ try {
     await page.waitForFunction(()=>!s._campaignSequence&&!s._campaignInputLock);
     await turn(4);
     await turn(5,['recall-charge-1','recall-charge-2']);
-    await turn(6,['north-raid-1','north-raid-2','reclosed-1','reclosed-2']);
+    await turn(6,['reclosed-1','reclosed-2','north-raid-1','north-raid-2']);
     await page.evaluate(()=>{
         g.checkView();
         g.check(JSON.stringify(g.layout())!==JSON.stringify(g.initial),'full reopen did not reroll');

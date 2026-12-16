@@ -80,7 +80,7 @@ export function createGriffinGateFlow(state,api) {
         spoken.add(key);
         return s=>fighting()?playGriffinBattleLine(lineKey,s,{agriusAlive:unitAlive('agrius')}):undefined;
     };
-    const lastOpenRound=()=>!clock.view.closed && clock.view.reopenRound===clock.view.round+1;
+    const lastOpenRound=()=>!clock.view.closed && clock.view.reopenRound===clock.view.round;
     const varoMayRoam=()=>stage.outerBroken && !reprisalRound && !clock.view.closed && !lastOpenRound();
     const canRetaliate=()=>fighting() && bossAlive() && stage.sites.barracks.camp===guard();
     const outerWard=()=>!stage.outerBroken && clock.view.closed && stage.sites.outwork.camp===guard();
@@ -207,7 +207,7 @@ export function createGriffinGateFlow(state,api) {
         }
         sync();
         logMessage(stage.outerBroken
-            ?'双塔同轮摧毁，兵营护盾解除。第 '+breach.reopenRound+' 个王军回合开始时将在新位置重建。'
+            ?'双塔同轮摧毁，兵营护盾解除。第 '+breach.reopenRound+' 轮近卫军行动前将在新位置重建。'
             :'双塔同轮摧毁，外郭护盾解除，瓦罗仍在维持兵营护盾。');
         if (breach.first) {
             // Block new commands while the short scene runs, not selection
@@ -230,20 +230,21 @@ export function createGriffinGateFlow(state,api) {
     }
     function warnAboutReclosure() {
         const placeName=stage.outerBroken?'近卫兵营':'狮鹫门外郭';
-        api.showHint?.('本轮结束前撤离'+placeName+'，复盾时仍在其中的王军将被禁锢。');
+        const deadline=reprisalRound!==null?'下轮王军行动前':'本轮近卫军行动前';
+        api.showHint?.(deadline+'撤离'+placeName+'，复盾时仍在其中的王军将被禁锢。');
     }
-    function startPlayerRound(reprisal=false) {
+    function refreshTowers({guardEntry=false,reprisal=false}={}) {
         const wasClosed=clock.view.closed;
         const wasOuter=outerWard(), wasBarracks=barracksWard();
         const partial=wasClosed && stage.towers.some(t=>t.hp<t.maxHp);
-        const due=clock.reclosureDue(reprisal);
         // In the inner phase a foundation that changed owners cannot be
         // repaired on the next Crown turn, even if its twin was not broken.
         const displaced=wasClosed&&innerLayoutDisplaced();
-        const redraw=due||displaced;
+        const redraw=guardEntry||reprisal||displaced;
         const layout=redraw?drawTowerLayout():null;
         stage.recharge=false;
-        clock.beginRound({canReclose:!redraw || !!layout,reprisal,displaced});
+        if(guardEntry)clock.beginGuard({canReclose:!!layout});
+        else clock.beginRound({canReclose:!redraw || !!layout,reprisal,displaced});
         let freshlyReclosed=false;
         if(layout&&clock.view.closed)useTowerLayout(layout);
         if (!wasClosed && clock.view.closed) {
@@ -269,12 +270,14 @@ export function createGriffinGateFlow(state,api) {
             updateUI();
         }
         else if(partial)logMessage('双塔未在同一回合摧毁，已在原址恢复。');
-        sync();
-        if (freshlyReclosed && !reprisal && bossAlive()) {
+        sync(freshlyReclosed && guardEntry?'recast':undefined);
+        if (freshlyReclosed && guardEntry) {
+            // The ward is already authoritative for this turn. Hold the
+            // Guard's first order until both light paths have sealed it.
             const speak=sayOnce('reclosed',wardCaptives.size?'reclosedTrapped':'reclosed');
-            if(speak)sequence.run(async s=>{
-                if(!quiet())await delay(260,s);
-                await speak(s);
+            sequence.run(async s=>{
+                await fx.ready();
+                if(speak && fighting())await speak(s);
             });
         } else if (partial && !displaced && bossAlive()) {
             const speak=sayOnce('towerRestore');
@@ -283,6 +286,22 @@ export function createGriffinGateFlow(state,api) {
                 await speak(s);
             });
         }
+    }
+
+    function enterGuardTurn() {
+        // The first capture supersedes even a cast due on this very turn:
+        // Varo must deliver his reprisal line before the new inner shield.
+        if(reprisalRound!==null || !clock.reclosureDue())return;
+        if(!canRetaliate()) {
+            clock.leaveUnpowered();
+            stage.recharge=false;
+            sync();
+            return;
+        }
+        refreshTowers({guardEntry:true});
+    }
+    function startPlayerRound(reprisal=false) {
+        refreshTowers({reprisal});
         if (lastOpenRound()) {
             warnAboutReclosure();
             if(bossAlive())sequence.run(async()=>{
@@ -563,12 +582,14 @@ export function createGriffinGateFlow(state,api) {
         onTurnStarted({camp}) {
             if(!fighting())return;
             if(camp===crown())enterCrownTurn();
-            else if(camp===guard()||camp===petra()) sequence.run(()=>scriptedTurn(camp),{allowInspection:true});
+            else if(camp===guard()||camp===petra()) {
+                if(camp===guard())enterGuardTurn();
+                sequence.run(()=>scriptedTurn(camp),{allowInspection:true});
+            }
         },
         onTurnEnded({camp}) {
             if(!fighting() || camp!==crown()) return;
             clock.endRound();
-            stage.recharge=false;
             if(clock.view.closed && innerLayoutDisplaced()) {
                 api.showHint?.('失守的塔址不会复原。瓦罗只能在近卫仍控制的地块重建。');
             } else if(clock.view.closed && stage.towers.some(t=>t.hp<t.maxHp)) {
@@ -581,7 +602,9 @@ export function createGriffinGateFlow(state,api) {
             if(Object.hasOwn(GRIFFIN_REQUIRED,unitId)) {fail(GRIFFIN_REQUIRED[unitId]+'阵亡。');return;}
             salvo?.onUnitKilled?.(unitId);
             if(unitId==='varo') {
-                bossDefeated=true;stage.recharge=false;sync();
+                bossDefeated=true;
+                if(!clock.view.closed)clock.leaveUnpowered();
+                stage.recharge=false;sync();
             }
             winCheck();
         },

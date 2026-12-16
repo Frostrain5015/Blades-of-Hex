@@ -135,21 +135,41 @@ test('same-turn tower destruction opens after the whole action; failed rounds re
     assert.deepEqual(towers.map(t=>t.id),fixed);
     for(const tower of towers)clock.damage(tower,999);
     assert.equal(clock.view.closed,true,'same attack splash still sees the closed ward');
-    assert.deepEqual(clock.finishAction(),{first:true,round:4,reopenRound:7});
+    assert.deepEqual(clock.finishAction(),{first:true,round:4,reopenRound:6});
     assert.equal(clock.view.phase,2);
     assert.equal(clock.finishAction(),null);
-    for(let n=5;n<=7;n++) {
-        clock.endRound();clock.beginRound();
-        assert.equal(clock.view.closed,n===7);
+    for(let n=4;n<=6;n++) {
+        assert.equal(clock.view.round,n);
+        assert.equal(clock.beginGuard(),false,'no early activation inside a Crown turn');
+        clock.endRound();
+        assert.equal(clock.view.closed,false,'the entire Petra turn stays open');
+        assert.equal(clock.reclosureDue(),n===6);
+        assert.equal(clock.beginGuard(),n===6);
+        assert.equal(clock.beginGuard(),false,'Guard entry is idempotent');
+        assert.deepEqual(towers.map(t=>t.hp),n===6?[220,220]:[0,0]);
+        assert.equal(clock.damage(towers[0],5),0,'Guard reclosure cannot grant a Crown action');
+        clock.beginRound();
     }
-    assert.deepEqual(towers.map(t=>t.hp),[220,220]);
     for(const tower of towers)clock.damage(tower,999);
-    assert.deepEqual(clock.finishAction(),{first:false,round:7,reopenRound:10});
-    for(let n=8;n<=11;n++) {
-        clock.endRound();clock.beginRound({canReclose:false});
+    assert.deepEqual(clock.finishAction(),{first:false,round:7,reopenRound:9});
+    for(let n=7;n<=10;n++) {
+        clock.endRound();
+        clock.beginGuard({canReclose:false});
+        clock.beginRound();
         assert.equal(clock.view.closed,false);
-        assert.equal(clock.view.reopenRound,n<10?10:null);
+        assert.equal(clock.view.reopenRound,n<9?9:null);
     }
+});
+
+test('ordinary closure is not silently performed on a Crown turn',()=>{
+    const towers=[220,220].map(maxHp=>({maxHp}));
+    const clock=createGriffinClock(towers);
+    for(const tower of towers)clock.damage(tower,999);
+    clock.finishAction();
+    for(let i=0;i<3;i++){clock.endRound();clock.beginRound();}
+    assert.equal(clock.view.round,4);
+    assert.equal(clock.view.closed,false);
+    assert.deepEqual(towers.map(t=>t.hp),[0,0]);
 });
 
 test('the capture reprisal cuts short only the current clock, even on the normal reclosure boundary',()=>{
@@ -160,20 +180,20 @@ test('the capture reprisal cuts short only the current clock, even on the normal
             for(const t of towers)clock.damage(t,t.hp);
             return clock.finishAction();
         };
-        assert.equal(breakTowers().reopenRound,4);
-        while(clock.view.round<capture) {clock.endRound();clock.beginRound();}
+        assert.equal(breakTowers().reopenRound,3);
+        while(clock.view.round<capture) {clock.endRound();clock.beginGuard();clock.beginRound();}
         clock.endRound();
         assert.equal(clock.reclosureDue(),capture===3);
-        assert.equal(clock.reclosureDue(true),true);
         assert.deepEqual(towers.map(t=>t.hp),[0,0]);
         clock.beginRound({reprisal:true});
         assert.equal(clock.view.reopenRound,null);
         assert.equal(clock.view.closed,true);
         assert.deepEqual(towers.map(t=>t.hp),[220,220]);
-        assert.equal(breakTowers().reopenRound,capture+4);
+        assert.equal(breakTowers().reopenRound,capture+3);
         for(let i=1;i<=3;i++) {
-            clock.endRound();clock.beginRound();
+            clock.endRound();clock.beginGuard();
             assert.equal(clock.view.closed,i===3);
+            clock.beginRound();
         }
     }
 });

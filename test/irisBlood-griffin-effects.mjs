@@ -138,7 +138,13 @@ try {
             round:()=>{
                 const camp=s.factions.crown;
                 emit('turn:ended',{camp,campKey:camp.id,turnCounter:s.turnCounter});
-                emit('turn:started',{camp,campKey:camp.id,turnCounter:s.turnCounter});
+                const next=()=>emit('turn:started',{camp,campKey:camp.id,turnCounter:s.turnCounter});
+                if(!s._griffinGate.recharge){next();return;}
+                // Isolate the actual Guard entry beat from unit AI on this
+                // FX bench. The native 3-camp loop is covered by griffin.mjs.
+                const guard=s.factions.guard;
+                emit('turn:started',{camp:guard,campKey:guard.id,turnCounter:s.turnCounter});
+                s._campaignSequence.then(next);
             }
         };
     });
@@ -329,18 +335,34 @@ try {
         };
         const corners=data=>[0,399,400*299,400*300-1].map(i=>data[4*i+3]);
         const burst=draw(880),steady=draw(5000),quietA=draw(400,true),quietB=draw(3300,true);
-        let streams=0;
+        let streams=0,sustained=0;
         for(let i=0;i<burst.length;i+=4) {
             if (i/4%400<100 && burst[i+2]>190 && burst[i+1]>130)streams++;
+            if (i/4%400<100 && steady[i+2]>190 && steady[i+1]>130 && steady[i+3]>80)sustained++;
         }
-        return {burst:corners(burst),steady:corners(steady),streams,still:quietA.every((v,i)=>v===quietB[i])};
+        return {burst:corners(burst),steady:corners(steady),streams,sustained,still:quietA.every((v,i)=>v===quietB[i])};
     });
     assert.ok(field.burst.every(a=>a>105)&&field.streams>25,'the initial intake reaches the edges and sends bright currents from the far flank');
     assert.ok(field.steady.every(a=>a<50),'sustained charge restores normal battlefield legibility');
+    assert.ok(field.sustained>10,'the steady intake still reaches across the far flank');
     assert.equal(field.still,true,'the reduced-motion signal is static');
     await page.screenshot({path:root+'/iris14-varo-recharge.png'});
     assert.doesNotMatch(await varo.innerText(),/第|轮|复盾|禁锢/,'warning remains outside the boss HUD');
-    await page.evaluate(()=>griffinVisualProbe.round());
+    const release=await page.evaluate(()=>{
+        const q=griffinVisualProbe,gate=q.s._griffinGate;
+        q.round();
+        const tips=gate.towers.map(({tile})=>({x:tile.x,y:tile.y-35}));
+        const reading=(at,ms)=>q.sample(at,'ground',ms).richBlue;
+        return {
+            lock:!!q.s._campaignInputLock,closed:gate.closed,charge:gate.recharge,
+            focus:reading(gate.boss.tile,170),
+            ignitions:tips.map((at,i)=>reading(at,485+85*i)),
+            seal:reading(gate.sites.barracks,1190),
+        };
+    });
+    assert.ok(release.lock&&release.closed&&!release.charge,'the cast holds the Guard turn with the rule already active');
+    assert.ok(release.focus>200 && release.ignitions.every(n=>n>200)&&release.seal>200,
+        'the release lights Varo, both real tower crystals, then the inner ward: '+JSON.stringify(release));
     await hudMode('closed');
     for(const cut of ['reclosed-1','reclosed-2']) {
         await page.locator('.iris-theatre[data-scene="battle"][data-cut="'+cut+'"] .next').click();

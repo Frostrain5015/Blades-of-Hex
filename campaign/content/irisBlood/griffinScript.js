@@ -96,7 +96,7 @@ export const griffinBattleLines = {
     ],
     recallCharge: [
         { cut:'recall-charge-1', name:'瓦罗', text:'各塔校准方位，准备重新起阵！——还在护区里的王军，不想被困就趁早退后！' },
-        { cut:'recall-charge-2', name:'马库斯', text:'他在蓄力重开护盾！本轮结束前拿不下的地段，所有人立刻撤出护区！' }
+        { cut:'recall-charge-2', name:'马库斯', text:'他在蓄力！近卫军一动，护盾就会合上。拿不下就撤，别困在里面！' }
     ],
     reclosed: [
         { cut:'reclosed-1', name:'瓦罗', text:'双塔归位，合盾！想进阿克罗斯，就再把这两座塔找出来！' },

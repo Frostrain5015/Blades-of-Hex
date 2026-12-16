@@ -26,7 +26,7 @@ try {
     await reload();
     await page.locator('#campaignObjectiveHud').click();
     const relief=page.locator('.mission-group[data-kind="secondary"] [data-objective="relief"]');
-    assert.match(await relief.innerText(),/东岸炮台.*每 3 个王军回合.*不累积/);
+    assert.match(await relief.innerText(),/摧毁东边海岸的近卫军岸防设施，以使卡托能够利用佩特拉的炮兵部队为您提供支援。/);
     assert.equal(await relief.locator('.mission-reward').count(),0,'artillery is not a star');
     await page.locator('#missionClose').click();
     await page.evaluate(async()=>{
@@ -135,9 +135,24 @@ try {
     assert.equal(await page.evaluate(()=>s.cardTargeting?.cardId),'campaign_skill');
     await page.keyboard.press('Escape');
     assert.deepEqual(await page.evaluate(()=>[!!s.cardTargeting,a.skill.action(a.king).canUse]),[false,true]);
-    await click('king');await controls.click();await click('west');
+    await click('king');await controls.click();
+    // Observe actual decoded sounds, not just the shell's sound keys. The
+    // caller must not fall back to Petra's old whistles or the sci-fi charge.
+    await page.evaluate(()=>{
+        const play=Howl.prototype.play;
+        a.shots=[];
+        Howl.prototype.play=function(...args) {
+            const id=play.apply(this,args);
+            const file=String(this._src).split('/').pop();
+            if(/^(cannon|explosion|heavy-cannon-|petra-)/.test(file)&&this.playing(id))a.shots.push(file);
+            return id;
+        };
+    });
+    await click('west');
     await read(['wounded','passage','soldier','cover']);
     await idle();
+    const volley=[...Array(4).fill('cannon.mp3'),...Array(4).fill('explosion.mp3')];
+    assert.deepEqual(await page.evaluate(()=>a.shots),[...volley,...volley,...volley]);
     assert.equal(await page.evaluate(()=>a.enemy.hp<a.enemyHp),true,'second reserve should still hit the exposed guard');
     assert.deepEqual(await page.evaluate(()=>[a.gate.closed,a.west.hp,a.skill.action(a.king).canUse,a.hp(),a.king.canAct,
         a.king.remainingMP,a.cato.canAct,a.cato.remainingMP]),

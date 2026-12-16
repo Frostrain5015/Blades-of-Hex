@@ -94,6 +94,7 @@ function _getHowl(name) {
         const extra = {};
         if (cfg.loop !== undefined) extra.loop = cfg.loop;
         if (cfg.html5 !== undefined) extra.html5 = cfg.html5;
+        if (cfg.clipMs) extra.sprite = { __default: cfg.clipMs }; // [start, duration] in ms
         _howls[resolved] = new Howl({
             src: [cfg.file],
             volume: _soundVolume(cfg),

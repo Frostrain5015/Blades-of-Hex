@@ -86,13 +86,20 @@ try {
             reprisal.push(flight);
             s._campaignSequence?.then(()=>{flight.lockDuration=performance.now()-startedAt;});
         });
+        const shieldEdges=[];
+        function edge(camp,event) {
+            shieldEdges.push([gate.round,camp.id,event,gate.recharge,gate.closed,gate.towerLayoutVersion,
+                campaignProtected(s,gate.sites.barracks),!!s._campaignInputLock]);
+        }
+        on('turn:ended',({camp})=>edge(camp,'end'));
         const holdAi=on('turn:started',({camp})=>{
+            edge(camp,'start');
             // Isolate the once-only scripted wave from ordinary paid air sorties.
             if(camp===s.factions.guard)s.playerGold[camp.id]=0;
             if(camp!==s.factions.crown)for(const {unit} of s.tiles)if(unit?.camp===camp)unit.canAct=false;
         });
         window.g={s,gl,rf,find,at,place,fire,fireLand,otherFire,gate,Unit,hexDistance,canUnitOccupyTile,refs,layout,
-            holdAi,reprisal,protects:(tile,unit)=>campaignProtected(s,tile,unit),
+            holdAi,shieldEdges,reprisal,protects:(tile,unit)=>campaignProtected(s,tile,unit),
             end:()=>{void gl.endTurn({skipConfirmation:true});},
             hitOutsideAction:i=>damageCampaignStructure(s,gate.towers[i].tile,999,{attacker:find('marcus')}),
             batch:op=>withCampaignCombatAction(s,'attack',op),hp:()=>gate.towers.map(t=>t.hp),
@@ -179,7 +186,7 @@ try {
         return [shoreOrder,remaining[0],remaining[1]>0,sameStrike,g.hp(),
             [gate.phase,gate.closed,gate.reopenRound],gate.boss._shield,g.names().length];
     });
-    assert.deepEqual(opened,[true,0,true,0,[0,0],[2,false,5],240,0]);
+    assert.deepEqual(opened,[true,0,true,0,[0,0],[2,false,4],240,0]);
     await page.locator('.iris-theatre[data-cut="wounded"]').waitFor();
     for(let n=0;n<4;n++)await next();
     await ready();
@@ -245,9 +252,9 @@ try {
         gl.updateDistrictColor(gate.sites.outwork,s.factions.crown);
         for(let i=0;i<gate.towers.length;i++)g.otherFire(i);
         return [heldThroughFlight,wards,recaptured,gate.sites.outwork.camp.id,gate.reopenRound];
-    }),[true,[false,true],true,'crown',6]);
+    }),[true,[false,true],true,'crown',5]);
     await turn(4);
-    assert.deepEqual(await page.evaluate(()=>[g.reprisal.length,g.gate.closed,g.gate.reopenRound]),[2,false,6]);
+    assert.deepEqual(await page.evaluate(()=>[g.reprisal.length,g.gate.closed,g.gate.reopenRound]),[2,false,5]);
     console.log('✓ first outer capture → next Crown round → Varo line → barracks reclosure → simultaneous free strikes; no repeat on recapture');
     await page.evaluate(()=>{
         const {at,gate,find,place}=g;
@@ -280,7 +287,16 @@ try {
         return ['agrius','marcus','crown-north-screen','cato','adrian'].map(id=>find(id)._imprisoned);
     });
     assert.deepEqual(preContainment,[false,false,false,false,false]);
-    await turn(6,['north-raid-1','north-raid-2','reclosed-trapped-1','reclosed-trapped-2']);
+    await turn(6,['reclosed-trapped-1','reclosed-trapped-2','north-raid-1','north-raid-2']);
+    assert.deepEqual(await page.evaluate(()=>g.shieldEdges.filter(([n,c,event])=>
+        n===5&&!(c==='crown'&&event==='start') || n===6&&c==='crown'&&event==='start')),[
+        [5,'crown','end',true,false,2,false,false],
+        [5,'petra','start',true,false,2,false,false],
+        [5,'petra','end',true,false,2,false,false],
+        [5,'guard','start',false,true,3,true,true],
+        [5,'guard','end',false,true,3,true,false],
+        [6,'crown','start',false,true,3,true,false],
+    ],'charge survives Petra, then the Guard inherits the closed ward before its raid; Crown 6 does not recast');
     const rebuilt=await page.evaluate(()=>{
         const {gate,refs}=g;
         const stable=gate.towers.every((tower,i)=>tower===refs[i] && tower.tile._campaignStructure===tower);
@@ -339,8 +355,8 @@ try {
     assert.deepEqual(await page.evaluate(()=>g.primary()),['completed','active','击败瓦罗的近卫军'],'defeating Varo alone is insufficient');
     await readCuts('varo-fallen-1','varo-fallen-2');
     await turn(8);await turn(9);
-    assert.deepEqual(await page.evaluate(()=>[g.gate.recharge,g.gate.boss.hp,!!g.find('varo'),g.gate.boss.tile.unit===g.gate.boss]),
-        [false,0,false,false],'a dead Varo must not recall or enter recharge on the last turn');
+    assert.deepEqual(await page.evaluate(()=>[g.gate.recharge,g.gate.boss.hp,!!g.find('varo'),g.gate.boss.tile.unit===g.gate.boss,g.gate.closed]),
+        [false,0,false,false,false],'a dead Varo must not recall or enter recharge on the last turn');
     assert.equal(await page.evaluate(()=>g.s.gameOver),false);
     await page.evaluate(()=>g.gl.updateDistrictColor(g.gate.sites.barracks,g.s.factions.crown));
     await scene('griffin-steps').locator('.skip').click();

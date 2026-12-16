@@ -47,16 +47,26 @@ export function createGriffinClock(towers) {
     const view = { phase:1, closed:true, round:1, reopenRound:null, lastEnded:0 };
     function reset(tower) { tower.hp = tower.maxHp; }
     for (const tower of towers) reset(tower);
-    function reclosureDue(reprisal=false) {
-        return !view.closed && (reprisal || (view.reopenRound!==null && view.lastEnded+1>=view.reopenRound));
+    // The second full Crown turn and the following Petra turn are open.
+    // Its Guard entry is a separate clock edge, never the next Crown entry.
+    function reclosureDue() {
+        return !view.closed && view.reopenRound===view.round && view.lastEnded===view.round;
+    }
+    function rebuild(canReclose) {
+        view.closed=canReclose;
+        view.reopenRound=null;
+        if (view.closed) for (const tower of towers) reset(tower);
+    }
+    function beginGuard({canReclose=true}={}) {
+        if (!reclosureDue()) return false;
+        rebuild(canReclose);
+        return view.closed;
     }
     function beginRound({canReclose=true,reprisal=false,displaced=false}={}) {
         view.round = view.lastEnded + 1;
-        if (displaced || reclosureDue(reprisal)) {
-            view.closed = canReclose;
-            view.reopenRound = null;
-        }
-        if (view.closed) for (const tower of towers) reset(tower);
+        // Only the first capture's reprisal can shorten the ordinary window.
+        if (displaced || (reprisal && !view.closed)) rebuild(canReclose);
+        else if (view.closed) for (const tower of towers) reset(tower);
         return view;
     }
     function endRound() { view.lastEnded = Math.max(view.lastEnded, view.round); }
@@ -74,7 +84,7 @@ export function createGriffinClock(towers) {
         const first = view.phase===1;
         view.phase = 2;
         view.closed = false;
-        view.reopenRound = view.round + 3;
+        view.reopenRound = view.round + 2;
         return { first, round:view.round, reopenRound:view.reopenRound };
     }
     function leaveUnpowered() {
@@ -82,7 +92,7 @@ export function createGriffinClock(towers) {
         view.closed=false;
         view.reopenRound=null;
     }
-    return { view, reclosureDue, beginRound, endRound, damage, finishAction, leaveUnpowered };
+    return { view, reclosureDue, beginRound, beginGuard, endRound, damage, finishAction, leaveUnpowered };
 }
 
 export function griffinStars(victory,{lastEnded=0,round=1,supplyLost=false}={}) {
