@@ -1,6 +1,7 @@
 import { isFriendly } from '../../../rules/diplomacy.js';
 import { hexDistance } from '../../../rules/hex.js';
 import { applyIrisSecondAction } from '../../../rules/irisBloodMedals.js';
+import { IRIS_BLOODLINE_EFFECT } from '../../../rules/irisBloodline.js';
 import { clearLandingAttackLock } from '../../../rules/movement.js';
 import { getRoundIndex } from '../../../rules/turns.js';
 import { on, emit } from '../../../js/eventBus.js';
@@ -14,7 +15,7 @@ import { royalLayers } from './royalFx.js';
 import { ORDER_DURATION } from './royalOrderFx.js';
 import { enableRoyalWatcher } from './royalWatcher.js';
 
-const AURA = 'true-king-blessing';
+const AURA = IRIS_BLOODLINE_EFFECT.id;
 const LOCK = 'palace-edict';
 const living = state => state.tiles.map(t => t.unit).filter(u => u?.hp > 0);
 const king = state => living(state).find(u => u.id === 'adrian');
@@ -28,7 +29,7 @@ export function prepareKing(adrian) {
     adrian._campaignNoCounter = true;
     adrian._campaignUnitPassive={
         id:'royal-order', name:'真王敕令', emoji:'⚜️',
-        desc:'为 3 格内一支友军恢复 33% 最大生命与全部行动力，解除禁锢。也可解除【摄政威压】，唤回倒戈的部队。阿德里安不能普攻。'
+        desc:'阿德里安可为 3 格范围内指定友军单位恢复 33% 最大生命值并使其再次行动，可以解除【禁锢】。'
     };
 }
 
@@ -42,8 +43,7 @@ export function refreshRoyalAura(state) {
         // Transfer only the change in allowance. Walking out then in must not
         // refill the whole bar or restore an already spent action.
         const old = unit.getEffectiveSpeed();
-        if (eligible) effects.push({id:AURA,name:'真王的祝福',emoji:'👑',
-            desc:'阿德里安与 2 格内友军行动力 +2。',statMods:{spdFlat:2}});
+        if (eligible) effects.push(IRIS_BLOODLINE_EFFECT);
         else effects.splice(index,1);
         unit.displaySpeed = unit.getEffectiveSpeed();
         unit.remainingMP = Math.min(unit.displaySpeed,Math.max(0,unit.remainingMP + unit.displaySpeed - old));
@@ -54,7 +54,6 @@ export function refreshRoyalAura(state) {
 export function canGiveOrder(state,adrian,target) {
     return !!(adrian?._royalBadge === 'king' && adrian.canAct && adrian.hp > 0 && !adrian._imprisoned
         && adrian.morale > 0 && adrian.camp === state.currentCamp && !adrian.isNewRecruit
-        && (state._royalWatcher?.unit!==adrian || state._royalWatcher.allowsOrder())
         && target && target !== adrian && target.hp > 0 && !target._constructionScaffold
         && !target._engineerScaffold && target._campaignCanAct !== false
         && isFriendly(state,adrian.camp,target._irisRegencyCamp || target.camp) && range(adrian,target) <= 3);
@@ -128,19 +127,17 @@ export function enableRoyal(state, sequence = createSequence(state), { watcherWh
     const watcher = marking?.watcher;
     const refresh = () => refreshRoyalAura(state);
     const effect = { order:null };
-    const cleanup = ['turn:started','match:unitRecruited','match:unitMoved','match:unitKilled','match:combatResolved']
+    const cleanup = ['turn:started','match:unitRecruited','match:unitMoved','match:unitKilled','match:diplomacyChanged','match:combatResolved']
         .map(event => on(event,refresh));
     cleanup.push(...royalLayers(state,adrian,effect,canGiveOrder));
     refresh();
     state._royalOrder = (unit,target) => {
         if (state.gameOver || sequence.signal.aborted || state._campaignInputLock) return false;
-        if (watcher && watcher.unit===unit && watcher.watching()) {
-            if (!watcher.mark(target)) return false;
+        if (!canGiveOrder(state,unit,target)) {
+            if (!watcher || watcher.unit!==unit || !watcher.mark(target)) return false;
             updateUI();
             return true;
         }
-        if (!canGiveOrder(state,unit,target)) return false;
-        watcher?.noteOrder();
         // Reserve input before heal() dispatches its synchronous events. Only
         // the petals and the image of the broken lock remain on the timeline.
         const recalled = !!target._irisRegencyCamp;

@@ -13,7 +13,7 @@ import {
     spawnSoulRecallEffect,
     spawnCoinRain,
     spawnCelestineOracleBeam,
-    spawnDodgeShimmer,
+    spawnShieldBlockEffect,
     spawnFreeResistanceWave,
     spawnRingWave,
     spawnDirectionalParticles,
@@ -60,14 +60,14 @@ on('fx:rankUp', ({ x, y, rank, unit }) => {
         spawnRingWave(x, y, { color: '#e85668', maxRadius: 26, duration: 500, lineWidth: 2.4 });
     }
 });
-on('fx:dodge', ({ x, y, delayMs = 0 }) => {
+function showDefenseShield({ x, y, delayMs = 0, sound }) {
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
-    if (delayMs > 0) {
-        setTimeout(() => spawnDodgeShimmer(x, y), delayMs);
-    } else {
-        spawnDodgeShimmer(x, y);
-    }
-});
+    const board=gameState.tiles;
+    const paint=()=>{if(gameState.tiles===board)spawnShieldBlockEffect(x,y,sound);};
+    if(delayMs>0) setTimeout(paint,delayMs); else paint();
+}
+on('fx:dodge',showDefenseShield);
+on('fx:shieldBlock',showDefenseShield);
 on('fx:freeResistance', ({ q, r, x, y, delayMs = 0, affected = [] }) => {
     const paint = () => {
         const viewer = getViewingCamp();

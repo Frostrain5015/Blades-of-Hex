@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createRoyalWatcherRules } from '../campaign/content/irisBlood/royalWatcherRules.js';
-import { applyWatcherDefense, hasWatcherMark } from '../rules/campaignCombat.js';
+import { applyWatcherDefense, hasWatcherMark, setWatcherMovement, WATCHER_MOVEMENT_REDUCTION } from '../rules/campaignCombat.js';
 
 function exercise() {
     const crown={id:'crown'}, guard={id:'guard'}, petra={id:'petra'};
@@ -26,41 +26,48 @@ function exercise() {
     return {state,watcher,adrian,defender,other,ally,crown,guard,petra,begin,relocate};
 }
 
-test('either royal order or one single combat mark uses the turn; switching does not grant an action',()=>{
+test('one independent mark per Crown turn, with no action or movement cost and flat defense',()=>{
     const {state,watcher,adrian,defender,other,ally,guard,petra,begin}=exercise();
-    assert.equal(watcher.allowsOrder(),true);
-    watcher.noteOrder();
-    assert.equal(watcher.toggle(),false,'a spent order cannot turn into a mark');
-    begin();
-    assert.equal(watcher.toggle(),true);
-    assert.equal(watcher.allowsOrder(),false);
-    assert.equal(watcher.toggle(),false);
     assert.equal(watcher.mark(ally),false);
+    // Use the source's ordinary action first (as with an Edict).
+    adrian.canAct=false;
+    adrian.remainingMP=0;
     assert.equal(watcher.mark(defender),true);
     assert.equal(adrian.canAct,false);
     assert.equal(adrian.remainingMP,0);
     assert.equal(watcher.mark(other),false);
     assert.equal(hasWatcherMark(state,defender),true);
     assert.equal(hasWatcherMark(state,other),false);
-    assert.ok(Math.abs(applyWatcherDefense(state,defender,.4)-.28)<1e-9);
-    assert.equal(applyWatcherDefense(state,defender,0),0);
-    assert.equal(applyWatcherDefense(state,defender,-.2),-.2);
+    assert.ok(Math.abs(applyWatcherDefense(state,defender,.4)-.10)<1e-9);
+    assert.ok(Math.abs(applyWatcherDefense(state,defender,.16)-(-.14))<1e-9);
+    assert.equal(applyWatcherDefense(state,defender,0),-.30);
+    assert.equal(applyWatcherDefense(state,defender,-.2),-.50);
     assert.equal(applyWatcherDefense(state,other,.4),.4);
     for(const camp of [petra,guard]){
         begin(camp);
-        assert.equal(watcher.toggle(),false);
+        assert.equal(watcher.mark(other),false);
         assert.equal(watcher.currentTarget(),defender);
     }
     begin();
-    assert.equal(watcher.toggle(),true);
-    assert.equal(watcher.allowsOrder(),true);
-    assert.equal(watcher.currentTarget(),null);
+    adrian.remainingMP=5;
+    assert.equal(watcher.mark(other),true);
+    assert.equal(adrian.canAct,true);
+    assert.equal(adrian.remainingMP,5);
+    assert.equal(watcher.currentTarget(),other);
     assert.equal(applyWatcherDefense(state,defender,.4),.4);
+});
+
+test('a controlled ally is an Edict recall target, not a hostile mark',()=>{
+    const {watcher,defender,guard,petra}=exercise();
+    defender._irisRegencyCamp=petra;
+    assert.equal(watcher.mark(defender),false);
+    delete defender._irisRegencyCamp;
+    assert.equal(defender.camp,guard);
+    assert.equal(watcher.mark(defender),true);
 });
 
 test('replacement and live range, control, visibility, allegiance, and battle-end cut a mark without restoration',()=>{
     const {state,watcher,adrian,defender,other,petra,begin,relocate}=exercise();
-    watcher.toggle();
     relocate(defender,4);
     assert.equal(watcher.mark(defender),false);
     relocate(defender,3);
@@ -94,4 +101,27 @@ test('replacement and live range, control, visibility, allegiance, and battle-en
         Object.assign(state,{gameOver:false,skirmishFog:false});
         assert.equal(watcher.currentTarget(),null);
     }
+});
+
+test('movement curse preserves expenditure even if the remaining allowance hit zero',()=>{
+    const unit={remainingMP:2,canAct:true,morale:2,base:8,getEffectiveSpeed(){
+        return Math.max(0,this.base-(this._irisWatcherMove?WATCHER_MOVEMENT_REDUCTION:0));
+    }};
+    const stats=()=>[unit.getEffectiveSpeed(),unit.remainingMP];
+    setWatcherMovement(unit,true);assert.deepEqual(stats(),[5,0]);
+    setWatcherMovement(unit,false);assert.deepEqual(stats(),[8,2]);
+    setWatcherMovement(unit,true);setWatcherMovement(unit,false);assert.deepEqual(stats(),[8,2]);
+    unit.remainingMP=8;
+    setWatcherMovement(unit,true);assert.deepEqual(stats(),[5,5]);
+    unit.remainingMP=1; // Spent four under the curse, not all eight.
+    setWatcherMovement(unit,false);assert.deepEqual(stats(),[8,4]);
+    setWatcherMovement(unit,true);
+    unit._irisWatcherMove.halted=true;
+    unit.remainingMP=0;
+    setWatcherMovement(unit,false);assert.deepEqual(stats(),[8,0]);
+    unit.base=2;
+    unit.remainingMP=2;
+    setWatcherMovement(unit,true);assert.deepEqual(stats(),[0,0]);
+    unit._imprisoned=true;
+    setWatcherMovement(unit,false);assert.deepEqual(stats(),[2,0]);
 });

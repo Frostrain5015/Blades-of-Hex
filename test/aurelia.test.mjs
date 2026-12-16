@@ -17,6 +17,7 @@ const [unitModule, tileModule, stateModule, aureliaRules, factionSynergyRules] =
     import('../rules/factionSynergies.js')
 ]);
 
+const { applyIrisSecondAction } = await import('../rules/irisBloodMedals.js');
 const { Unit, setGameStateRef, setLogMessageRef, setIsNetworkGameRef } = unitModule;
 const { EngineHexTile } = tileModule;
 const { createMatchState, restoreMatchState, serializeMatchState } = stateModule;
@@ -156,6 +157,36 @@ test('同阵营两名奥雷利亚将领激活一次性致命救援，并获得�
     state.turnCounter = state.turnOrder.length * 2;
     assert.equal(hasAureliaOathEffect(rescued, state), false);
     assert.equal(rescuer.getEffectiveAttack(), attackBefore);
+});
+
+test('鸢尾花的加护：誓言与王国十字勋章共用攻防加成，重复触发不叠加也不缩短', () => {
+    const { state, tiles } = setupAureliaState();
+    Object.assign(state, { campaignMode: true, campaignId: 'iris-blood', localPlayerCampKey: 'player1',
+        currentCamp: state.factions.player1, _irisMedals: [14] });
+    const ally = new Unit('infantry', state.factions.player1, tiles[0], false, 781, 'minister');
+    const peer = new Unit('infantry', state.factions.player1, tiles[1], false, 782, 'centurion');
+    const enemy = new Unit('infantry', state.factions.player2, tiles[2], false, 783, null);
+    const damage = () => enemy._resolveDamage(enemy, ally, 1, 0, false, false, false, 0, 0, false, 0, 0,
+        { attackPower: 100, floatOverride: 1 }).dmg;
+    const originalAttack = ally.getEffectiveAttack();
+    const originalDamage = damage();
+    const check = remaining => {
+        const effects = ally.getTimedEffects(state).filter(fx => fx.label === '鸢尾花的加护');
+        assert.equal(effects.length, 1);
+        assert.equal(effects[0].desc, '攻击力和防御力各提高30%');
+        assert.equal(effects[0].remaining, remaining);
+        assert.equal(ally.getEffectiveAttack(), Math.round(originalAttack * 1.3));
+        assert.ok(Math.abs(originalDamage - damage() - 30) < 1e-6);
+    };
+    assert.ok(applyIrisSecondAction(state, ally));
+    check(1);
+    assert.equal(peer.applyDamage(9999, { source: 'melee', attacker: enemy }), false);
+    check(2);
+    assert.ok(applyIrisSecondAction(state, peer));
+    assert.equal(getAureliaOathRemainingRounds(peer, state), 2);
+    state.turnCounter = state.turnOrder.length * 2;
+    assert.equal(ally.getEffectiveAttack(), originalAttack);
+    assert.equal(damage(), originalDamage);
 });
 
 test('不同阵营奥雷利亚将领不能互相激活协同', () => {

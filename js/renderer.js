@@ -770,7 +770,8 @@ function _renderGame() {
         _drawTerrainMaterials(ctx, now, { tiles, visualGrid, layeredTerrain, materialOptions, tileBaseOptions });
     }
     boardCamera?.floor?.(ctx, now);
-    if (boardCamera?.floor) drawFxLayer('palaceFloor', ctx, now);
+    // Scenario floor effects also overlay the normal terrain (e.g. Griffin Gate).
+    drawFxLayer('palaceFloor', ctx, now);
     drawRiverGateMapMarkers();
     const linkedBrigadePositions = drawKmtLinkGround(now);
     // Faction-tinted military-map city outline stays below every object, but
@@ -820,6 +821,7 @@ function _renderGame() {
             }
         }
     }
+    drawFxLayer('badgeLight', ctx, now);
     // Fortification foreground: front trench banks and flak parapets seat the
     // sphere inside the terrain instead of letting it float above the whole
     // emplacement. These paths remain board-clipped and contain no game state.
@@ -3546,6 +3548,8 @@ function drawRangeApertures(now) {
     if (_delegateInteractionHints()) return;
     drawUnitActionTargetingPreview(now, deselecting);
 }
+const COMBAT_FLOAT_FONT = '"Noto Serif SC", "Noto Serif CJK SC", serif';
+
 // ===== 伤害文本（弹跳+强击特效） =====================
 function drawDamageTexts(now) {
     flushFloatTexts(now);
@@ -3565,7 +3569,7 @@ function drawDamageTexts(now) {
         ctx.translate(text.x, text.y - 30 - bounce);
         ctx.scale(scale, scale);
         ctx.textAlign = 'center';
-        ctx.font = isBig ? 'bold 24px Arial' : 'bold 18px Arial';
+        ctx.font = `bold ${isBig ? 24 : 18}px ${COMBAT_FLOAT_FONT}`;
         ctx.shadowColor = '#000';
         ctx.shadowBlur = isBig ? 8 : 4;
 
@@ -3573,7 +3577,7 @@ function drawDamageTexts(now) {
             ctx.fillStyle = text.color || '#bae6fd';
             ctx.shadowColor = text.shadowColor || '#0284c7';
             ctx.shadowBlur = 10;
-            ctx.font = 'bold 17px "Microsoft YaHei", Arial, sans-serif';
+            ctx.font = `bold 17px ${COMBAT_FLOAT_FONT}`;
             ctx.fillText(text.text, 0, 0);
         } else if (text.isCityHeal) {
             // 城市脱战回复：浅绿 +N
@@ -3624,7 +3628,7 @@ function drawHealTexts(now) {
         ctx.save();
         ctx.globalAlpha = alpha;
         ctx.textAlign = 'center';
-        ctx.font = 'bold 18px Arial';
+        ctx.font = `bold 18px ${COMBAT_FLOAT_FONT}`;
         ctx.shadowColor = '#00aa44';
         ctx.shadowBlur = 8;
         ctx.fillStyle = '#44ff88';
@@ -3649,11 +3653,11 @@ function drawShieldTexts(now) {
         ctx.save();
         ctx.globalAlpha = alpha;
         ctx.textAlign = 'center';
-        ctx.font = 'bold 18px Arial';
+        ctx.font = `bold 18px ${COMBAT_FLOAT_FONT}`;
         ctx.shadowColor = '#0d5a75';
         ctx.shadowBlur = 8;
         if (text.text) {
-            ctx.font = 'bold 17px "Microsoft YaHei", Arial, sans-serif';
+            ctx.font = `bold 17px ${COMBAT_FLOAT_FONT}`;
             ctx.shadowColor = '#0284c7';
             ctx.shadowBlur = 10;
             ctx.fillStyle = '#bae6fd';

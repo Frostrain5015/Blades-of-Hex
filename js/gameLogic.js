@@ -1,4 +1,5 @@
-import { campaignDodgesAttack, campaignProtected, canTargetCampaignStructure, damageCampaignStructure, withCampaignCombatAction } from '../rules/campaignCombat.js';
+import { hasIrisBloodline } from '../rules/irisBloodline.js';
+import { applyWatcherDefense, campaignDodgesAttack, campaignProtected, canTargetCampaignStructure, damageCampaignStructure, withCampaignCombatAction } from '../rules/campaignCombat.js';
 import { UNIT_CONFIG, hexDistance, invalidateBoard, HEX_NEIGHBORS, TERRAIN_CONFIG, calcIncome, WEATHER_CYCLE, TACTICAL_CARD_CONFIG, CARD_SYSTEM_CONFIG, DECK_COMPOSITION, SKIRMISH_EXTRAS, VILLAGE_GOLD, applyNeutralEconomyRate, VILLAGE_MIN_DIST, HEX_SIZE, COLONEL_CARDS, COLONEL_CARD_GOLD, COMMANDER_REROLL_COST, getRound, getRoundIndex, getFactionCount } from './config.js';
 import { allCommanders as COMMANDER_CONFIG } from '../commander/index.js';
 import { applyIrisSecondAction, getIrisArtillerySiegeBonus, getIrisDrawBaseCost, getIrisAirDamageBonus, getIrisNavalMedalBonus } from '../rules/irisBloodMedals.js';
@@ -1541,6 +1542,10 @@ function resolveEndTurnPhase() {
                 && getAttackableTiles(tile.unit).length === 0) {
                 tile.unit.canAct = false;
             }
+            if (tile.unit._irisWatcherMove) {
+                tile.unit._irisWatcherMove.debt=0;
+                tile.unit._irisWatcherMove.halted=false;
+            }
             tile.unit.remainingMP = tile.unit.getEffectiveSpeed?.() ?? tile.unit.config.speed;
             if (tile.unit._imprisoned) tile.unit.remainingMP = 0;
             tile.unit.displaySpeed = tile.unit.remainingMP;
@@ -2584,7 +2589,7 @@ function triggerMovementMine(unit, targetTile, delayMs = 0) {
                 + (hasAureliaOathEffect(unit, gameState) ? AURELIA_OATH_EFFECT.defenseBonusPct : 0);
             const multiplier = Math.max(
                 COMBAT_BALANCE.defense.minimumMultiplier,
-                1 - Math.min(COMBAT_BALANCE.defense.maximumReduction, totalDefense)
+                1 - Math.min(COMBAT_BALANCE.defense.maximumReduction, applyWatcherDefense(gameState,unit,totalDefense))
             );
             const rawMineDmg = Math.round(100 * multiplier);
             const oldHp = unit.hp;
@@ -2658,6 +2663,7 @@ function _moveUnit(unit, targetTile) {
     if (ambushedBy && targetTile === startTile) {
         if (ambushedBy.type === 'submarine') ambushedBy._submarineAttackExposed = true;
         unit.remainingMP = 0;
+        if(unit._irisWatcherMove) unit._irisWatcherMove.halted=true;
         unit.movedThisTurn = true;
         notifyRule('遭遇潜伏敌军！无法进入该地块', 'warn');
         logMessage(`⚠️ ${unit.camp.name}${unit.config.name}遭遇潜伏敌军，停止前进`);
@@ -2697,6 +2703,7 @@ function _moveUnit(unit, targetTile) {
     if (mpEntry) unit.remainingMP = mpEntry.remaining;
     if (ambushedBy) {
         unit.remainingMP = 0;
+        if(unit._irisWatcherMove) unit._irisWatcherMove.halted=true;
         notifyRule('遭遇敌军伏兵！行进被迫中止', 'warn');
         logMessage(`⚠️ ${unit.camp.name}${unit.config.name}在(${targetTile.q},${targetTile.r})遭遇伏兵，停止行进`);
     }
@@ -2758,6 +2765,7 @@ function _moveUnit(unit, targetTile) {
 
     if (targetTile.isCity && !unit._isDrone) {
         unit.remainingMP = 0; // entering city ends movement
+        if(unit._irisWatcherMove) unit._irisWatcherMove.halted=true;
         if (targetTile.camp !== unit.camp) {
             updateDistrictColor(targetTile, unit.camp, unit);
             _capturedCityOnMove = { q: targetTile.q, r: targetTile.r, campKey: _campKey(unit.camp) };
@@ -2811,14 +2819,17 @@ function applyKatyushaBarrageDamage(attacker, target, damage, startedAt, isCrit 
     const initialMorale = target.morale;
     const checkMorale = isMechanicEnabled(gameState, 'morale');
     let killed = false;
-    const hpShares = getKatyushaDamageShares(damage).map((share, index) => {
+    // The barrage counts as one attack against each target, not a fresh roll per rocket.
+    const incoming = target.godMode || campaignProtected(gameState,target.tile,target) ? damage
+        : target.mitigateIrisBloodlineDamage(damage,{source:'ranged',attacker,impactDelayMs:KATYUSHA_IMPACT_TIMES[0]});
+    const hpShares = getKatyushaDamageShares(incoming).map((share, index) => {
         if (!share || killed) return 0;
         const hpBeforeHit = target.hp;
         const impactDelayMs = KATYUSHA_IMPACT_TIMES[index];
         target._deferImpactFxUntil = startedAt + impactDelayMs;
         killed = splash
-            ? target.applyDamage(share, { source: 'ranged', attacker, impactDelayMs })
-            : target.takeDamage(share, attacker, false, { isCrit, impactDelayMs });
+            ? target.applyDamage(share, { source: 'ranged', attacker, impactDelayMs, skipIrisBloodline:true })
+            : target.takeDamage(share, attacker, false, { isCrit, impactDelayMs, skipIrisBloodline:true });
         if (!killed && checkMorale && target.morale > 0 && gameState.rng.chance(splash ? 0.10 : 0.20)) {
             const active = target._katyushaMoraleUntilTurn > gameState.turnCounter;
             target._katyushaMoraleDrop = (active ? target._katyushaMoraleDrop : 0) + 1;
@@ -3035,7 +3046,7 @@ function _attackUnit(attackerUnit, targetUnit, options) {
         }
         // takeDamage → applyDamage 内部已入列蓝色护盾数字；在此补入白色血量伤害数字
         hpDamageDealt = Math.max(0, hpBeforeDmg - targetUnit.hp);
-        if (targetUnit._campaignHpLossCapRatio) _attackDmg = hpDamageDealt;
+        if (targetUnit._campaignHpLossCapRatio || hasIrisBloodline(targetUnit)) _attackDmg = hpDamageDealt;
         if (hpDamageDealt > 0 && targetUnit.tile) {
             enqueueAttackDamageText({
                 x: targetUnit.tile.x, y: targetUnit.tile.y,
@@ -3349,7 +3360,7 @@ function _attackUnit(attackerUnit, targetUnit, options) {
                         isCrit: counterResult.isCrit, impactDelayMs: strongholdImpactMs
                     });
                 }
-                if (attackerUnit._campaignHpLossCapRatio) {
+                if (attackerUnit._campaignHpLossCapRatio || hasIrisBloodline(attackerUnit)) {
                     _counterDmg = Math.max(0, hpBeforeCounter - attackerUnit.hp);
                     targetUnit.reportCounterDamage(attackerStartTile, _counterDmg, counterResult.isCrit,
                         strongholdImpactMs, !isKatyushaCounter && _counterDmg > 0);
@@ -5997,7 +6008,7 @@ function _executeTacticalCard(cardId, targetTile, _fromX = 0, _fromY = 0) {
                     } else if (tile.unit) {
                         // 统一伤害入口：天基打击按远程攻击结算（护盾正常吸收）
                         const dc = tile.unit.camp;
-                        const killed = tile.unit.applyDamage(tickDmg, { source: 'ranged', sourceCampKey: campKey });
+                        const killed = tile.unit.applyDamage(tickDmg, { source: 'ranged', sourceCampKey: campKey, skipIrisBloodline:true });
                         if (killed) {
                             const dck = _campKey(dc);
                             gameState.killCount[dck] = (gameState.killCount[dck] || 0) + 1;

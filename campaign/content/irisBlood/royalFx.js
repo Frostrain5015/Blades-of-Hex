@@ -31,7 +31,7 @@ export function flower(c,x,y,size,color) {
 
 // Trace the union of playable cells once per position. In particular, the
 // bronze gate cuts through the western edge of the opening two-hex aura.
-function blessingLayer(state,adrian) {
+function bloodlineLayer(state,adrian) {
     let origin, board, boundary;
     return (c,now) => {
         if (adrian.hp <= 0) return;
@@ -41,7 +41,7 @@ function blessingLayer(state,adrian) {
             boundary = buildPlayableHexRange(board,origin,2,H).contours;
 
         }
-        const pulse = .5+.5*Math.sin(now/620);
+        const pulse = settings.reducedMotion ? .5 : .5+.5*Math.sin(now/620);
         // The entire emblem, including the bloom, stays under city markers,
         // targeting and units. Do not paint individual tile outlines here.
         c.save();
@@ -66,7 +66,7 @@ function blessingLayer(state,adrian) {
 
 export function royalLayers(state,adrian,effect,canGiveOrder) {
     return [
-        registerFxLayer('palaceFloor',blessingLayer(state,adrian)),
+        registerFxLayer('palaceFloor',bloodlineLayer(state,adrian)),
         registerFxLayer('ground',c => {
             if (adrian.hp > 0 && effect.order) drawOrderGround(c,effect.order);
         },180),
@@ -88,10 +88,12 @@ export function royalLayers(state,adrian,effect,canGiveOrder) {
             for (const tile of state.tiles) {
                 const target = tile.unit;
                 if (!target || target._campaignHidden || !canGiveOrder(state,adrian,target)) continue;
-                // Ordinary attack brackets and crosshair, in warm yellow for the order.
+                // Keep the existing yellow attack-style cursor until Adrian learns to watch;
+                // then use a solid plus for friendly orders and broken crosshairs for enemy marks.
                 drawUnitTargetPreview(c,{
                     center:getUnitVisualPos(target), size:UNIT_HUD_OUTER_RADIUS*1.72,
-                    kind:'attack', active:tile===state.hoveredTile, color:'#fbd65e',
+                    kind:state._royalWatcher?.unit===adrian ? 'heal' : 'attack',
+                    active:tile===state.hoveredTile, color:'#fbd65e',
                     time, phase:tile.q*.43+tile.r*.29
                 });
             }

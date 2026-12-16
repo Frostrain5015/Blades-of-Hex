@@ -1,10 +1,9 @@
 // 铁卫 —— 守护
-import { BOARD_RULES } from '../rules/constants.js';
+import { emit } from '../js/eventBus.js';
 import { COMMANDER_CONFIG } from '../rules/commanders.js';
 import { enqueueFloatText } from '../js/floatTexts.js';
 
 const { definition: DEFINITION, balance: BALANCE } = COMMANDER_CONFIG.ironGuard;
-const HEX_SIZE = BOARD_RULES.hexSize;
 
 export default {
   ...DEFINITION,
@@ -63,7 +62,8 @@ export default {
       value: absorbed, timeLeft: 800, delayMs: shieldDelayMs
     }, { gs: helpers.gameState });
     ironGuardUnit._shieldPulseUntil = performance.now() + 800;
-    helpers.spawnFx(ironGuardUnit.tile.x, ironGuardUnit.tile.y - HEX_SIZE * 0.82, '🛡');
+    emit('fx:shieldBlock', { x:ironGuardUnit.tile.x, y:ironGuardUnit.tile.y,
+      delayMs:shieldDelayMs, sound:'commanderSkill' });
     return actualDmg - absorbed;
   }
 };

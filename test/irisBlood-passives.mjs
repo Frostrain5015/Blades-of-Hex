@@ -69,6 +69,8 @@ try {
         if(ids.includes(1)) {
             assert.equal(marcus.hp,244);
             assert.ok(marcus.glyphs.includes('👑') && !marcus.glyphs.includes('✨'));
+            const readDefense=async()=>Number((await p.locator('#selectionHudStats').textContent()).match(/🛡 (-?\d+)%/)[1]);
+            const originalDefense=await readDefense();
             const cast=await p.evaluate(()=>{
                 const {s,find}=passiveTest;
                 find('marcus').canAct=false;
@@ -78,7 +80,14 @@ try {
             await p.waitForFunction(()=>!passiveTest.s._campaignSequence&&!passiveTest.s._campaignInputLock);
             const blessed=await select('marcus');
             assert.ok(blessed.glyphs.includes('👑')&&blessed.glyphs.includes('⚜️'));
-            assert.ok(blessed.labels.includes('鸢尾花的加护')&&blessed.labels.includes('真王的祝福'));
+            assert.ok(blessed.labels.includes('鸢尾花的加护')&&blessed.labels.includes('鸢尾血脉'));
+            assert.equal(await readDefense(),originalDefense+30);
+            await effects.locator('[aria-label^="鸢尾花的加护"]').click();
+            assert.equal(await p.locator('#boardDetailDesc').textContent(),'攻击力和防御力各提高30%');
+            await p.locator('#boardDetailClose').click();
+            await p.locator('#canvasPassiveButtons [data-ability-key="faction:aurelia:oath"]').click();
+            assert.match(await p.locator('#boardDetailDesc').textContent(),/攻击力和防御力各提高30%/);
+            await p.locator('#boardDetailClose').click();
             assert.match(await buttons.nth(1).getAttribute('aria-label'),/本回合已触发/);
             await select('cato');
             assert.equal(await buttons.count(),0);

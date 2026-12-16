@@ -56,6 +56,8 @@ import { getIrisDrawBaseCost } from '../rules/irisBloodMedals.js';
 import { HEAVY_CANNON_STANCE, UNDERGROUND_INTELLIGENCE, getHistoricalCost, getHeavyCannonStanceBlock, isHeavyCannonDeployed, getActiveFactionCulture, getCultureForFaction, getCulturalReinforceCostScale, getFireSeaDefenseReduction, getNeverSurrenderStatBonus, hasNegativeWeatherImmunity } from '../rules/cultures.js';
 import {
     AURELIA_FACTION_PASSIVE,
+    AURELIA_OATH_EFFECT,
+    hasAureliaOathEffect,
     hasAureliaOathPassive,
     hasUsedAureliaOath,
     isAureliaCommanderUnit, getIrisOathBudget
@@ -533,15 +535,6 @@ function _collectBoardActions(unit, tile = null) {
 
     const campaignAction = gameState._campaignCombat?.skill?.action(unit);
     if (campaignAction) actions.push(campaignAction);
-    const watcher = gameState._royalWatcher;
-    if (watcher?.unit === unit) {
-        const active = watcher.watching();
-        actions.push({
-            kind:'royalStance',key:'campaign:royal-stance',buttonId:'boardRoyalStance',unitId:unit.id,
-            icon:active ? '⚜️' : '🎯',label:active ? '切回敕令' : '守望者',
-            theme:'specialization',active,canUse:watcher.canSwitch()
-        });
-    }
     const isControllable = _isLocalActionCamp(unit.camp);
     const unavailableReason = _sameCampInput(unit.camp, _getMyCampInput())
         ? '当前不是你的行动回合'
@@ -863,11 +856,6 @@ function _activateBoardAction(action) {
     if (action.kind !== 'toggleAirView' && !_isLocalActionTurn()) return;
     if (action.kind === 'campaignSkill') {
         gameState._campaignCombat?.skill?.begin(action.unitId);
-        return;
-    }
-    if (action.kind === 'royalStance') {
-        const watcher = gameState._royalWatcher;
-        if (watcher?.unit.id === action.unitId && watcher.toggle()) updateUI();
         return;
     }
     if (action.kind === 'toggleAirView') {
@@ -1473,7 +1461,7 @@ function _getPassiveRuntimeState(unit, skill) {
         const balance = COMMANDER_BALANCE_CONFIG.ironGuard.balance;
         const shield = Math.max(0, unit._shield || 0);
         presentation.active = shield > 0;
-        presentation.intensity = shield / balance.shieldMax;
+        presentation.intensity = shield / (skill.shieldMax || balance.shieldMax);
         presentation.status = '当前生效 护盾 ' + shield;
         if (shield <= 0) presentation.color = '#7b8790';
     }
@@ -1723,14 +1711,15 @@ function _buildPassiveItems(unit) {
     }
 
     const specialization = unit.specializationKey ? getSpecialization(unit.type, unit.specializationKey) : null;
-    const specializationPassive = SPECIALIZATION_PASSIVES[unit.specializationKey];
-    if (specialization && specializationPassive) {
-        const rankTier = unit._rank >= 3 ? 'rank3' : 'rank1';
-        const abilityNumbers = Object.values(specialization.abilities || {})
-            .filter(value => value && typeof value === 'object' && Number.isFinite(value[rankTier]))
-            .map(value => Math.round(value[rankTier] * 100) + '%');
-        // 统一使用专精弹窗中的详细技能描述（含实时百分比数值）
-        const detailDesc = SPECIALIZATION_DETAILS[unit.specializationKey]?.(unit);
+    const specializationPassive = specialization && SPECIALIZATION_PASSIVES[unit.specializationKey];
+    const unitPassive = PASSIVE_DEFS[unit.type];
+    const siegePassive = getCannonSiegeDamageBonus(unit) > 0 ? FRONTEND_TEXT.unitPassives.cannonSiege : null;
+    if (specializationPassive) {
+        // 专精沿用兵种原有特性。只拼接同一兵种的说明，层数、图标和交互仍归专精。
+        const inherited = [unitPassive, siegePassive].filter(Boolean);
+        const detail = typeof specialization.description === 'function' ? specialization.description(unit) : specialization.description;
+        const desc = [detail, ...inherited.map(passive => passive.desc)]
+            .map(text => text.replace(/[。；]+$/, '')).join('；') + '。';
         // 层数追踪：自动检测能力中是否有 maxStacks，有则接入 moveDistance
         const maxStacks = Object.values(specialization.abilities || {}).find(a => a?.maxStacks)?.maxStacks || 0;
         const stacks = maxStacks > 0
@@ -1739,8 +1728,8 @@ function _buildPassiveItems(unit) {
         items.push({
             key: 'specialization:' + unit.id + ':' + unit.specializationKey,
             icon: specializationPassive.icon,
-            label: specializationPassive.name,
-            desc: detailDesc || (typeof specialization.description === 'function' ? specialization.description(unit) : specialization.description),
+            label: [specializationPassive.name, ...inherited.map(passive => passive.name)].join('·'),
+            desc,
             color: '#a9d8ff',
             status: stacks > 0 ? `当前 ${stacks}/${maxStacks} 层` : (stacks === 0 && maxStacks > 0 ? '0 层' : '当前生效'),
             count: stacks || '',
@@ -1766,9 +1755,7 @@ function _buildPassiveItems(unit) {
             intensity: 1,
             kind: 'passive'
         });
-    } else {
-        const unitPassive = PASSIVE_DEFS[unit.type];
-        if (unitPassive) {
+    } else if (unitPassive) {
         const runtime = _getUnitPassiveRuntimeState(unit, unitPassive);
         items.push({
             key: 'unit:' + unit.id + ':' + unit.type,
@@ -1783,14 +1770,13 @@ function _buildPassiveItems(unit) {
             intensity: runtime.intensity,
             kind: 'passive'
         });
-        }
     }
-    if (getCannonSiegeDamageBonus(unit) > 0) {
+    if (siegePassive && !specializationPassive) {
         items.push({
             key: 'unit:passive:cannonSiege',
             icon: '🎯',
-            label: FRONTEND_TEXT.unitPassives.cannonSiege.name,
-            desc: FRONTEND_TEXT.unitPassives.cannonSiege.desc,
+            label: siegePassive.name,
+            desc: siegePassive.desc,
             color: '#f2b866',
             kicker: '兵种被动',
             active: true,
@@ -1923,7 +1909,7 @@ function _buildPassiveItems(unit) {
             key: 'faction:aurelia:oath',
             icon: AURELIA_FACTION_PASSIVE.icon,
             label: AURELIA_FACTION_PASSIVE.name,
-            desc: '受到致命攻击时，另一名王国将领将消耗20%当前生命值，将此单位生命值抬升至40%并获得持续2回合的【鸢尾花的加护】（攻+30% 防+20%）。'+(irisOath?'全军共用次数，上限为当前己方与盟军在场将领数减一。':'该效果每玩家每局仅可触发一次。'),
+            desc: '受到致命攻击时，另一名王国将领将消耗20%当前生命值，将此单位生命值抬升至40%并获得持续2回合的【鸢尾花的加护】（'+AURELIA_OATH_EFFECT.desc+'）。'+(irisOath?'全军共用次数，上限为当前己方与盟军在场将领数减一。':'该效果每玩家每局仅可触发一次。'),
             color: aureliaOathUsed ? '#786d5b' : '#e7bf69',
             status: irisOath ? '剩余 '+irisOath.remaining+' 次' : aureliaOathUsed ? '本局已使用' : '当前生效',
             count: '',
@@ -1975,10 +1961,13 @@ function _buildPassiveItems(unit) {
         });
     }
     if (areCommanderMechanicsSuppressed(unit) && unit.commander !== 'colonel') return items;
+    // 首领的基础将领仅作模板。关卡逐阶段列出仍在使用的原生被动，空列表不回退到模板。
+    const bossPassives = unit._campaignBossPassives;
+    if (bossPassives && !bossPassives.length) return items;
     const commander = getCommander(unit.commander);
     if (!commander) return items;
 
-    if (unit.commander === 'fallenAngel') {
+    if (!bossPassives && unit.commander === 'fallenAngel') {
         const fallen = !!unit._fallen;
         items.push({
             key: 'commander:' + unit.id + ':fallenAngel',
@@ -1997,8 +1986,9 @@ function _buildPassiveItems(unit) {
         return items;
     }
 
-    if (Array.isArray(commander.skills) && commander.skills.length) {
-        commander.skills.filter(skill => skill.type !== 'active').forEach((skill, index) => {
+    const skills = bossPassives ?? commander.skills;
+    if (Array.isArray(skills) && skills.length) {
+        skills.filter(skill => skill.type !== 'active').forEach((skill, index) => {
             const runtime = _getPassiveRuntimeState(unit, skill);
             items.push({
                 key: 'commander:' + unit.id + ':passive:' + index,
@@ -2064,7 +2054,7 @@ function _buildPassiveItems(unit) {
 }
 
 function _describeBoardAction(action) {
-    if (action.kind === 'campaignSkill' || action.kind === 'royalStance') {
+    if (action.kind === 'campaignSkill') {
         return {
             key: action.key, icon: action.icon, label: action.label, desc: action.desc,
             color: BOARD_ACTION_THEMES.specialization.border, status: action.canUse ? '可用' : action.reason,
@@ -2316,6 +2306,7 @@ function _syncSelectionHud(tile) {
         // 工事防御为定向减伤（战壕挡近战与炮击），其数值不并入汇总，由效果栏条目承担说明
         const rankDefBonus = unit._rankPanelDefenseBonus || 0;
         const campaignDefBonus = unit.getCampaignDefenseBonus?.() || 0;
+        const oathDefBonus = hasAureliaOathEffect(unit, gameState) ? AURELIA_OATH_EFFECT.defenseBonusPct : 0;
         const factionSynergyDefBonus = _timedMemo(_fellowRobeMemo, `${unit.id}:${unit.hp > 0}`,
             () => getFellowRobeDefenseBonus(unit, gameState));
         const neverSurrenderDefBonus = getNeverSurrenderStatBonus(gameState, unit.camp);
@@ -2324,7 +2315,7 @@ function _syncSelectionHud(tile) {
         const baseDefense = unit.isEmbarked ? getTransportBaseDefense(unit) : (unit.config.defense || 0);
         defense = Math.round(applyWatcherDefense(gameState,unit,baseDefense + moraleDefBonus + terrainDefBonus
             + rankDefBonus + auraDefBonus + commanderDefBonus
-            + campaignDefBonus + factionSynergyDefBonus + neverSurrenderDefBonus + kmtStrongholdDefBonus + cityDefBonus - getFireSeaDefenseReduction(unit)) * 100);
+            + campaignDefBonus + oathDefBonus + factionSynergyDefBonus + neverSurrenderDefBonus + kmtStrongholdDefBonus + cityDefBonus - getFireSeaDefenseReduction(unit)) * 100);
         // 悬浮可走地块时预览本次移动的行动力消耗
         if (gameState.selectedUnit === unit && gameState.hoveredTile
             && (!gameState.hoveredTile.unit || !isUnitVisibleToCamp(gameState.hoveredTile.unit, unit.camp, gameState))
@@ -3448,19 +3439,6 @@ function _prepareChoiceModal(title, subtitle, wide = false) {
     return { overlay, grid };
 }
 
-const SPECIALIZATION_DETAILS = {
-    garrisonInfantry: unit => `驻守城市时每回合恢复${Math.round((unit.getSpecializationAbility('cityRegen') || 0) * 100)}%最大生命；本回合未移动时，首次受击伤害降低${Math.round((unit.getSpecializationAbility('holdFirstHitReduction') || 0) * 100)}%。`,
-    assaultInfantry: unit => `对要塞单位的伤害提高${Math.round((unit.getSpecializationAbility('fortificationDamage') || 0) * 100)}%；击败敌军时立即恢复${Math.round((unit.getSpecializationAbility('killHeal') || 0) * 100)}%最大生命。`,
-    lightCavalry: unit => `每移动1格伤害提高${Math.round((unit.getSpecializationAbility('chargePerStep') || 0) * 100)}%，最多3层；未击败目标时可用剩余行动力撤退；遭遇战视野+1。`,
-    heavyCavalry: unit => `受到的反击伤害降低${Math.round((unit.getSpecializationAbility('counterDamageReduction') || 0) * 100)}%；攻击远程单位时无视敌人${Math.round((unit.getSpecializationAbility('rangedArmorPierce') || 0) * 100)}%防御力。`,
-    fieldGun: unit => `无视敌人${Math.round((unit.getSpecializationAbility('armorPierce') || 0) * 100)}%防御；位于山地或风天时效果翻倍。`,
-    antiAirArtillery: unit => `使2格内友军受到的空军伤害降低${Math.round((unit.getSpecializationAbility('antiAir') || 0) * 100)}%。`,
-    antiAirDestroyer: unit => `使2格内友军受到的空军伤害降低${Math.round((unit.getSpecializationAbility('antiAir') || 0) * 100)}%。`,
-    antiSubDestroyer: unit => `侦测2格内潜艇，对潜艇伤害提高${Math.round((unit.getSpecializationAbility('submarineDamage') || 0) * 100)}%。`,
-    fleetCruiser: unit => `对海军单位的伤害提高${Math.round((unit.getSpecializationAbility('shipDamage') || 0) * 100)}%，并有同等概率舰炮齐射造成原本50%的额外伤害。`,
-    supportCruiser: unit => `对陆地单位造成的伤害提高${Math.round((unit.getSpecializationAbility('landDamage') || 0) * 100)}%；攻击要塞单位时有${Math.round((unit.getSpecializationAbility('shoreSplashChance') || 0) * 100)}%的概率对相邻敌方单位造成相当于原本30%的溅射伤害。`
-};
-
 function _showSpecializationChoice(unit) {
     if (!unit?.pendingSpecialization) return;
     const modal = _prepareChoiceModal('✦ 选择兵种专精', '', true);
@@ -3491,7 +3469,7 @@ function _showSpecializationChoice(unit) {
         const originalKey = unit.specializationKey;
         unit.specializationKey = option.key;
         const desc = typeof option.description === 'function' ? option.description(unit) : option.description;
-        passive.textContent = SPECIALIZATION_DETAILS[option.key]?.(unit) || desc;
+        passive.textContent = desc;
         unit.specializationKey = originalKey;
         card.append(icon, name, stats, passive);
         card.addEventListener('click', () => _applySpecializationChoice(unit.id, option.key));

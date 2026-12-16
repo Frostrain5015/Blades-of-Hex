@@ -171,8 +171,7 @@ try {
     const controls=page.locator('#boardPetraSalvo');
     const click=async key=>page.mouse.click(...await page.evaluate(key=>a.point(a[key].tile||a[key]),key));
     await click('king');
-    await page.locator('#boardRoyalStance').click();
-    assert.equal(await page.evaluate(()=>s._royalWatcher.watching()),true);
+    assert.equal(await page.locator('#boardRoyalStance').count(),0);
     await controls.click();
     await page.evaluate(()=>a.validate());
     await click('cato');

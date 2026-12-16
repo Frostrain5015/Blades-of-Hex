@@ -1,7 +1,7 @@
 import { emit } from './eventBus.js';
 import { enqueueFloatText } from './floatTexts.js';
 
-// A unit and an empty protected city use identical float text and shimmer.
+// A unit and an empty protected city use identical float text and shield.
 export function presentCombatDodge(state, tile, delayMs = 0, unitId, shieldImpact = false) {
     if (tile && state) {
         const { x, y } = tile;

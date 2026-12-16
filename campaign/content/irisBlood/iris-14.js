@@ -101,6 +101,7 @@ export default {
                 unit._campaignUnitPassive.desc='为 3 格内一支友军恢复 33% 最大生命及全部行动力并解除普通禁锢。阿德里安不能普攻。';
             } else if (unit.id==='varo') {
                 boss=unit;
+                unit._campaignBossPassives=[];
                 unit._campaignCanMove=false;
                 // Keep losses between windows: the authored 45-point shield
                 // recharge is the only automatic recovery, not rank or city HP.

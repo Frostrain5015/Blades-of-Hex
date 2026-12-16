@@ -28,7 +28,8 @@ export const AURELIA_OATH_EFFECT = Object.freeze({
     icon: '⚜️',
     durationRounds: 2,
     attackBonusPct: 0.30,
-    defenseBonusPct: 0.20,
+    defenseBonusPct: 0.30,
+    desc: '攻击力和防御力各提高30%',
     color: '#e7bf69'
 });
 

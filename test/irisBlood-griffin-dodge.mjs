@@ -95,7 +95,7 @@ try {
     assert.deepEqual(result,[true,false,false]);
     await page.waitForFunction(()=>{
         const a=wardAudit;
-        return a.fx.ringWaves.some(w=>w.color==='#7dd3fc'&&w.x===a.city.x&&w.y===a.city.y)
+        return a.fx.iconEffects.some(fx=>fx.kind==='shield'&&fx.glyph==='🛡'&&fx.x===a.city.x&&fx.y<a.city.y)
             && s.shieldTexts.some(t=>t.text==='闪避'&&t.x===a.city.x&&t.y===a.city.y);
     });
     await page.waitForFunction(()=>wardAudit.shieldCues.length>0);

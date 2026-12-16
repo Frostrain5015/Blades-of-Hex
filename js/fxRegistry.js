@@ -6,9 +6,10 @@
 import { on, off } from './eventBus.js';
 
 // 图层点位（与 renderGame 内的调用顺序一一对应，严格对齐重构前的绘制次序）：
-//   palaceFloor    — 鸢尾花战役地砖之上、城标和行动范围等操作提示之前（王室纹样）
+//   palaceFloor    — 战役棋盘地面之上（普通地形或王宫地砖）、城标和操作提示之前
 //   ground         — 地块覆盖层之后、单位六边形辉光之前（缚足色层/灵光/力场/魂印）
 //   underUnits     — 立绘之后、单位徽章之前（圣骑士剑环后半圈）
+//   badgeLight     — 棋子表面光照，位于前景、旗帜、姓名及状态行之下
 //   aboveUnits     — 单位与旗帜之后（星移光柱）
 //   overSkillFx    — 将领技能触发特效之后（圣骑士剑环前半圈）
 //   weatherOverlay — 天气粒子之后（占星者星光力场覆绘）

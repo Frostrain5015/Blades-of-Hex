@@ -276,6 +276,10 @@ export function createGriffinGateFlow(state,api) {
                 boss.hp=boss.displayHp=boss.maxHp;
                 boss._shield=boss._shieldMax=boss._displayShield=GRIFFIN_PERSONAL_SHIELD;
                 boss._shieldTurns=999;
+                // Only the second life uses the Iron Guard's own shield and aura.
+                boss._campaignBossPassives=COMMANDER_CONFIG.ironGuard.definition.skills.map(skill=>
+                    skill.name==='守护'?{...skill,shieldMax:GRIFFIN_PERSONAL_SHIELD,
+                        desc:`退回兵营时获得${GRIFFIN_PERSONAL_SHIELD}点护盾。兵营护盾被击破期间，每个摄政府回合回复${GRIFFIN_RECOVERY}点，最多${GRIFFIN_PERSONAL_SHIELD}点。护盾存在时，自身及相邻友军获得【守护灵光】。`}:skill);
                 logMessage(carryingCharge?'瓦罗退回近卫兵营，继续为护盾蓄力。':'瓦罗退回近卫兵营。');
             }
             sync();updateUI();

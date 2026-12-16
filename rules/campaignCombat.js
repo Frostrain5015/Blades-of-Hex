@@ -3,15 +3,38 @@ const byMap = new WeakMap();
 const actions = new WeakMap();
 
 export const WATCHER_DEFENSE_REDUCTION = 0.30;
+export const WATCHER_MOVEMENT_REDUCTION = 3;
+
+export function setWatcherMovement(unit, active) {
+    const prior=unit?._irisWatcherMove;
+    if (!unit?.getEffectiveSpeed || active===Boolean(prior)) return;
+    const raw=unit.remainingMP||0;
+    const oldCap=unit.getEffectiveSpeed();
+    if(active) unit._irisWatcherMove={debt:0};
+    else delete unit._irisWatcherMove;
+    const cap=unit.getEffectiveSpeed();
+    let current=raw+cap-oldCap;
+    if(active) {
+        // If the curse cuts more allowance than was left, keep the overspend
+        // privately. Clearing the curse must not recreate already-spent MP.
+        unit._irisWatcherMove.debt=Math.max(0,-current);
+    } else {
+        current-=prior.debt;
+        if(prior.halted || unit.canAct===false || unit._campaignCanAct===false
+            || unit._campaignCanMove===false || unit._isImmobile || unit._imprisoned
+            || unit._irisLock || unit._campaignImprisoned || unit.morale===0) current=raw;
+    }
+    unit.remainingMP=unit.displaySpeed=Math.min(cap,Math.max(0,current));
+}
 
 export function hasWatcherMark(state, unit) {
     return state?._royalWatcher?.marked(unit) === true;
 }
 
 export function applyWatcherDefense(state, unit, defense) {
-    // Reduce the ordinary positive defense sum; do not change separate
-    // shields, anti-air interception or the attacker's damage multiplier.
-    return defense > 0 && hasWatcherMark(state,unit) ? defense * (1-WATCHER_DEFENSE_REDUCTION) : defense;
+    // Subtract percentage points before any native cap or anti-air layer.
+    // Negative ordinary defense is valid; shields and interception stay separate.
+    return hasWatcherMark(state,unit) ? defense - WATCHER_DEFENSE_REDUCTION : defense;
 }
 
 export function installCampaignCombat(state, policy) {

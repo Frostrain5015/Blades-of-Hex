@@ -39,7 +39,7 @@ import {
     spawnHealParticles,
     spawnReinforceEffect,
     clearTransientEffects,
-    HEAVY_CANNON_IMPACT_MS, KATYUSHA_IMPACT_MS, KATYUSHA_IMPACT_TIMES, stageKatyushaHealth, spawnHeavyCannonShell, spawnKatyushaBarrage, spawnBanzaiDash, spawnDodgeShimmer
+    HEAVY_CANNON_IMPACT_MS, KATYUSHA_IMPACT_MS, KATYUSHA_IMPACT_TIMES, stageKatyushaHealth, spawnHeavyCannonShell, spawnKatyushaBarrage, spawnBanzaiDash, spawnShieldBlockEffect
 } from './effects.js';
 import { beginFogPresentationHold, isTileVisible, updateAllFogOfWar } from './fogOfWar.js';
 import { HexTile, computeCampBorders, computeDistrictBorders } from './HexTile.js';
@@ -3634,7 +3634,7 @@ async function handleRemoteAction(msg) {
                         startedAt: volleyStartedAt, dodged: hv.dodged, splash: hv.splash
                     });
                     if (hv.dodged && Number.isFinite(hv.toX) && Number.isFinite(hv.toY)) {
-                        setTimeout(() => spawnDodgeShimmer(hv.toX, hv.toY), HEAVY_CANNON_IMPACT_MS);
+                        setTimeout(() => spawnShieldBlockEffect(hv.toX, hv.toY), HEAVY_CANNON_IMPACT_MS);
                     }
                 }
             }
@@ -3741,7 +3741,7 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
             if (!applyCardSideEffects) {
                 for (const volley of e?.heavyCannonVolleys || []) {
                     if (!volley || !Number.isFinite(volley.fromX) || !Number.isFinite(volley.toX)) continue;
-                    const onImpact = volley.dodged ? () => spawnDodgeShimmer(volley.toX, volley.toY) : null;
+                    const onImpact = volley.dodged ? () => spawnShieldBlockEffect(volley.toX, volley.toY) : null;
                     spawnHeavyCannonShell(volley.fromX, volley.fromY, volley.toX, volley.toY, volley.isCrit, onImpact, volley);
                 }
             }
@@ -3911,7 +3911,7 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
                                     dodged: hv.dodged, splash: hv.splash
                                 });
                                 if (hv.dodged && Number.isFinite(hv.toX) && Number.isFinite(hv.toY)) {
-                                    setTimeout(() => spawnDodgeShimmer(hv.toX, hv.toY), HEAVY_CANNON_IMPACT_MS);
+                                    setTimeout(() => spawnShieldBlockEffect(hv.toX, hv.toY), HEAVY_CANNON_IMPACT_MS);
                                 }
                             }
                             break;
@@ -4352,8 +4352,8 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
                 }
                     for (const ft of e?.floatTexts || []) {
                         if (ft?.text !== '闪避' || !Number.isFinite(ft.x) || !Number.isFinite(ft.y)) continue;
-                        if (ft.delayMs > 0) setTimeout(() => spawnDodgeShimmer(ft.x, ft.y), ft.delayMs);
-                        else spawnDodgeShimmer(ft.x, ft.y);
+                        if (ft.delayMs > 0) setTimeout(() => spawnShieldBlockEffect(ft.x, ft.y), ft.delayMs);
+                        else spawnShieldBlockEffect(ft.x, ft.y);
                     }
                 }; // _execAttackFx
 

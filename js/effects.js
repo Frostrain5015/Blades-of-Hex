@@ -1853,7 +1853,7 @@ export function playAirCommandImpact(kind, results, tileMap, delayMs, { showDodg
         let mineDetonated = false;
         for (const { tile, dodged } of strikes) {
             if (dodged) {
-                if (showDodges) spawnDodgeShimmer(tile.x, tile.y);
+                if (showDodges) spawnShieldBlockEffect(tile.x, tile.y);
                 continue;
             }
             impact = true;
@@ -1963,8 +1963,12 @@ export function spawnFreeResistanceWave(x, y) {
     spawnRingWave(x, y, { color: '#ff5068', maxRadius: 50, duration: 620, lineWidth: 3.5, glow: '#ff8293' });
 }
 
-export function spawnDodgeShimmer(x, y) {
-    spawnRingWave(x, y, { color: '#7dd3fc', maxRadius: 48, duration: 480, lineWidth: 2.8, count: 2, glow: '#e0f2fe' });
+// One shield per contact, including replay routes that supply both a hit and its float text.
+export function spawnShieldBlockEffect(x, y, sound = null) {
+    const iconY = y - HEX_SIZE * .82;
+    const now = performance.now();
+    if (iconEffects.some(fx=>fx.kind==='shield' && fx.x===x && fx.y===iconY && now-fx.startTime<85)) return;
+    spawnIconEffect(x, iconY, {kind:'shield', glyph:'🛡', duration:850, sound});
 }
 
 export function updateRingWaves(now) {
@@ -2437,7 +2441,7 @@ export function spawnBanzaiDash(fromX, fromY, toX, toY, { killed = false, healAm
     spawnRingWave(fromX, fromY, { color: '#fca5a5', maxRadius: 26, duration: 210, lineWidth: 2, glow: '#ef4444' });
     setTimeout(() => {
         if (dodged) {
-            if (showDodge) spawnDodgeShimmer(toX, toY);
+            if (showDodge) spawnShieldBlockEffect(toX, toY);
             return;
         }
         spawnMeleeSlash(toX, toY, fromX, fromY, true);
@@ -2580,7 +2584,7 @@ export function spawnGuerrillaAmbushFx(fromX, fromY, toX, toY, { killed = false,
     });
     spawnCommanderSkillEffect(toX, toY, '🗡️', killed ? '奇袭斩杀' : '奇袭', true, killed ? '#fde047' : '#86efac');
     if (dodged) {
-        spawnDodgeShimmer(toX, toY);
+        spawnShieldBlockEffect(toX, toY);
         return;
     }
     triggerAttackFlash(toX, toY, true);

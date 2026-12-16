@@ -103,6 +103,7 @@ export default {
                 unit._scenarioBaseDefenseAdd = .25;
                 unit._rebuildRankProfile({adjustResources:false});
                 unit._royalBadge = 'regent';
+                unit._campaignBossPassives = [];
                 setPhase(unit,1);
             }
         }

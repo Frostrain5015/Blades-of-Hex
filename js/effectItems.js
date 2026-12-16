@@ -6,7 +6,7 @@
 // 仍由 input.js 自行构建。
 
 import { MORALE_CONFIG } from '../rules/terrain.js';
-import { hasWatcherMark, WATCHER_DEFENSE_REDUCTION } from '../rules/campaignCombat.js';
+import { hasWatcherMark, WATCHER_DEFENSE_REDUCTION, WATCHER_MOVEMENT_REDUCTION } from '../rules/campaignCombat.js';
 import { EMOJI_FONT_STACK } from '../rules/symbols.js';
 import { FRONTEND_TEXT } from '../rules/uiText.js';
 import { isKmtLinkMember, getKmtLinkedUnits, getKmtLinkDamageBonus, getKmtSharedHealth } from '../rules/kmtStronghold.js';
@@ -281,8 +281,9 @@ export function buildUnitEffectItems(unit, gameState) {
     }
 
     if (hasWatcherMark(gameState,unit)) items.push({
-        key:'campaign:watcher-mark', icon:'🎯', label:'标记', desc:'防御力降低 '+percent(WATCHER_DEFENSE_REDUCTION),
-        color:'#ff5963', kind:'effect'
+        key:'campaign:watcher-mark', icon:MORALE_CONFIG[1].badgeIcon, label:'鸢尾花的诅咒',
+        desc:'行动力上限-'+WATCHER_MOVEMENT_REDUCTION+'，防御力降低'+percent(WATCHER_DEFENSE_REDUCTION),
+        color:MORALE_CONFIG[1].color, iconFont:EMOJI_FONT_STACK, kind:'effect'
     });
 
     // 战役触发器施加的效果

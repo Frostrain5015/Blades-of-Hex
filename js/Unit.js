@@ -1,5 +1,6 @@
-import { applyWatcherDefense, campaignDodgesAttack, campaignProtected } from '../rules/campaignCombat.js';
+import { applyWatcherDefense, WATCHER_MOVEMENT_REDUCTION, campaignDodgesAttack, campaignProtected } from '../rules/campaignCombat.js';
 import { presentCombatDodge } from './dodgePresentation.js';
+import { hasIrisBloodline, rollIrisBloodlineDamage } from '../rules/irisBloodline.js';
 import { getIrisNavalMedalBonus, getIrisArtillerySiegeBonus, getIrisAirDamageBonus } from '../rules/irisBloodMedals.js';
 import { CAMP, campToKey } from '../rules/camps.js';
 import {
@@ -364,7 +365,7 @@ export class Unit {
         if (aureliaOathRemaining > 0) {
             effects.push({
                 label: AURELIA_OATH_EFFECT.name,
-                desc: `攻击力提高${Math.round(AURELIA_OATH_EFFECT.attackBonusPct * 100)}%、防御力提高${Math.round(AURELIA_OATH_EFFECT.defenseBonusPct * 100)}%`,
+                desc: AURELIA_OATH_EFFECT.desc,
                 color: AURELIA_OATH_EFFECT.color,
                 remaining: aureliaOathRemaining,
                 status: `持续${aureliaOathRemaining}回合`
@@ -522,7 +523,8 @@ export class Unit {
         const commander = this.commander ? getCommander(this.commander) : null;
         const speed = Math.max(0, this.config.speed + (this._rankPanelSpeedBonus || 0) + (commander?.spdBonus || 0) + this.getCampaignEffectMods().spdFlat);
         const waterBonus = this.tile && isWaterTile(this.tile) ? getCulturalWaterMovementBonus(_gameState, this.camp) : 0;
-        return (this.isEmbarked ? Math.min(TRANSPORT_SPEED_CAP, speed) : speed) + waterBonus;
+        const allowance=(this.isEmbarked ? Math.min(TRANSPORT_SPEED_CAP, speed) : speed) + waterBonus;
+        return Math.max(0,allowance-(this._irisWatcherMove ? WATCHER_MOVEMENT_REDUCTION : 0));
     }
 
     getCampaignDefenseBonus(attacker = null) {
@@ -1024,7 +1026,7 @@ export class Unit {
         if (this.hp > 0) {
             this.counterAttackCount++;
             // Targets with a per-hit HP limit report the actual loss after absorption.
-            if (!attackerUnit._campaignHpLossCapRatio) {
+            if (!attackerUnit._campaignHpLossCapRatio && !hasIrisBloodline(attackerUnit)) {
                 this.reportCounterDamage(attackerUnit.tile, result.dmg, result.isCrit, textDelayMs, showDamageText);
             }
         }
@@ -1051,6 +1053,17 @@ export class Unit {
     //   ignoreShield 覆写护盾规则（缺省由 source 决定）
     //   minHp        生命下限，伤害不致死（堕天使灼烧=1）
     // 返回 true 表示目标死亡
+    mitigateIrisBloodlineDamage(damage, options) {
+        const reduced = rollIrisBloodlineDamage(_gameState, this, damage, options);
+        if (reduced < damage && this.tile) {
+            const {x,y}=this.tile;
+            enqueueFloatText({kind:'shield',x,y,text:'闪避',value:0,timeLeft:680,
+                delayMs:options.impactDelayMs}, {gs:_gameState});
+            emit('fx:shieldBlock',{x,y,delayMs:options.impactDelayMs});
+        }
+        return reduced;
+    }
+
     applyDamage(dmg, opts = {}) {
         const {
             source = 'true',
@@ -1080,7 +1093,11 @@ export class Unit {
             emit('fx:kmtStrongholdImpact', event);
         }
 
-        let actualDmg = dmg;
+        // This is mitigation, not a full miss: wards have already short-circuited.
+        // Half the hit reaches the native shield and HP pipeline.
+        let actualDmg = opts.skipIrisBloodline ? dmg : this.mitigateIrisBloodlineDamage(dmg, {
+            source, attacker, sourceCampKey, impactDelayMs
+        });
 
         // 天鹰特遣队【天基支援协议】：空军/要塞来源的伤害计入战功计量（轨道补给），
         // 敌来源伤害计入受创计量（天基打击授权）。护盾吸收的部分同样算"造成/受到"；
@@ -1128,6 +1145,9 @@ export class Unit {
                 // 鱼雷等飞行中攻击：护盾跳字同样等弹体抵达再跳出（_deferImpactFxUntil
                 // 由攻击流程在 takeDamage 前设置；即时攻击/落弹时刻结算时该时间戳已过期→0）
                 const shieldDelayMs = Math.max(0, (this._deferImpactFxUntil || 0) - performance.now());
+                if (this.commander === 'ironGuard' && regularAbsorbed > 0) {
+                    emit('fx:shieldBlock',{x:this.tile.x,y:this.tile.y,delayMs:Math.max(impactDelayMs,shieldDelayMs)});
+                }
                 enqueueFloatText({
                     kind: 'shield', sign: '-',
                     x: this.tile.x, y: this.tile.y,
@@ -1470,7 +1490,7 @@ export class Unit {
         if (attackerUnit) source = isRangedCombatAttack(attackerUnit) ? 'ranged' : 'melee';
         return this.applyDamage(dmg, {
             source, attacker: attackerUnit, skipAura: _skipAura, isCrit: Boolean(opts?.isCrit),
-            impactDelayMs: opts?.impactDelayMs
+            impactDelayMs: opts?.impactDelayMs, skipIrisBloodline: opts?.skipIrisBloodline
         });
     }
 
