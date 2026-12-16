@@ -542,7 +542,7 @@ function _collectBoardActions(unit, tile = null) {
             buttonId: 'boardChooseSpecialization',
             kind: 'chooseSpecialization',
             unitId: unit.id,
-            icon: '🎖',
+            icon: '🎖️',
             label: '选择专精',
             canUse: isControllable,
             reason: isControllable ? '' : unavailableReason,

@@ -27,6 +27,9 @@ try {
         const {isLandTile}=await import('/rules/surfaces.js');
         const gate=s._griffinGate,home=gate.sites.market,cato=home.unit;
         const ship=s.tileMap.get('4,5').unit;
+        const {resolveAntiAirCoverage}=await import('/rules/antiAir.js');
+        window.marketCover={home,cato,
+            airCover:()=>resolveAntiAirCoverage(home,s.factions.guard,s.tileMap,{state:s,includeSources:true})};
         function place(unit,key) {
             const tile=s.tileMap.get(key);
             if(!unit || !tile || tile.unit)throw Error('South bank fixture: '+key);
@@ -56,6 +59,11 @@ try {
         await page.waitForFunction(n=>bank.gate.round===n && bank.s.currentCamp===bank.s.factions.crown
             && !bank.s._campaignSequence,nextRound);
     }
+    assert.deepEqual(await page.evaluate(()=>{
+        const {home,cato,airCover}=marketCover;
+        const aa=airCover().sources.find(source=>source.unitId===cato.id);
+        return [home.fieldFortification?.type,cato._rank,cato.specializationKey,aa?.radius,aa?.reduction];
+    }),['trench',4,'antiAirArtillery',2,.5]);
     await pass(2);
     assert.deepEqual(await page.evaluate(()=>[bank.ferryOpen,bank.home.unit?.id,bank.paths,bank.hits]),[true,'cato',[],[]]);
     await page.evaluate(()=>bank.place(bank.ship,'0,4'));

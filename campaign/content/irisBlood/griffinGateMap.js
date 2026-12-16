@@ -144,7 +144,7 @@ export const griffinBoard = {
         ...woods.map(([q,r])=>({q,r,type:'forest'})),
         ...mountains.map(([q,r])=>({q,r,type:'mountain'}))
     ],
-    fortifications:[[-3,-2],[-2,-2],[-4,1],[-3,2],[2,-3],[4,-3]]
+    fortifications:[[-3,-2],[-2,-2],[-4,1],[-3,2],[2,-3],[4,-3],[market.q,market.r]]
         .map(([q,r])=>({q,r,type:'trench'})),
     rivers:[],crossings:[],
     // Canonical names/river junction from the world and Akros atlases.
@@ -194,7 +194,7 @@ export const griffinUnits = [
     unit('crown-river-destroyer','destroyer','crown',-8,3),
     unit('crown-estuary-cover','destroyer','crown',2,3),
     unit('crown-yser-escort','destroyer','crown',3,3),
-    unit('cato','archer','petra',2,5,3,'fieldGun','cato'),
+    unit('cato','archer','petra',2,5,4,'antiAirArtillery','cato'),
     unit('petra-mill-screen','infantry','petra',-1,5,2,'garrisonInfantry'),
     unit('petra-market-lancers','cavalry','petra',0,6,2,'lightCavalry'),
     unit('varo','infantry','guard',3,-3,4,'garrisonInfantry','varo'),

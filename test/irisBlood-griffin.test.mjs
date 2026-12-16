@@ -50,6 +50,12 @@ test('Stage 14 has exact ordinary borderless geometry, legal deployments, and au
     assert.ok(sites.every(t=>!reserved.has(key(t))),'candidate sites must not overlap fixed placements, causeways or entry points');
     assert.ok(sites.every(t=>griffinBoard.cities.every(city=>city.footprint ? !city.footprint.some(p=>key(p)===key(t)) : distance(t,city)>city.radius)),
         'no tower may be shielded by its own closed ward');
+    assert.equal(griffinBoard.fortifications.find(f=>key(f)===key(GRIFFIN_SITES.market))?.type,'trench');
+    const cato=griffinUnits.find(u=>u.id==='cato');
+    assert.deepEqual([cato.camp,cato.type,cato.rank,cato.specializationKey],
+        ['petra','archer',4,'antiAirArtillery']);
+    assert.equal(key(cato),key(GRIFFIN_SITES.market));
+    assert.equal(griffinUnits.filter(u=>u.camp==='petra'&&u.specializationKey==='antiAirArtillery').length,1);
     const land=griffinUnits.filter(u=>u.camp==='crown'&&!u.storyCommander&&!['destroyer','warship'].includes(u.type));
     assert.deepEqual(land.reduce((n,u)=>({...n,[u.type]:n[u.type]+1}),{infantry:0,cavalry:0,archer:0}),
         {infantry:2,cavalry:2,archer:4});
