@@ -13,7 +13,11 @@ try {
     const base = vite.resolvedUrls.local[0];
     const errors = [];
 
-    for (const reduced of [false, true]) {
+    for (const {reduced,skipPrologue,openingOnly} of [
+        {reduced:false,skipPrologue:false},
+        {reduced:false,skipPrologue:true,openingOnly:true},
+        {reduced:true,skipPrologue:true}
+    ]) {
         const page = await browser.newPage({
             viewport:reduced ? { width:844, height:390 } : { width:1440, height:900 },
             reducedMotion:reduced ? 'reduce' : 'no-preference', hasTouch:reduced
@@ -98,29 +102,47 @@ try {
                 }
                 return fillRect.call(this,x,y,w,h);
             };
+            window.openingContinuity={active:true,unlocked:0,blackBoard:0};
+            const sample=()=>{
+                if(!openingContinuity.active)return;
+                if(!state._campaignInputLock)openingContinuity.unlocked++;
+                if(host()?.dataset.scene==='battle' &&
+                    Number(document.querySelector('.iris-theatre-curtain')?.style.opacity)>0)
+                    openingContinuity.blackBoard++;
+                requestAnimationFrame(sample);
+            };
+            requestAnimationFrame(sample);
         });
         assert.equal(await theatre.locator('.skip').textContent(),'跳过');
-        if (reduced) {
-            // Even skip from the final visible story beat must bypass both
-            // local scenes and the camera choreography.
-            await read('opening','story',false);
+        if (skipPrologue) {
+            // Check a first-beat desktop skip and a last-beat reduced-motion skip.
+            if (reduced) await read('opening','story',false);
             await theatre.locator('.skip').click();
         } else {
             await read('opening');
-            await page.locator('.iris-theatre[data-cut="shield-up-1"]').waitFor();
-            await scene('battle');
-            assert.equal(await page.evaluate(()=>openingCamera.view.zoom),1.95,'single close-up has arrived at Varo');
-            assert.equal(await page.evaluate(()=>towerRevealFrames.size),0,'the towers wait for the order');
-            await read('shieldUp', 'battleLines');
-            await page.locator('.iris-theatre[data-cut="petra-relief-1"]').waitFor();
-            assert.equal(await page.evaluate(()=>openingCamera.view.zoom),await page.evaluate(()=>openingCamera.home.zoom));
-            assert.equal(await page.evaluate(()=>[...towerRevealFrames.values()].includes(1)
-                &&[...towerRevealFrames.values()].includes(2)),true,'first one tower appears, then both are visible');
-            await read('reliefRequest','battleLines');
         }
+        await page.locator('.iris-theatre[data-cut="shield-up-1"]').waitFor();
+        await scene('battle');
+        const homeZoom=await page.evaluate(()=>openingCamera.home.zoom);
+        assert.equal(await page.evaluate(()=>openingCamera.view.zoom),reduced?homeZoom:1.95,
+            'Varo order still follows the correct camera cue when the prologue is skipped');
+        assert.equal(await page.evaluate(()=>towerRevealFrames.size),0,'the towers wait for the order');
+        await read('shieldUp', 'battleLines');
+        await page.locator('.iris-theatre[data-cut="petra-relief-1"]').waitFor();
+        assert.equal(await page.evaluate(()=>openingCamera.view.zoom),homeZoom);
+        const towerFrames=await page.evaluate(()=>[...towerRevealFrames.values()]);
+        assert.ok(towerFrames.includes(2),'both towers are visible by the Petra exchange');
+        assert.equal(towerFrames.includes(1),!reduced,'only animated motion staggers the two towers');
+        await read('reliefRequest','battleLines',false);
+        assert.deepEqual(await page.evaluate(()=>{
+            const trace=openingContinuity;
+            trace.active=false;
+            return [trace.unlocked,trace.blackBoard];
+        }),[0,0],'no unlocked frame or black curtain over the in-battle lines');
+        await theatre.locator('.next').click();
         await ready();
-        assert.deepEqual(await page.evaluate(()=>openingMoves.map(({to})=>to.zoom)),
-            reduced?[]:[1.95,await page.evaluate(()=>openingCamera.home.zoom)]);
+        assert.deepEqual(await page.evaluate(()=>openingMoves.map(({to})=>to.zoom)),reduced?[]:[1.95,homeZoom]);
+        if (openingOnly) { await page.close(); continue; }
         await advance();
         await scene('battle');
         assert.deepEqual(await theatre.locator('.people img').evaluateAll(people=>
@@ -200,5 +222,5 @@ try {
         await page.close();
     }
     assert.deepEqual(errors,[]);
-    console.log('✓ Griffin Gate: 3 paintings, full & skipped readings, continuous black, mandatory keyboard/touch route, responsive layout');
+    console.log('✓ Griffin Gate: 3 paintings, full/skip board opening parity, reduced motion, continuous ending curtain, keyboard/touch route, responsive layout');
 } finally { await browser?.close(); await vite.close(); }

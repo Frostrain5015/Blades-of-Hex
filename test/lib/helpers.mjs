@@ -25,6 +25,15 @@ function httpGet(url) {
     });
 }
 
+// Skipping the illustrated prologue must not skip the battlefield briefing.
+export async function skipGriffinPrologue(page) {
+    await page.locator('.iris-theatre[data-scene="griffin-gate"] .skip').click();
+    for (const cut of ['shield-up-1','petra-relief-1','petra-relief-2']) {
+        await page.locator(`.iris-theatre[data-scene="battle"][data-cut="${cut}"] .next`).click();
+    }
+    await page.locator('.iris-sequence-lock').waitFor({state:'detached'});
+}
+
 // Board-local finale lines must all complete before the illustrated Dawn scene.
 export async function advanceIrisSurrender(page, onBeat = () => {}) {
     for (const cut of ['palace-surrender','regent-mercy','regent-defeat','regent-death','271','273','276']) {

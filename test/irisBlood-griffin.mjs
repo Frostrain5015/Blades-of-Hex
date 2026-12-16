@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'vite';
-import { launchBrowser } from './lib/helpers.mjs';
+import { launchBrowser, skipGriffinPrologue } from './lib/helpers.mjs';
 
 const vite=await createServer({mode:'iris14-review',cacheDir:'.tmp-iris/vite-griffin',
     server:{port:0,host:'127.0.0.1',hmr:false},logLevel:'error'});
@@ -24,7 +24,7 @@ try {
         await ready();
     };
     await page.goto(url,{waitUntil:'domcontentloaded'});
-    await scene('griffin-gate').locator('.skip').click();
+    await skipGriffinPrologue(page);
     await ready();
     const setup=await page.evaluate(async()=>{
         const {gameState:s}=await import('/js/state.js');
@@ -340,7 +340,7 @@ try {
     }),['south',null,null]);
     console.log('✓ trapping both generals is still winnable with ordinary attacks; actual release preserves ordinary prison and route stays local');
     await page.goto(url,{waitUntil:'domcontentloaded'});
-    await scene('griffin-gate').locator('.skip').click();
+    await skipGriffinPrologue(page);
     await ready();
     const second=await page.evaluate(async()=>{
         const {gameState:s}=await import('/js/state.js');

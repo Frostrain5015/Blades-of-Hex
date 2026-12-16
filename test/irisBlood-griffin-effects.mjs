@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { createServer } from 'vite';
-import { launchBrowser } from './lib/helpers.mjs';
+import { launchBrowser, skipGriffinPrologue } from './lib/helpers.mjs';
 import { GRIFFIN_PERSONAL_SHIELD } from '../campaign/content/irisBlood/griffinGateRules.js';
 
 const root='.tmp-iris';
@@ -16,7 +16,7 @@ try {
     const errors=[];
     page.on('pageerror',error=>errors.push(error.message));
     await page.goto(vite.resolvedUrls.local[0]+'iris-blood?stage=iris-14');
-    await page.locator('.iris-theatre[data-scene="griffin-gate"] .skip').click();
+    await skipGriffinPrologue(page);
     const hud=page.locator('#campaignInfoBar > #griffinShieldHud');
     const varo=page.locator('#campaignInfoBar > #griffinBossHud');
     const hudMode=mode=>(mode==='open'?varo:hud).waitFor({state:'visible'});

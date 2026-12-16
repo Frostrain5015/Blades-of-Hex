@@ -1,7 +1,7 @@
 
 import assert from 'node:assert/strict';
 import { createServer } from 'vite';
-import { launchBrowser } from './lib/helpers.mjs';
+import { launchBrowser, skipGriffinPrologue } from './lib/helpers.mjs';
 import { GRIFFIN_PERSONAL_SHIELD } from '../campaign/content/irisBlood/griffinGateRules.js';
 
 const vite=await createServer({mode:'iris14-review',cacheDir:'.tmp-iris/vite-griffin-medal',server:{
@@ -18,7 +18,7 @@ try{
     await page.locator('#enter').click();
     await page.locator('.prebattle-medal[data-wear="14"]').click();
     await page.locator('[data-launch="iris-14"]').click();
-    await page.locator('.iris-theatre[data-scene="griffin-gate"] .skip').click();
+    await skipGriffinPrologue(page);
     await page.evaluate(async()=>{window.gState=(await import('/js/state.js')).gameState;});
     const calm=()=>page.waitForFunction(()=>!gState._campaignSequence&&!gState._campaignInputLock);
     await calm();

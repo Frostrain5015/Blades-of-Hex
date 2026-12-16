@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {createServer} from 'vite';
-import {launchBrowser} from './lib/helpers.mjs';
+import { launchBrowser, skipGriffinPrologue } from './lib/helpers.mjs';
 const server=await createServer({mode:'iris14-review',cacheDir:'.tmp-iris/vite-griffin-trim',server:{host:'127.0.0.1',port:0,hmr:false},logLevel:'error'});
 await server.listen();
 let browser;
@@ -11,7 +11,7 @@ try {
  await p.goto(server.resolvedUrls.local[0]+'iris-blood#14');
  await p.locator('#enter').click();
  await p.locator('[data-launch="iris-14"]').click();
- await p.locator('.iris-theatre[data-scene="griffin-gate"] .skip').click();
+ await skipGriffinPrologue(p);
  await p.waitForFunction(()=>!document.querySelector('.iris-theatre') && document.querySelector('#canvasStage')?.dataset.renderBackend);
  const info=await p.evaluate(async()=>{
   const {gameState:s}=await import('/js/state.js');

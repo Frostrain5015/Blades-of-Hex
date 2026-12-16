@@ -1,7 +1,7 @@
 
 import assert from 'node:assert/strict';
 import { createServer } from 'vite';
-import { launchBrowser } from './lib/helpers.mjs';
+import { launchBrowser, skipGriffinPrologue } from './lib/helpers.mjs';
 import {
     griffinBoard, griffinUnits, griffinObjectives, GRIFFIN_SITES, GRIFFIN_TOWER_SITES
 } from '../campaign/content/irisBlood/griffinGateMap.js';
@@ -68,7 +68,7 @@ try {
     await opening.waitFor();
     await page.mouse.move(4,4);
     await page.screenshot({path:'.tmp-iris/iris14-desktop-opening.png'});
-    await opening.locator('.skip').click();
+    await skipGriffinPrologue(page);
     await page.waitForFunction(()=>document.getElementById('gameWrapper').style.display!=='none' &&
         !document.querySelector('.iris-theatre'));
     assert.deepEqual(await page.evaluate(async()=>{
@@ -172,7 +172,7 @@ try {
     // An existing local test loadout must never be accepted as a proof of award.
     await released.evaluate(()=>sessionStorage.setItem('bladesOfHex.campaign.irisBlood.trial.iris-14','[14,17]'));
     await released.locator('[data-launch="iris-14"]').click();
-    await released.locator('.iris-theatre[data-scene="griffin-gate"] .skip').click();
+    await skipGriffinPrologue(released);
     const ready=()=>released.waitForFunction(()=>!document.querySelector('.iris-sequence-lock'));
     const cuts=async(...lines)=>{
         for(const line of lines)await released.locator('.iris-theatre[data-cut="'+line+'"] .next').click();

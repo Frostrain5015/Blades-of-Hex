@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'vite';
-import { launchBrowser } from './lib/helpers.mjs';
+import { launchBrowser, skipGriffinPrologue } from './lib/helpers.mjs';
 
 const vite=await createServer({mode:'iris14-review',cacheDir:'.tmp-iris/vite-griffin-dodge',
     server:{port:0,host:'127.0.0.1',hmr:false},logLevel:'error'});
@@ -13,7 +13,7 @@ try {
     const errors=[];
     page.on('pageerror',error=>{errors.push(error.message);console.error(error.message);});
     await page.goto(vite.resolvedUrls.local[0]+'iris-blood?stage=iris-14',{waitUntil:'domcontentloaded'});
-    await page.locator('.iris-theatre[data-scene="griffin-gate"] .skip').click();
+    await skipGriffinPrologue(page);
     await page.evaluate(async()=>{window.s=(await import('/js/state.js')).gameState;});
     await page.waitForFunction(()=>s._griffinGate?.closed&&!s._campaignSequence&&!s._campaignInputLock);
     await page.locator('#boardAirViewToggle').click({timeout:8000});

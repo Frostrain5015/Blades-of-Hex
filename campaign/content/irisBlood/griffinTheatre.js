@@ -2,16 +2,8 @@ import { createTheatreCurtain, playTheatre } from './theatre.js';
 import { griffinBattleLines, griffinScenes } from './griffinScript.js';
 import { delay } from './sequence.js';
 
-export async function playGriffinOpening(signal) {
-    let completed = false, skipped = false;
-    const lastCut = griffinScenes.opening.beats.at(-1)?.cut;
-    await playTheatre({
-        ...griffinScenes.opening,
-        signal,
-        onSkip: () => { skipped = true; },
-        onBeat: beat => { if (beat.cut === lastCut) completed = true; }
-    });
-    return completed && !skipped && !signal?.aborted;
+export function playGriffinOpening(signal) {
+    return playTheatre({ ...griffinScenes.opening, signal });
 }
 
 export function playGriffinBreach(signal) {

@@ -302,13 +302,10 @@ export function createGriffinGateFlow(state,api) {
     }
 
     async function opening() {
-        const watchedOpening=await playGriffinOpening(signal);
+        // The skip button belongs to the illustrated prologue, not the
+        // battlefield reveal that teaches the shield and Petra support.
+        await playGriffinOpening(signal);
         if (!fighting()) return;
-        if (!watchedOpening) {
-            // Universal skip lands in an already playable battle.
-            visible=true;sync('instant');
-            return;
-        }
         const home={...camera.home}, at=stage.boss?.tile;
         const travel=at && !quiet();
         try {

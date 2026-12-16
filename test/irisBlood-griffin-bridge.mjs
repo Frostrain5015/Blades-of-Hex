@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {createServer} from 'vite';
-import {launchBrowser} from './lib/helpers.mjs';
+import { launchBrowser, skipGriffinPrologue } from './lib/helpers.mjs';
 
 const vite=await createServer({mode:'iris14-review',cacheDir:'.tmp-iris/vite-griffin-bridge',
     server:{host:'127.0.0.1',port:0,hmr:false},logLevel:'error'});
@@ -15,7 +15,7 @@ try {
     const url=vite.resolvedUrls.local[0]+'iris-blood?stage=';
     async function enter14() {
         await page.goto(url+'iris-14',{waitUntil:'domcontentloaded'});
-        await page.locator('.iris-theatre[data-scene="griffin-gate"] .skip').click();
+        await skipGriffinPrologue(page);
         await page.waitForFunction(()=>!document.querySelector('.iris-sequence-lock'));
     }
     await enter14();

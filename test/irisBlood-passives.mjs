@@ -2,7 +2,7 @@
 // A medal's rule is permanent; the effects it triggers remain transient.
 import assert from 'node:assert/strict';
 import { createServer } from 'vite';
-import { launchBrowser } from './lib/helpers.mjs';
+import { launchBrowser, skipGriffinPrologue } from './lib/helpers.mjs';
 import { medals } from '../campaign/irisMedalData.js';
 import { IRIS_BLOOD_STORAGE_KEY } from '../campaign/content/irisBlood/chronicle.js';
 
@@ -25,8 +25,11 @@ try {
         await p.addInitScript(({key,ids})=>sessionStorage.setItem(key,JSON.stringify(ids)), {
             key:IRIS_BLOOD_STORAGE_KEY+'.trial.iris-'+stage, ids });
         await p.goto(vite.resolvedUrls.local[0]+'iris-blood?stage=iris-'+stage);
-        await p.locator('.iris-theatre .skip').click();
-        if(stage===16) for(let i=0;i<3;i++) await p.locator('.iris-theatre .next').click();
+        if(stage===14) await skipGriffinPrologue(p);
+        else {
+            await p.locator('.iris-theatre .skip').click();
+            for(let i=0;i<3;i++) await p.locator('.iris-theatre .next').click();
+        }
         await p.evaluate(async()=>{
             const {gameState:s}=await import('/js/state.js');
             const {showSelectionHudForTile}=await import('/js/input.js');
