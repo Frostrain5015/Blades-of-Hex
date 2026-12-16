@@ -620,6 +620,7 @@ export function updateUI() {
     updateStatsPanel();
     _updateWeatherUI();
     if (typeof _onUIUpdate === 'function') _onUIUpdate();
+    emit('client:uiUpdated');
 }
 
 let _prevWeather = 'clear';

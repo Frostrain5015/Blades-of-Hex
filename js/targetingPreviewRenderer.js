@@ -1234,10 +1234,7 @@ export function buildSniperCorridor(strike, size) {
     };
 }
 
-export function drawSniperCorridor(ctx, corridor, time = 0) {
-    const { cells, contours, hits, start, end, ux, uy, size } = corridor;
-    ctx.save();
-    ctx.shadowBlur = 0;
+function drawSniperGuideWash(ctx, { cells, contours, size }, time) {
     // Paint the moving wash in three batches. The perimeter only follows exposed edges.
     const buckets = [[], [], []];
     for (const [i, points] of cells.entries()) {
@@ -1260,7 +1257,13 @@ export function drawSniperCorridor(ctx, corridor, time = 0) {
     ctx.strokeStyle = 'rgba(255,153,71,.86)';
     ctx.lineWidth = size * 0.055;
     ctx.stroke();
+}
 
+export function drawSniperCorridor(ctx, corridor, time = 0, areaShown = false) {
+    const { hits, start, end, ux, uy, size } = corridor;
+    ctx.save();
+    ctx.shadowBlur = 0;
+    if (!areaShown) drawSniperGuideWash(ctx, corridor, time);
     ctx.beginPath();
     ctx.moveTo(start.x, start.y);
     ctx.lineTo(end.x, end.y);

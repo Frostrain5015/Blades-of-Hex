@@ -79,10 +79,11 @@ test('embarked transport state and four-point speed cap survive snapshot restore
     const match = setupState([land, water]);
     const transport = new Unit('cavalry', match.factions.player1, water, false, 501, null, { isEmbarked: true });
     transport.remainingMP = 4;
-    transport._transportTransitionedThisTurn = true;
     const snapshot = serializeMatchState(match);
-    assert.equal(snapshot.tiles.find(entry => entry.q === 1).unit.isEmbarked, true);
-    assert.equal(snapshot.tiles.find(entry => entry.q === 1).unit.transportTransitionedThisTurn, true);
+    const savedTransport=snapshot.tiles.find(entry=>entry.q===1).unit;
+    assert.equal(savedTransport.isEmbarked,true);
+    assert.equal(Object.hasOwn(savedTransport,'transportTransitionedThisTurn'),false);
+    savedTransport.transportTransitionedThisTurn=true; // stale clients/replays must not revive the lock
 
     const restored = createMatchState();
     restoreMatchState(restored, snapshot, {
@@ -95,7 +96,7 @@ test('embarked transport state and four-point speed cap survive snapshot restore
     assert.equal(restoredTransport.isEmbarked, true);
     assert.equal(restoredTransport.getEffectiveSpeed(), 4);
     assert.equal(restoredTransport.remainingMP, 4);
-    assert.equal(restoredTransport._transportTransitionedThisTurn, true);
+    assert.equal(Object.hasOwn(restoredTransport,'_transportTransitionedThisTurn'),false);
 });
 
 test('transport locks attack to 20 before retained commander percentage and locks range to one', () => {
@@ -137,17 +138,14 @@ test('deep-water transport uses minus fifty percent base defense and may assault
         '正处于深水地块，攻击力下降至20，防御力下降至-50%');
 });
 
-test('landing transition blocks attacks and counters for the transition turn', () => {
-    const water = tile(0, 0, 'shallowWater');
-    const enemyWater = tile(1, 0, 'deepWater');
-    const state = setupState([water, enemyWater]);
-    const transport = new Unit('archer', state.factions.player1, water, false, 602, null, {
-        isEmbarked: true,
-        transitionedThisTurn: true
-    });
-    const enemy = new Unit('warship', state.factions.player2, enemyWater);
-
-    assert.deepEqual(transport.calculateCounterDamage(enemy), { dmg: 0, isCrit: false });
+test('ground units may counter as soon as they land, including old saved transport metadata', () => {
+    const coast = tile(0, 0);
+    const water = tile(1, 0, 'deepWater');
+    const state = setupState([coast,water]);
+    const landed = new Unit('archer',state.factions.player1,coast,false,602,null,{transitionedThisTurn:true});
+    const enemy = new Unit('warship',state.factions.player2,water);
+    assert.ok(landed.calculateCounterDamage(enemy).dmg>0);
+    assert.equal(landed.calculateCounterDamage(enemy).dmg,0,'the ordinary counter limit still applies');
 });
 
 test('primed martyr cannot embark', () => {

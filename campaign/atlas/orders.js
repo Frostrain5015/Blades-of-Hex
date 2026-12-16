@@ -34,7 +34,9 @@ function contains(points,x,y){
  return active
 }
 // 只绘本关的部队。编队首位为统领，跨越断点或超出会合距离的队伍独立挂旗。
-const worldExits={'10M':[927,432],'10N':[820,467]};
+const worldExits={'10M':[855,407],'10N':[960,418]};
+const isRoute=mark=>['move','attack','retreat','bombard'].includes(mark);
+const openArrow=mark=>mark==='retreat'||mark==='bombard';
 function deployment(){
  if(closed(selection))return [];
  const q=m(),[cx,cy]=here().xy,units=[],groups=[];
@@ -73,7 +75,7 @@ const defenseShapes={
   2:[[684,504],[729,471],[779,483],[803,520],[770,566],[699,555]],
   13:[[373,634],[401,537],[487,589],[538,652],[492,691],[416,686]],
   9:[[590,419],[646,383],[708,361],[766,381],[787,419],[758,451],[691,430],[621,449]],
-  10:[[708,393],[736,368],[802,390],[786,448],[721,433]],
+  10:[[565,340],[637,344],[695,382],[677,432],[597,437],[548,398]],
   11:[[696,584],[783,557],[854,574],[842,607],[825,646],[725,641]],
   14:[[388,402],[438,374],[546,379],[571,448],[527,504],[413,493]],
   15:[[403,412],[448,383],[531,398],[523,459],[456,492],[418,475]],
@@ -83,7 +85,7 @@ const defenseShapes={
   2:[[263,576],[373,541],[484,547],[532,610],[478,697],[313,695]],
   5:[[773,282],[822,198],[932,229],[953,327],[901,392],[802,368]],
   9:[[363,180],[568,103],[753,174],[772,333],[631,394],[423,369]],
-  10:[[557,190],[680,178],[748,223],[750,351],[659,406],[557,367]],
+  10:[[510,205],[639,174],[704,212],[719,308],[672,378],[538,369],[493,296]],
   14:[[245,398],[262,249],[427,151],[672,116],[922,171],[987,375],[951,498],[742,481],[597,531],[395,484],[332,414]],
   15:[[393,237],[471,132],[672,110],[805,154],[780,276],[690,315],[529,305]],
   16:[[477,130],[644,105],[763,150],[718,246],[501,252]]
@@ -91,8 +93,8 @@ const defenseShapes={
 };
 // 每段按行进顺序的左法向绘齿。单向阻击只画接触面。
 const fronts={
- world:{4:[[978,372,954,381,942,400,941,424,951,443,968,453]],7:[[627,106,604,116,591,136,591,158,603,177,619,185]],10:[[687,360,676,384,685,405],[649,472,678,485,703,478]],12:[[640,632,647,610,644,590,631,571,610,562]]},
- local:{4:[[292,335,269,392,276,466,301,493]],10:[[509,174,473,207,469,255],[494,380,519,394,544,392]],15:[[579,360,560,385,552,413,563,436,576,446],[650,464,675,440,681,410,675,384,655,361],[898,554,911,573,911,596]]}
+ world:{4:[[978,372,954,381,942,400,941,424,951,443,968,453]],7:[[627,106,604,116,591,136,591,158,603,177,619,185]],12:[[640,632,647,610,644,590,631,571,610,562]]},
+ local:{4:[[292,335,269,392,276,466,301,493]],15:[[579,360,560,385,552,413,563,436,576,446],[650,464,675,440,681,410,675,384,655,361],[898,554,911,573,911,596]]}
 };
 function contactLine(unit){
  const lines=(local?fronts.local:fronts.world)[selection];
@@ -150,7 +152,6 @@ function march(id){
  const key=selection+id;
  if(local){
   switch(key){
-   case '10M':return [687,314,769,394,870,338];
    case '5M':return [426,353,584,311,700,338];
    case '5N':return [434,544,523,521];
   }
@@ -231,8 +232,8 @@ const approaches={
   '4M':[927,405,872,396,899,397],'5M':[951,416,891,394,921,395],
   '7M':[578,146,509,122,541,127],
   '9D':[575,414,446,399,519,431],'9R':[658,462,589,487,621,455],
-  '10D':[647,385,532,338,586,395],'10R':[665,505,585,567,635,524],
-  '10M':[897,447,799,394,829,461],
+  '10W':[531,374,448,340,485,354],'10R':[618,458,536,556,572,504],
+  '10M':[833,399,677,426,767,438],
   '11C':[874,586,981,564,925,605],'11M':[848,640,913,654,875,652],
   '12M':[648,567,739,524,688,536],'12C':[661,621,702,661,682,644],
   '14W':[414,370,369,260,358,312],'14E':[578,416,677,384,618,405],'14C':[503,513,532,536,518,524],
@@ -249,7 +250,8 @@ const approaches={
   '2P':[521,613,730,650,614,633],
   '4M':[246,414,144,474,185,422],
   '9D':[357,239,195,154,271,199],'9R':[608,420,599,576,611,476],
-  '10D':[447,216,304,128,363,193],'10R':[590,422,593,581,607,487],
+  '10W':[481,271,363,261,424,261],'10R':[577,408,497,578,582,506],
+  '10M':[934,373,714,379,853,362],
   '14W':[387,161,319,105,365,120],'14E':[992,321,1083,283,1033,312],'14C':[525,510,407,637,537,604],
   '15W':[407,256,257,215,313,252],'15C':[564,478,519,607,521,524],
   '16M':[604,265,580,314,599,286],
@@ -258,7 +260,7 @@ const approaches={
  }
 };
 function route({x,y,side,target,mark,id,base},tracks){
- if(!['move','attack','retreat'].includes(mark))return '';
+ if(!isRoute(mark))return '';
  const [tx,ty]=target,attack=mark==='attack',key=selection+id;
  const plan=(local?approaches.local:approaches.world)[key];
  const via=plan?plan.slice(2):march(id);
@@ -274,9 +276,12 @@ function route({x,y,side,target,mark,id,base},tracks){
   const exposed=Math.max(0,path.at(-1).s-base);
   base=Math.min(base,6+exposed*.105);
   tracks.push({path,mark,id,base});
-  if(mark==='retreat'){
+  if(openArrow(mark)){
    const {shaft,head}=withdrawal(path),color=houses[side][1];
-   return '<g data-source="'+id+'" data-sign="retreat" transform="translate('+x+' '+y+')"><path d="'+shaft+'" stroke="'+color+'" fill="none" stroke-width="5.5" stroke-dasharray="14 8" stroke-linecap="round"/><path transform="'+head+'" d="M0 0L-26 -11L-21 0L-26 11Z" fill="'+color+'"/></g>'
+   // 虚线紫箭表示隔河炮击，不把南岸部队画成从断桥渡河。红虚线仍为撤退。
+   const salvo=mark==='bombard';
+   const tip=salvo?'M-22 -10L0 0L-22 10':'M0 0L-26 -11L-21 0L-26 11Z';
+   return '<g data-source="'+id+'" data-sign="'+mark+'" transform="translate('+x+' '+y+')"><path d="'+shaft+'" stroke="'+color+'" fill="none" stroke-width="'+(salvo?5:5.5)+'" stroke-dasharray="'+(salvo?'3 10':'14 8')+'" stroke-linecap="round"/><path transform="'+head+'" d="'+tip+'" '+(salvo?'fill="none" stroke="'+color+'" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"':'fill="'+color+'"')+'/></g>'
   }
   const ink='ink-'+orderRevision+'-'+id,color=houses[side][1];
   const gradient='<linearGradient id="'+ink+'" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="'+dx+'" y2="'+dy+'"><stop stop-color="'+color+'" stop-opacity=".18"/><stop offset=".86" stop-color="'+color+'"/></linearGradient>';
@@ -310,7 +315,7 @@ function formation(animate){
  if(marks)layer.insertAdjacentHTML('afterbegin',svg(marks));
  positionStandards(layer,units,bounds,areas);
  // 旗帜避让完成后按实际旗面中心重算无头像部队的路径。
- if(marks&&units.some(u=>!people[u.id]&&['move','attack','retreat'].includes(u.mark))){
+ if(marks&&units.some(u=>!people[u.id]&&isRoute(u.mark))){
   for(const u of units.filter(u=>!people[u.id])){
    const flag=layer.querySelector('.banner[data-command="'+u.command+'"]').getBoundingClientRect();
    u.x=(flag.left+flag.width/2-bounds.left)*1200/bounds.width;u.y=(flag.top+flag.height/2-bounds.top)*840/bounds.height
@@ -348,7 +353,7 @@ function positionStandards(layer,units,box,areas){
   const distance=Math.hypot(tx-cx,ty-cy)||1;
   let px=cx+(tx-cx)*Math.min(.5,w*.8/distance),py=cy+(ty-cy)*Math.min(.5,w*.8/distance);
   const guard=group.find(u=>u.mark==='defend');
-  const origin=group.find(u=>!people[u.id]&&['move','attack','retreat'].includes(u.mark));
+  const origin=group.find(u=>!people[u.id]&&isRoute(u.mark));
   if(origin){
    [px,py]=toScreen([origin.x,origin.y])
   }
@@ -450,7 +455,7 @@ function drawTrack(track,time){
  if(distance<23&&t<1)return;
  const section=t===1?path:partialTrack(path,distance);
  node.style.opacity=t===1?'':Math.min(1,(distance-23)/17);
- if(mark==='retreat'){
+ if(openArrow(mark)){
   const {shaft,head}=withdrawal(section);
   node.children[0].setAttribute('d',shaft);
   node.children[1].setAttribute('transform',head)

@@ -97,7 +97,7 @@ export function getGuerrillaConcealmentReason(unit, state) {
     if (unit._guerrillaHiddenThroughRound != null) return '隐匿生效中';
     if ((unit._guerrillaReadyRound || 0) > getRoundIndex(state)) return '冷却1回合';
     if (unit._imprisoned) return '被禁锢';
-    if (!unit.canAct || unit.isNewRecruit || unit.isEmbarked || unit._transportTransitionedThisTurn
+    if (!unit.canAct || unit.isNewRecruit || unit.isEmbarked
         || unit._campaignCanAct === false || unit.hp <= 0 || unit.morale === 0) return '本回合无法行动';
     if (!(unit.remainingMP >= GUERRILLA_CONCEALMENT_CONFIG.movementCost)) return `行动力不足（需${GUERRILLA_CONCEALMENT_CONFIG.movementCost}点）`;
     return '';

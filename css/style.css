@@ -91,6 +91,15 @@ html[data-iris-stage="iris-01"] body:has(.iris-theatre) #opponentTurnBanner { di
     .drill-tip button { top:0 }
 }
 
+/* The old baggage camp stays beneath the UI and the Yser battlefield. */
+html[data-iris-stage="iris-10"] body {
+    background-color:#171820;
+    background-image:linear-gradient(115deg,rgba(20,20,26,.76),rgba(15,16,24,.92)),url("../img/campaign/iris-blood/iris-ford-dawn.webp");
+    background-position:center;
+}
+html[data-iris-stage="iris-10"] #commandPanel .cmd-section:has(#recruitSectionLabel) { display:none }
+html[data-iris-stage="iris-10"] body:has(.iris-theatre) #opponentTurnBanner { display:none }
+
 /* The streets of Akros stay behind the controls; the battlefield itself is borderless. */
 html[data-iris-stage="iris-14"] body {
     background-color: #171a22;

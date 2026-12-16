@@ -177,7 +177,7 @@ When regular ground units (`speed > 0`, excluding Drones) move onto water, they 
 - **Combat drop**: Base Attack drops to **`20`**, Range locks to **`1`**.
 - **Defense penalty**: **`-25%`** in shallow water and **`-50%`** in **deep water**!
 - **Beach Embark Drain**: Stepping onto water from an open beach **drains all remaining movement** for the turn; embarking directly from a friendly **Port** waives the drain.
-- **Landing Lock**: Units that disembark onto land cannot attack or counterattack during that transition turn.
+- **Landing**: Disembarking preserves normal attack and counterattack eligibility. Movement costs, transport combat rules, and all other action restrictions still apply.
 - US **Marines** (`amphibious`) are the sole ground unit exempt from water stat drops and the `-50%` naval penalty.
 
 ### Submarines & Ports

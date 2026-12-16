@@ -280,7 +280,10 @@ export function buildUnitEffectItems(unit, gameState) {
         });
     }
 
-    if (hasWatcherMark(gameState,unit)) items.push({
+    if (hasWatcherMark(gameState,unit)) items.push(gameState._royalWatcher.stance ? {
+        key:'campaign:watcher-mark', icon:'🎯', label:'守望标记', desc:'防御力降低'+percent(WATCHER_DEFENSE_REDUCTION),
+        color:'#d2ad76', iconFont:EMOJI_FONT_STACK, kind:'effect'
+    } : {
         key:'campaign:watcher-mark', icon:MORALE_CONFIG[1].badgeIcon, label:'鸢尾花的诅咒',
         desc:'行动力上限-'+WATCHER_MOVEMENT_REDUCTION+'，防御力降低'+percent(WATCHER_DEFENSE_REDUCTION),
         color:MORALE_CONFIG[1].color, iconFont:EMOJI_FONT_STACK, kind:'effect'

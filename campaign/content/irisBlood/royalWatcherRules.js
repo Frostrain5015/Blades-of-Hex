@@ -10,9 +10,10 @@ function onBoard(state,unit) {
     return !!(tile && tile.unit===unit && state.tileMap.get(tile.q+','+tile.r)===tile);
 }
 
-export function createRoyalWatcherRules(state,adrian,enabled=()=>true) {
+export function createRoyalWatcherRules(state,adrian,enabled=()=>true,{stance=false}={}) {
     const crown=adrian.camp;
-    let target=null, usedTurn=null;
+    let target=null, usedTurn=null, toggledTurn=null, watching=!stance;
+    const normalAttack=adrian._campaignCanAttack, normalCounter=adrian._campaignNoCounter;
     const validSource=()=>enabled() && !state.gameOver && onBoard(state,adrian) && adrian.hp>0
         && adrian.camp===crown && adrian.morale>0 && !adrian._imprisoned && !adrian._irisLock
         && adrian._campaignCanAct!==false && !adrian._campaignHidden && !adrian._irisRegencyCamp;
@@ -20,36 +21,54 @@ export function createRoyalWatcherRules(state,adrian,enabled=()=>true) {
         && !unit._constructionScaffold && !unit._engineerScaffold && onBoard(state,unit)
         && isHostile(state,crown,unit.camp)
         && !(unit._irisRegencyCamp && isFriendly(state,crown,unit._irisRegencyCamp))
-        && hexDistance(adrian.tile,unit.tile)<=WATCHER_RANGE
+        && hexDistance(adrian.tile,unit.tile)<=(stance ? adrian.getEffectiveRange() : WATCHER_RANGE)
         && isTileVisible(unit.tile,crown,state) && isUnitVisibleToCamp(unit,crown,state));
     // The watch is independent of Edict and movement, but still only a Crown-turn skill.
-    const canAim=()=>validSource() && state.currentCamp===crown && !adrian.isNewRecruit
+    const actionOpen=()=>validSource() && state.currentCamp===crown && !adrian.isNewRecruit
         && !state._campaignSequence && !state._campaignInputLock && !state.cardTargeting
-        && usedTurn!==state.turnCounter;
+        && usedTurn!==state.turnCounter && (!stance || adrian.canAct);
+    const canAim=()=>watching && actionOpen();
+    const canToggle=()=>stance && actionOpen() && toggledTurn!==state.turnCounter;
     const canMark=unit=>canAim() && validTarget(unit) && currentTarget()!==unit;
 
     function clear() {
-        if(target) setWatcherMovement(target,false);
+        if(target&&!stance) setWatcherMovement(target,false);
         target=null;
     }
 
     function currentTarget() {
         // Read through live tile/ownership/control. Also drops the stored
         // link when checked, so returning to range does not restore it.
-        if (target && (!validSource() || !validTarget(target))) clear();
+        if (target && (!watching || !validSource() || !validTarget(target))) clear();
         return target;
     }
     return {
-        unit:adrian, currentTarget, canAim, canMark,
+        unit:adrian, currentTarget, canAim, canMark, stance, watching:()=>watching, canToggle,
+        noteAttack(){if(stance)usedTurn=state.turnCounter;},
+        toggle(){
+            if(!canToggle())return false;
+            watching=!watching;
+            toggledTurn=state.turnCounter;
+            adrian._campaignCanAttack=watching?false:normalAttack;
+            adrian._campaignNoCounter=watching?true:normalCounter;
+            if(!watching)clear();
+            return true;
+        },
         marked:unit=>!!(unit && target===unit && currentTarget()===unit),
         mark(unit) {
             if(!canMark(unit))return false;
             clear();
             target=unit;
-            setWatcherMovement(unit,true);
+            if(stance) {
+                adrian.canAct=false;adrian.remainingMP=0;adrian._specializationAttackSpent=true;
+            } else setWatcherMovement(unit,true);
             usedTurn=state.turnCounter;
             return true;
         },
-        clear
+        clear,
+        dispose(){
+            clear();
+            if(stance) {adrian._campaignCanAttack=normalAttack;adrian._campaignNoCounter=normalCounter;}
+        }
     };
 }

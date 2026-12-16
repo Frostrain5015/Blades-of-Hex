@@ -233,7 +233,7 @@ try {
         await released.waitForURL(url=>url.pathname==='/iris-blood'&&!url.search);
         assert.equal(await released.locator('#gameCanvas').count(),0);
     }
-    assert.equal(await released.locator('.titles h2').textContent(),'王冠之重','after a recorded Stage 14 clear, Stage 16 is next');
+    assert.equal(await released.locator('.titles h2').textContent(),'花与剑','a Stage 14 clear does not skip the unbeaten first chapter');
     await released.goto(live+'iris-blood#14');
     await released.reload(); // A hash-only navigation does not reinitialize the atlas.
     await released.locator('#enter').click();

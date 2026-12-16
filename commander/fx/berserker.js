@@ -55,37 +55,106 @@ function drawPreview(c) {
         ? s.chainAttackPlans?.get(target) : s.attackableTiles.includes(target) ? u.tile : null;
     if (!origin) return;
     c.save();
-    c.textAlign = 'center';
-    c.textBaseline = 'middle';
-    c.font = 'bold 11px system-ui';
     c.lineJoin = 'round';
-    for (const {tile,unit,pool,multiplier} of [
+    for (const {tile,unit,pool} of [
         ...qixueTargets(s,u,origin,target), ...qixueStructureTargets(s,u,origin,target)
     ]) {
         if (unit ? !isUnitVisibleToCamp(unit,viewer,s)||campaignProtected(s,tile,unit)
             : !isTileVisible(tile,viewer,s)||campaignProtected(s,tile)||campaignProtected(s,pool)) continue;
         drawHexagonOutline(c, tile.x, tile.y, HEX_SIZE - 2, '#ff715dcc', 2);
-        const label = Math.round(multiplier * 100) + '%', y = tile.y + HEX_SIZE * .68;
-        c.strokeStyle = '#380915';
-        c.lineWidth = 3;
-        c.strokeText(label, tile.x, y);
-        c.fillStyle = '#ffe4ba';
-        c.fillText(label, tile.x, y);
+    }
+    c.restore();
+}
+
+// 刀锋移动 248ms；命中时只让刀面顿一下，不暂停棋盘、粒子或伤害结算。
+// 命中时刻取下方二次缓出的反函数。沿用攻击包，不重查可能已被移走的单位。
+const sweepMs = 248, holdMs = 32;
+function slashContacts(e, angle) {
+    const hits = [];
+    if (!e.isCitySiege && (e.qixueHpDamage ?? e.attackDmg) > 0) {
+        hits.push({ x: 0, y: 0, dir: angle, at: 0, isCrit: e.isCrit });
+    }
+    for (const hit of e.berserkerSplash || []) {
+        if (hit.dodged || !((hit.hpDamage ?? hit.dmg) > 0) || !Number.isFinite(hit.x + hit.y)) continue;
+        const x = hit.x - e.x, y = hit.y - e.y;
+        const dir = Math.atan2(y, x), a = dir - angle;
+        const fraction = Math.min(1, Math.max(0, .5 + Math.atan2(Math.sin(a), Math.cos(a)) / (2 * arc)));
+        hits.push({ x, y, dir, at: sweepMs * (1 - Math.sqrt(1 - fraction)),
+            isCrit: hit.isCrit, structure: hit.structure });
+    }
+    // 尽量在首个扫中的敌军处顿刃；只有主击时，跟随棋子突进到顶的瞬间。
+    const holdAt = Math.min(...hits.map(h => h.at > 1 ? h.at : 36));
+    for (const hit of hits) if (hit.at > holdAt) hit.at += holdMs;
+    return { hits, holdAt };
+}
+
+// 细长的朱红碎芒混几颗短粒，沿刃面朝外散开。局部坐标跟随棋盘缩放；
+// 固定弧度、距离和长宽，回放不抽取随机数，也不往全局粒子队列塞延时器。
+const flecks = [
+    [-1.22, 19, 2, 1.2], [-.87, 31, 7, 1.6], [-.55, 24, 4, 1.4],
+    [-.36, 34, 2, 1.1], [-.14, 40, 10, 2], [.19, 28, 5, 1.7],
+    [.47, 36, 3, 1.3], [.71, 30, 8, 1.4], [1.08, 22, 3, 1.2]
+].map(([a, radius, len, width]) => [Math.cos(a), Math.sin(a), radius, len, width]);
+
+function drawContact(c, hit, age, still) {
+    if (age < 0 || age >= 200) return;
+    const p = age / 200;
+    c.save();
+    c.translate(hit.x, hit.y);
+    c.rotate(hit.dir + .32);
+    if (!still && !hit.structure) {
+        const lift = 1 - (1 - p) ** 2;
+        c.save();
+        c.globalAlpha *= Math.min(1, 2 * (1 - p));
+        c.strokeStyle = '#81051b';
+        c.lineWidth = 1;
+        c.fillStyle = '#ff1934';
+        c.beginPath();
+        for (const [dx, dy, radius, len, width] of flecks) {
+            const r = 4 + radius * lift, trail = len * (1 - .68 * p);
+            const x = dx * r, y = dy * r, w = width * (1 - .55 * p);
+            c.moveTo(x - dx * trail, y - dy * trail);
+            c.lineTo(x - dy * w, y + dx * w);
+            c.lineTo(x + dx * w, y + dy * w);
+            c.lineTo(x + dy * w, y - dx * w);
+            c.closePath();
+        }
+        c.stroke();
+        c.fill();
+        c.restore();
+    }
+    // 先窄白切口，再让飞屑露出来。结构只显示切口，减弱动态时保留静态刀痕。
+    const strength = still ? 1 : Math.max(0, 1 - age / 108);
+    if (strength > 0) {
+        const size = (hit.isCrit ? 16 : 12) * (.6 + .4 * strength);
+        c.globalAlpha *= strength;
+        c.beginPath();
+        c.moveTo(-size, 0);
+        c.lineTo(1, -2.6);
+        c.lineTo(size + 4, 0);
+        c.lineTo(1, 2.6);
+        c.closePath();
+        c.fillStyle = '#fff4c9';
+        c.strokeStyle = '#bc1d24';
+        c.lineWidth = 1.3;
+        c.stroke();
+        c.fill();
     }
     c.restore();
 }
 
 // 以目标为圆心的 240° 刀锋恰好掠过五个邻格的中心。刀面从近侧
 // 缺口处的出刀点张开，缺口始终对着攻击来源（远攻也只斩目标附近）。
-function drawSlash(c, e, p) {
-    const sweep = e.still ? 1 : 1 - Math.pow(1 - Math.min(1, p / .59), 2);
+function drawSlash(c, e, p, elapsed) {
+    const travel = elapsed - Math.max(0, Math.min(holdMs, elapsed - e.holdAt));
+    const sweep = e.still ? 1 : 1 - Math.pow(1 - Math.min(1, travel / sweepMs), 2);
     const head = -arc + 2 * arc * sweep;
     const opacity = 1 - Math.max(0, (p - .55) / .45);
-    const radius = step * (e.still ? 1 : .98 + .10 * p);
+    const radius = step * (e.still ? 1 : .98 + .10 * travel / 480);
     c.save();
     c.translate(e.x, e.y);
-    c.globalAlpha *= opacity;
     c.save();
+    c.globalAlpha *= opacity;
     c.rotate(e.angle);
     const shade = c.createRadialGradient(0, 0, 0, 0, 0, radius + 7);
     shade.addColorStop(0, '#ff844a2b');
@@ -125,28 +194,8 @@ function drawSlash(c, e, p) {
     }
     c.restore();
 
-    // 仅真实命中的单位显示刀口，无单位/友军格不生成命中反馈。
-    for (const hit of e.hits) {
-        const dx = hit.x - e.x, dy = hit.y - e.y;
-        const a = Math.atan2(dy, dx) - e.angle;
-        if (!e.still && Math.atan2(Math.sin(a), Math.cos(a)) > head + .01) continue;
-        const size = hit.isCrit ? 13 : 9;
-        c.save();
-        c.translate(dx, dy);
-        c.rotate(Math.atan2(dy, dx) + .43);
-        c.beginPath();
-        c.moveTo(-size, 0);
-        c.lineTo(1, -2.6);
-        c.lineTo(size + 4, 0);
-        c.lineTo(1, 2.6);
-        c.closePath();
-        c.fillStyle = '#fff4c9';
-        c.strokeStyle = '#bc1d24';
-        c.lineWidth = 1.3;
-        c.stroke();
-        c.fill();
-        c.restore();
-    }
+    if (e.still) c.globalAlpha *= opacity;
+    for (const hit of e.hits) drawContact(c, hit, e.still ? 0 : elapsed - hit.at, e.still);
     c.restore();
 }
 
@@ -162,22 +211,23 @@ export function register() {
         if (!Number.isFinite(angle + e.x + e.y)) return;
         spawnCommanderSkillEffect(e.fromX ?? e.x, e.fromY ?? e.y, '🩸', '泣血');
         slashes.push({
-            x: e.x, y: e.y, isCrit: e.isCrit, angle, hits: e.berserkerSplash || [],
+            x: e.x, y: e.y, isCrit: e.isCrit, angle, ...slashContacts(e, angle),
+            splash: e.berserkerSplash?.length, siege: e.isCitySiege,
             start: performance.now() + (e.qixueImpactMs || 0), still: quiet(), struck: false
         });
     });
     registerFxLayer('combatFx', (c, now) => {
         for (let i = slashes.length - 1; i >= 0; --i) {
             const e = slashes[i];
-            const p = (now - e.start) / (e.still ? 340 : 480);
+            const elapsed = now - e.start, p = elapsed / (e.still ? 340 : 480);
             if (p < 0) continue;
             if (p >= 1) { slashes.splice(i, 1); continue; }
             if (!e.struck) {
                 e.struck = true;
-                if (e.hits.length) playSound('explosion');
-                if (!e.still) triggerScreenShake(8, 260);
+                if (e.splash) playSound('explosion');
+                if (!e.still && (e.siege || e.hits.length)) triggerScreenShake(8, 260);
             }
-            drawSlash(c, e, p);
+            drawSlash(c, e, p, elapsed);
         }
     });
 }

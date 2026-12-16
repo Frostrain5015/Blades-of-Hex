@@ -66,15 +66,6 @@ export function areCommanderMechanicsSuppressed(unit) {
     return unit?.isEmbarked === true && isEmbarkableLandUnit(unit);
 }
 
-/** An explicit second action lets a landed unit attack without bypassing
- * transport restrictions, terrain rules or other control effects. */
-export function clearLandingAttackLock(unit) {
-    if (!unit?._transportTransitionedThisTurn || unit.isEmbarked || !isEmbarkableLandUnit(unit)
-        || !unit.tile || !isLandTravelTile(unit.tile)) return false;
-    unit._transportTransitionedThisTurn = false;
-    return true;
-}
-
 export function getUnitCombatRange(unit) {
     if (unit?.isEmbarked === true && isEmbarkableLandUnit(unit)) return TRANSPORT_RULES.range;
     return Math.max(1, (Number(unit?.config?.range) || 1) + (Number(unit?._rankPanelRangeBonus) || 0));

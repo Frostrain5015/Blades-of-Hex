@@ -480,9 +480,9 @@ test('Imperator stages a safe landing, then uses ranged fire to hand the city to
 
     relocate(water[3], true);
     const approaching = planTactics(turn(), strategy, context);
-    assert.ok(!approaching.some(action => action.type === 'siegeCityAttack'), '登陆当回合仍无法接城');
+    assert.ok(!approaching.some(action => action.type === 'siegeCityAttack'), '抵岸前不会提前结算接城');
     const landing = approaching.find(action => action.type === 'move' && action.unitId === cavalry.id);
-    assert.deepEqual(landing, { type: 'move', unitId: cavalry.id, tileQ: shore.q, tileR: shore.r, autoAttack: false });
+    assert.deepEqual(landing, { type: 'move', unitId: cavalry.id, tileQ: shore.q, tileR: shore.r, autoAttack: true });
 
     relocate(closeShore, false);
     const breach = planTactics(turn(), strategy, context).filter(action => action.type === 'siegeCityAttack');

@@ -1,6 +1,6 @@
 import { getUndergroundIntelligenceStatus } from '../rules/undergroundIntelligence.js';
 import { CULTURE_STRIKES, cultureStrikeCooldown, cultureStrikeUnavailable, hasCultureStrikeTarget } from '../rules/cultureStrike.js';
-import { HEX_SIZE, canvas, cardCanvas, settings, saveSettings, MORALE_CONFIG, TERRAIN_CONFIG, FORTIFICATION_CONFIG, LOGICAL_W, LOGICAL_H, WEATHER_CONFIG, TACTICAL_CARD_CONFIG, CARD_SYSTEM_CONFIG, UNIT_CONFIG, COLONEL_CARDS, COLONEL_CARD_GOLD, getCardMeta, getRoundIndex, getFactionCount, getFlagColors, hexDistance } from './config.js';
+import { HEX_SIZE, canvas, cardCanvas, invalidateBoard, settings, saveSettings, MORALE_CONFIG, TERRAIN_CONFIG, FORTIFICATION_CONFIG, LOGICAL_W, LOGICAL_H, WEATHER_CONFIG, TACTICAL_CARD_CONFIG, CARD_SYSTEM_CONFIG, UNIT_CONFIG, COLONEL_CARDS, COLONEL_CARD_GOLD, getCardMeta, getRoundIndex, getFactionCount, getFlagColors, hexDistance } from './config.js';
 import { allCommanders as COMMANDER_CONFIG } from '../commander/index.js';
 import { getCommander, getCommanderDefenseBonus, getCommanderAuraDefenseBonus, getEffectiveWeather } from './commanderInterface.js';
 import { buildUnitEffectItems } from './effectItems.js';
@@ -18,7 +18,7 @@ import { isMechanicEnabled } from '../rules/mechanics.js';
 import { applyWatcherDefense } from '../rules/campaignCombat.js';
 import { getCityDefenseBonus, getCityPoolTile, getCannonSiegeDamageBonus, isCityDisabled, isSiegeableCityTile } from '../rules/citySiege.js';
 import {
-    getMovableTiles, getAttackableTiles, refreshChainAttackPlans,
+    getMovableTiles, getAttackableTiles, refreshChainAttackPlans, refreshUnitActionRanges,
     moveUnit, attackUnit, attackCityTile, recruitUnit, endTurn,
     executeTacticalCard, executeDroneDeploy, executeDroneSuicide, executeEngineerTrench, executeEngineerFlak, executeEngineerBunkerConstruction,
     executeConstructionAt, executeFieldConstruction, executeBunkerConstruction, executeAirfieldConstruction, executeFieldRepair, executeAirCommand, executeCultureStrike, executeHeavyCannonStance, executeRiverGateSwitch,
@@ -535,6 +535,12 @@ function _collectBoardActions(unit, tile = null) {
 
     const campaignAction = gameState._campaignCombat?.skill?.action(unit);
     if (campaignAction) actions.push(campaignAction);
+    const watcher = gameState._royalWatcher;
+    if(watcher?.stance && watcher.unit===unit) {
+        const active=watcher.watching();
+        actions.push({kind:'watcherStance',key:'campaign:watcher-stance',buttonId:'boardRoyalStance',unitId:unit.id,
+            icon:'🎯',label:active?'切回突击':'守望者',theme:'specialization',active,canUse:watcher.canToggle()});
+    }
     const isControllable = _isLocalActionCamp(unit.camp);
     const unavailableReason = _sameCampInput(unit.camp, _getMyCampInput())
         ? '当前不是你的行动回合'
@@ -839,11 +845,49 @@ function _renderBoardActionQueue(actions) {
     document.getElementById('canvasPassiveButtons')?.classList.toggle('has-actions', willBeVisible);
 }
 
+let selectedRangeSample=null, rangeRefreshQueued=false;
+
+function refreshSelectedUnitRanges(force=false) {
+    const unit=gameState.selectedUnit;
+    if(!unit || gameState.cardTargeting || gameState.airViewActive) {
+        selectedRangeSample=null;
+        return;
+    }
+    const usable=_isLocalActionUnit(unit)&&unit.tile?.unit===unit&&unit.canAct&&!unit.isNewRecruit;
+    // Only sample the one selected unit. The native search runs on changes,
+    // never on every frame; a click checks the same sample before using it.
+    const sample=[unit,unit.tile,usable,gameState.tileMap,gameState.turnCounter,gameState.weather,
+        unit.remainingMP,unit.getEffectiveSpeed?.(),unit.getEffectiveRange?.(),unit.morale,unit.isEmbarked,
+        unit._campaignCanAct,unit._campaignCanMove,unit._campaignCanAttack,unit._isImmobile,unit._imprisoned,
+        unit._specializationAttackSpent,unit._heavyCannonAutoFiredThisTurn,unit._portGuardUntilRound,
+        unit._constructionScaffold,unit._engineerScaffold,unit._martyrPrimed];
+    if(!force&&selectedRangeSample&&sample.every((value,i)=>value===selectedRangeSample[i]))return;
+    selectedRangeSample=sample;
+    refreshUnitActionRanges(usable?unit:null);
+    invalidateBoard();
+}
+
+on('client:uiUpdated',()=>refreshSelectedUnitRanges());
+for(const event of ['match:unitMoved','match:unitRecruited','match:unitKilled','match:diplomacyChanged',
+    'match:combatResolved','match:unitSpecialized','match:unitActionBudgetChanged']) {
+    on(event,()=>{
+        if(!gameState.selectedUnit||rangeRefreshQueued)return;
+        rangeRefreshQueued=true;
+        selectedRangeSample=null;
+        // Finish all battle and aura listeners before sampling the resulting state.
+        queueMicrotask(()=>{
+            rangeRefreshQueued=false;
+            refreshSelectedUnitRanges();
+        });
+    });
+}
+
 export function syncBoardActionBar() {
     return perfEnabled() ? measure('syncBoardActionBar', _syncBoardActionBar) : _syncBoardActionBar();
 }
 function _syncBoardActionBar() {
     const tile = refreshInspectionSelection();
+    refreshSelectedUnitRanges();
     _syncSelectionHud(tile);
     const inFog = gameState.skirmishFog && tile && !isTileVisible(tile, getViewingCamp(), gameState);
     const rawUnit = !gameState.cardTargeting && !inFog ? tile?.unit || null : null;
@@ -854,6 +898,18 @@ function _syncBoardActionBar() {
 
 function _activateBoardAction(action) {
     if (action.kind !== 'toggleAirView' && !_isLocalActionTurn()) return;
+    if (action.kind === 'watcherStance') {
+        const watcher=gameState._royalWatcher;
+        if(watcher?.unit.id===action.unitId && watcher.toggle()) {
+            const unit=watcher.unit;
+            if(gameState.selectedUnit===unit) {
+                gameState.attackableTiles=getAttackableTiles(unit);
+                refreshChainAttackPlans(unit);
+            }
+            updateUI();
+        }
+        return;
+    }
     if (action.kind === 'campaignSkill') {
         gameState._campaignCombat?.skill?.begin(action.unitId);
         return;
@@ -2054,7 +2110,7 @@ function _buildPassiveItems(unit) {
 }
 
 function _describeBoardAction(action) {
-    if (action.kind === 'campaignSkill') {
+    if (action.kind === 'campaignSkill' || action.kind === 'watcherStance') {
         return {
             key: action.key, icon: action.icon, label: action.label, desc: action.desc,
             color: BOARD_ACTION_THEMES.specialization.border, status: action.canUse ? '可用' : action.reason,
@@ -2518,9 +2574,7 @@ on('client:inspectionRestored', (tile) => {
     if (_isLocalActionUnit(unit) && unit.canAct && !unit.isNewRecruit) {
         gameState.selectedTile = tile;
         gameState.selectedUnit = unit;
-        gameState.movableTiles = getMovableTiles(unit);
-        gameState.attackableTiles = getAttackableTiles(unit);
-        refreshChainAttackPlans(unit);
+        refreshSelectedUnitRanges(true);
         gameState.selectionTime = performance.now();
     }
     syncBoardActionBar();
@@ -2641,7 +2695,7 @@ export function cancelPendingChainAttack() {
 function _firePendingChainAttack(pending) {
     const { unit, viaTile, targetUnit, targetTile: plannedTile } = pending;
     // 下半场重验证：回合/存活/站位/攻击合法性任一失效则静默放弃
-    if (gameState.gameOver || unit.camp !== gameState.currentCamp) return;
+    if (!_isLocalActionTurn() || gameState._campaignInputLock || unit.camp !== gameState.currentCamp) return;
     if (unit.hp <= 0 || !unit.canAct || unit.tile !== viaTile) return;
     const targetTile = targetUnit?.tile || plannedTile;
     if (targetUnit ? (targetUnit.hp <= 0 || targetTile.unit !== targetUnit)
@@ -2669,6 +2723,10 @@ function _beginChainAttack(attacker, viaTile, targetTile) {
     if (attacker.tile === fromTile) return false;         // 移动被拒绝（非法/状态变化）
     if (attacker.tile !== viaTile) return true;           // 移动到了别处（不应发生），放弃攻击段
     if (attacker.hp <= 0 || !attacker.canAct) return true; // 地雷阵亡/状态剥夺 → 只移动
+    return _queueAttackOnArrival(attacker,viaTile,targetTile,targetUnit);
+}
+
+function _queueAttackOnArrival(attacker,viaTile,targetTile,targetUnit=targetTile.unit) {
     const arriveAt = (attacker.movePathStart || 0) + (attacker.movePathDuration || 0);
     const delayMs = Math.max(0, arriveAt - performance.now()) + 30;
     const pending = { unit: attacker, viaTile, targetTile, targetUnit };
@@ -2729,6 +2787,8 @@ function bindCameraControls(toCanvas, hover) {
             suppressClick = e.button !== 0;
             gesture = { camera, turn: gameState.turnCounter, type: e.pointerType,
                 origin: point, points: new Map([[e.pointerId, point]]), dragged: suppressClick };
+            // A finger can inspect the aim until release; drag/pinch still cancels it.
+            if (e.pointerType === 'touch' && (gameState.cardTargeting || gameState.selectedUnit)) hover(e);
         }
         if (e.button === 1) e.preventDefault();
         canvas.setPointerCapture?.(e.pointerId);
@@ -2773,7 +2833,8 @@ function bindCameraControls(toCanvas, hover) {
         if (turnChanged) suppressClick = true;
         if (!gesture.points.size) {
             gesture = null;
-            if (suppressClick && activeCamera()) hover(e);
+            if (e.pointerType === 'touch') gameState.hoveredTile = null;
+            else if (suppressClick && activeCamera()) hover(e);
         }
     });
     canvas.addEventListener('pointercancel', cancelGesture);
@@ -3029,6 +3090,7 @@ export function initInput() {
             return;
         }
 
+        refreshSelectedUnitRanges();
         // 点选已选中单位/地块 → 取消选中（己方可操作单位有光圈倒放动画）
         if (gameState.selectedTile === clickedTile) {
             gameState.airViewActive = false;
@@ -3057,6 +3119,10 @@ export function initInput() {
         // Action: friendly unit selected, clicking an attackable tile → attack (unit, or an empty fortified city → siege)
         if (gameState.selectedUnit && gameState.attackableTiles.includes(clickedTile)) {
             const attacker = gameState.selectedUnit;
+            if (attacker.movePath && attacker.movePathStart+attacker.movePathDuration>performance.now()) {
+                _queueAttackOnArrival(attacker,attacker.tile,clickedTile);
+                return;
+            }
             if (clickedTile.unit) attackUnit(attacker, clickedTile.unit);
             else attackCityTile(attacker, clickedTile);
             // 百夫长乘胜：技能触发后 canAct 仍为 true，保持选中让玩家继续行动
@@ -3103,9 +3169,7 @@ export function initInput() {
         if (isOwnUnit) {
             gameState.selectedUnit = clickedTile.unit;
             if (ownActionable) {
-                gameState.movableTiles = getMovableTiles(clickedTile.unit);
-                gameState.attackableTiles = getAttackableTiles(clickedTile.unit);
-                refreshChainAttackPlans(clickedTile.unit);
+                refreshSelectedUnitRanges(true);
                 // 碉堡等不可移动单位：若无攻击目标则直接标记为不可行动
                 if (clickedTile.unit.type !== 'fr_heavy_cannon' && clickedTile.unit._royalBadge !== 'king'
                     && gameState.movableTiles.length === 0 && gameState.attackableTiles.length === 0) {

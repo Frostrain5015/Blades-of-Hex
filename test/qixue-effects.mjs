@@ -30,7 +30,7 @@ try {
         const { default: berserker } = await import('/commander/berserker.js');
         const { HEX_NEIGHBORS } = await import('/rules/hex.js');
         const events = [];
-        on('fx:qixueSlash', e => events.push(e));
+        on('fx:qixueSlash', e => events.push({ ...e, received: performance.now() }));
         const get = (q, r) => s.tileMap.get(q + ',' + r);
         const agrius = s.tiles.find(t => t.unit?.id === 'agrius').unit;
         const results = [];
@@ -65,8 +65,15 @@ try {
             const c = canvas.getContext('2d', { willReadFrequently: true });
             c.translate(100 - center.x, 100 - center.y);
             const labels = [];
-            c.fillText = t => labels.push(t);
+            const captureLabel = t => { if (/^[0-9]+%$/.test(t)) labels.push(t); };
+            c.fillText = c.strokeText = captureLabel;
+            c.strokeStyle = '#ff715dcc';
+            const previewStroke = c.strokeStyle, stroke = c.stroke.bind(c);
+            c.strokeStyle = '#000';
+            let outlines = 0;
+            c.stroke = (...args) => { if (c.strokeStyle === previewStroke) outlines++; return stroke(...args); };
             drawFxLayer('aboveUnits', c, performance.now());
+            const previewCount = outlines;
             const coeffs = [];
             const original = unit._resolveDamage;
             unit._resolveDamage = function(a,b,k,...args) {
@@ -76,8 +83,11 @@ try {
             attackUnit(unit, center.unit);
             const event = events.at(-1);
             if (!event || events.length !== results.length + 1) throw Error('no strike: ' + unit.id);
-            const now = performance.now() + event.qixueImpactMs;
+            const now = event.received + event.qixueImpactMs;
+            const arc = c.arc.bind(c), heads = [];
+            c.arc = (...args) => { heads.push(args[4]); arc(...args); };
             const paint = delay => {
+                heads.length = 0;
                 c.clearRect(center.x - 100, center.y - 100, 200, 200);
                 drawFxLayer('combatFx', c, now + delay);
                 const alpha = (x, y) => c.getImageData(x, y, 1, 1).data[3];
@@ -85,9 +95,17 @@ try {
             };
             const oldShake = screenShake.endsAt;
             const early = ranged && paint(-40);
+            const sweep = [18, 42, 58, 83].map(t => { paint(t); return heads[0]; });
+            // Outside the fan rim at the east-facing enemy, not on the attacker side.
+            const flecks = [83, 185].map(t => {
+                paint(t);
+                const pixels = c.getImageData(175, 90, 23, 20).data;
+                return pixels.some((v, j) => j % 4 === 0 && v > 120 && v > pixels[j+1] * 2 && pixels[j+3] > 110);
+            });
             const peak = paint(ranged ? 30 : 290);
             const done = paint(700);
-            results.push({ cost, expected: Math.round(before * .3), coeffs, labels, early, peak, done,
+            results.push({ cost, expected: Math.round(before * .3), coeffs, labels, previewCount, early, peak, done, sweep, flecks,
+                actualHits: event.qixueHpDamage > 0 && event.berserkerSplash.every(h => h.hpDamage > 0),
                 consumed: !unit._berserkerQixue, delayed: event.qixueImpactMs > 0,
                 noShake: oldShake === screenShake.endsAt, hits: event.berserkerSplash.map(h => h.unitId) });
         }
@@ -100,8 +118,13 @@ try {
         assert.equal(o.consumed, true);
         assert.deepEqual(o.coeffs, expected);
         assert.deepEqual(o.hits, expected.map(([id]) => id));
-        assert.deepEqual(o.labels, expected.map(([, k]) => Math.round(k * 100) + '%'));
+        assert.deepEqual(o.labels, [], 'preview never draws numeric damage multipliers');
+        assert.equal(o.previewCount, expected.length, 'preview keeps a hex outline for all affected units');
         assert.equal(o.delayed, !!i);
+        assert.ok(o.actualHits);
+        assert.deepEqual(o.flecks, [false, !i], 'outward particles start only as the blade reaches this enemy, never in reduced motion');
+        const [a, b, c, d] = o.sweep;
+        assert.ok(i ? a === d : a < b && b === c && c < d, 'only the moving blade briefly holds on contact');
         if (i) { assert.deepEqual(o.early, [0, 0, 0]); assert.equal(o.noShake, true); }
         assert.ok(o.peak[0] > 0 && o.peak[1] === 0 && o.peak[2] > 0, JSON.stringify(o));
         assert.deepEqual(o.done, [0, 0, 0]);

@@ -94,14 +94,13 @@ try {
     await page.waitForFunction(()=>cross.infantry.tile===cross.first);
     assert.deepEqual(await page.evaluate(()=>{
         const {infantry,gl,east}=cross;
-        return [infantry.isEmbarked,!!infantry._transportTransitionedThisTurn,
-            infantry.remainingMP>0,gl.getMovableTiles(infantry).includes(east)];
-    }),[false,false,true,true]);
+        return [infantry.isEmbarked,infantry.remainingMP>0,gl.getMovableTiles(infantry).includes(east)];
+    }),[false,true,true]);
 
     const motion=await page.evaluate(()=>{
         const {infantry,ship,gl,at,second,east,mine,otherMine,relocate}=cross;
         gl.moveUnit(infantry,east);
-        const ground=infantry.tile===east&&!infantry.isEmbarked&&!infantry._transportTransitionedThisTurn;
+        const ground=infantry.tile===east&&!infantry.isEmbarked;
         relocate(ship,at(2,1));
         const sailing=gl.getMovableTiles(ship);
         const under=sailing.includes(second)&&sailing.includes(mine);

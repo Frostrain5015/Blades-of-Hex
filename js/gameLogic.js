@@ -107,7 +107,7 @@ import {
     hasTianhengSynergyActive
 } from '../rules/tianheng.js';
 import { measure, perfEnabled } from './perf.js';
-import { getTargetingAreaTiles, resolveTargetingPreview, isResolvedTargetingCandidate } from '../rules/targeting.js';
+import { getSuicidePiercingTiles, getTargetingAreaTiles, resolveTargetingPreview, isResolvedTargetingCandidate } from '../rules/targeting.js';
 import { isPlayableBoardTile } from '../rules/boardLayout.js';
 import {
     ANTI_AIR_RADIUS,
@@ -127,7 +127,7 @@ import {
     resolveMovementStep
 } from '../rules/movement.js';
 import { isCampaignBridgeDeckTile, isLandTile, isLandTravelTile, isWaterTile } from '../rules/surfaces.js';
-import { qixueTargets, qixueStructureTargets } from '../rules/qixue.js';
+import { isQixueArmed, qixueTargets, qixueStructureTargets } from '../rules/qixue.js';
 import { canNeutralAttackTile, isNeutralAi } from '../rules/neutralDefense.js';
 import { applyHistoricalNeutralAppearance } from '../rules/historicalNeutral.js';
 import { getActivePlayerKeys, getSurvivingPlayerKeys, hasFactionSurrendered } from '../rules/matchOutcome.js';
@@ -1535,7 +1535,6 @@ function resolveEndTurnPhase() {
             tile.unit.counterAttackCount = 0;
             tile.unit._timesAttackedThisTurn = 0;
             tile.unit._specializationAttackSpent = false;
-            tile.unit._transportTransitionedThisTurn = false;
             tile.unit._heavyCannonAutoFiredThisTurn = false;
             // 碉堡/岸防炮等固定火力点：射程内没有合法目标时自动标记为不可行动
             if (tile.unit.canAct && (tile.unit._isImmobile || isStaticBattleStructure(tile.unit))
@@ -2428,7 +2427,6 @@ export function getAttackableTiles(unit, { forAiAction = false, automaticHeavyCa
         if (unit.morale === 0) return [];
     }
     if (unit.morale === 0 || unit._constructionScaffold || unit._engineerScaffold) return [];
-    if (unit._transportTransitionedThisTurn) return [];
     if (unit.commander === 'martyr' && unit._martyrPrimed) return [];
     if (unit.type === 'carrier' && (!isMechanicEnabled(gameState, 'airCommands')
         || (isMechanicEnabled(gameState, 'weatherEffects') && !hasNegativeWeatherImmunity(gameState, unit.camp)
@@ -2486,18 +2484,6 @@ export function getAttackableTilesFrom(unit, fromTile) {
     }
 }
 
-// 路径 A→B 上是否发生了登陆（水→陆）。登陆后本回合禁止攻击，
-// 与 moveUnit 设置 _transportTransitionedThisTurn 的判定保持一致。
-function _pathDisembarks(parents, startTile, endTile) {
-    let cursor = endTile;
-    while (cursor && cursor !== startTile) {
-        const parent = parents.get(cursor)?.parent || null;
-        if (parent && !isLandTravelTile(parent) && isLandTravelTile(cursor)) return true;
-        cursor = parent;
-    }
-    return false;
-}
-
 /**
  * 计算「先移动到 B、再攻击 C」的连招预演方案。
  * 只纳入从当前位置无法直接攻击的目标；目标可见性由 getAttackableTiles
@@ -2519,13 +2505,11 @@ function _computeChainAttackPlans(unit) {
     if (!movable?.length || !(parents instanceof Map)) return empty;
 
     const directTargets = new Set(gameState.attackableTiles || []);
-    const embarkable = isEmbarkableLandUnit(unit);
     const best = new Map(); // targetTile -> { via, cost, dist }
     for (const via of movable) {
         if (via.unit) continue;
         const entry = parents.get(via);
         if (!entry) continue;
-        if (embarkable && _pathDisembarks(parents, unit.tile, via)) continue;
         const cost = unit.remainingMP - entry.remaining;
         for (const targetTile of getAttackableTilesFrom(unit, via)) {
             if (directTargets.has(targetTile)) continue;
@@ -2546,6 +2530,20 @@ export function refreshChainAttackPlans(unit) {
     const result = unit ? computeChainAttackPlans(unit) : { tiles: [], plans: new Map() };
     gameState.chainAttackTiles = result.tiles;
     gameState.chainAttackPlans = result.plans;
+}
+
+export function refreshUnitActionRanges(unit, options) {
+    const ready=!!(unit?.tile && unit.tile.unit===unit && unit.hp>0 && unit.canAct
+        && !unit.isNewRecruit && unit._campaignCanAct!==false && !gameState.gameOver);
+    if(ready && unit.remainingMP>0) {
+        gameState.movableTiles=getMovableTiles(unit);
+    } else {
+        gameState.movableTiles=[];
+        gameState.moveParents=null;
+        gameState._fogSafeMovablePreview=null;
+    }
+    gameState.attackableTiles=ready ? getAttackableTiles(unit,options) : [];
+    refreshChainAttackPlans(ready && gameState.selectedUnit===unit ? unit : null);
 }
 
 // ===== 移动 =====================
@@ -2708,9 +2706,6 @@ function _moveUnit(unit, targetTile) {
         logMessage(`⚠️ ${unit.camp.name}${unit.config.name}在(${targetTile.q},${targetTile.r})遭遇伏兵，停止行进`);
     }
     if (isEmbarkableLandUnit(unit)) {
-        // Boarding only spends movement. Landing keeps the existing no-attack
-        // transition lock for the remainder of the current round.
-        if (disembarkedDuringMove) unit._transportTransitionedThisTurn = true;
         if (embarkedDuringMove) {
             unit._berserkerQixue = false;
             if (unit.commander === 'paladin' && unit._smiteReady) {
@@ -2744,23 +2739,6 @@ function _moveUnit(unit, targetTile) {
         _updateSkirmishFogAll();
     }
 
-    gameState.movableTiles = [];
-    gameState.attackableTiles = getAttackableTiles(unit, { forAiAction: Boolean(gameState.aiActing) });
-
-    if (unit.remainingMP > 0) {
-        gameState.movableTiles = getMovableTiles(unit);
-        gameState.selectionTime = performance.now();
-    } else if (gameState.attackableTiles.length === 0 && unit._royalBadge !== 'king') {
-        unit.canAct = false;
-        clearselection({ preserveInspection: gameState.aiActing });
-    }
-    if (unit._isDrone && unit.morale === 0) {
-        gameState.movableTiles = [];
-        gameState.attackableTiles = [];
-        clearselection({ preserveInspection: gameState.aiActing });
-        notifyRule('天眼哨机超出信号范围', 'warn');
-    }
-
     const _mineTrigger = triggerMovementMine(unit, targetTile);
 
     if (targetTile.isCity && !unit._isDrone) {
@@ -2772,12 +2750,19 @@ function _moveUnit(unit, targetTile) {
         }
     }
     if (targetTile.isPort && !unit._isDrone && capturePort(gameState, targetTile, unit)) {
-        gameState.movableTiles = [];
-        gameState.attackableTiles = getAttackableTiles(unit);
         logMessage(`${unit.camp.name}占领了港口(${targetTile.q},${targetTile.r})`);
     }
-    // 部分移动后仍可行动：以新位置重算连招预演（AI/远端回合 selectedUnit 为空则清空）
-    refreshChainAttackPlans(gameState.selectedUnit === unit && unit.canAct ? unit : null);
+    // Build the blue/attack rings only after the mine, city stop and port capture.
+    refreshUnitActionRanges(unit,{forAiAction:Boolean(gameState.aiActing)});
+    if(unit._isDrone && unit.morale===0) {
+        clearselection({preserveInspection:gameState.aiActing});
+        notifyRule('天眼哨机超出信号范围','warn');
+    } else if(unit.remainingMP<=0 && gameState.attackableTiles.length===0 && unit._royalBadge!=='king') {
+        unit.canAct=false;
+        clearselection({preserveInspection:gameState.aiActing});
+    } else if(unit.remainingMP>0) {
+        gameState.selectionTime=performance.now();
+    }
     // 尚书进驻城市：触发技能特效
     let _cmdFxForMove = null;
     if (targetTile.isCity && unit.commander === 'minister') {
@@ -2795,7 +2780,7 @@ function _moveUnit(unit, targetTile) {
         mineTrigger: _mineTrigger, capturedCity: _capturedCityOnMove
     });
     _capturedCityOnMove = null;
-    emit('match:unitMoved', { unit, targetTile, fromX, fromY, fromQ, fromR });
+    emit('match:unitMoved', { unit, targetTile, fromX, fromY, fromQ, fromR, path });
 }
 
 // ===== 攻击 =====================
@@ -3247,7 +3232,7 @@ function _attackUnit(attackerUnit, targetUnit, options) {
             emit('fx:qixueSlash', {
                 fromX, fromY, fromQ: attackerStartTile.q, fromR: attackerStartTile.r,
                 x: toX, y: toY, q: primaryTargetTile.q, r: primaryTargetTile.r,
-                isCrit, berserkerSplash: qixueSplashResults, qixueImpactMs
+                isCrit, berserkerSplash: qixueSplashResults, qixueImpactMs, qixueHpDamage: hpDamageDealt
             });
         }
         // 近战突进特效（击杀时由 movePath 处理位移，不重复触发；碉堡/无人机不可移动，无突进）
@@ -3592,6 +3577,7 @@ function _attackUnit(attackerUnit, targetUnit, options) {
             katyushaCounterSplash: katyushaCounterSplash.length ? katyushaCounterSplash : null,
             extraSalvoResult,
             berserkerQixue: qixueActive,
+            ...(qixueActive && { qixueHpDamage: hpDamageDealt }),
             ...(qixueImpactMs ? { qixueImpactMs } : {}),
             berserkerSplash: qixueSplashResults.length ? qixueSplashResults : null,
             aureliaOathEvents: aureliaOathEvents.length ? aureliaOathEvents : null,
@@ -4131,28 +4117,6 @@ export function reapColonelKill(colonel, targetUnit) {
 }
 
 
-// 计算无人机自爆的三角穿刺区：主目标身后1格的左右2个目标
-function _getSuicidePiercingTiles(fromTile, targetTile) {
-    const tiles = [];
-    // 找到从 targetTile 指向 fromTile 的六边形方向（即远离攻击者的方向）
-    let bestDir = 0, bestDist = Infinity;
-    for (let i = 0; i < 6; i++) {
-        const [dq, dr] = HEX_NEIGHBORS[i];
-        const neighbor = { q: targetTile.q + dq, r: targetTile.r + dr };
-        const d = hexDistance(neighbor, fromTile);
-        if (d < bestDist) { bestDist = d; bestDir = i; }
-    }
-    // 穿刺方向 = 远离攻击者的左右两个方向
-    const awayDir = (bestDir + 3) % 6;
-    const sideDirs = [(awayDir + 1) % 6, (awayDir + 5) % 6];
-    for (const dir of sideDirs) {
-        const [dq, dr] = HEX_NEIGHBORS[dir];
-        const t = gameState.tileMap.get(`${targetTile.q + dq},${targetTile.r + dr}`);
-        if (t) tiles.push(t);
-    }
-    return tiles;
-}
-
 export function executeDroneDeploy(tianyanUnit, targetTile) {
     if (!tianyanUnit || tianyanUnit.commander !== 'tianyan' || areCommanderMechanicsSuppressed(tianyanUnit) || tianyanUnit.hp <= 0) {
         notifyRule('当前无法部署天眼哨机', 'error');
@@ -4583,16 +4547,11 @@ function _creditCarrierStrafeStack(attacker) {
 
 const QIXUE_BALANCE = COMMANDER_BALANCE_CONFIG.berserker.balance;
 
-function isQixueArmed(unit) {
-    return unit.type!=='carrier' && unit.commander==='berserker'
-        && !!unit._berserkerQixue && !areCommanderMechanicsSuppressed(unit);
-}
-
 function resolveQixueFan(attacker, from, target, impactMs, camp = attacker.camp) {
     const hits=[];
     const structures=[...qixueStructureTargets(gameState,attacker,from,target)];
     const note=(tile,dmg,isCrit,extra={},visibleDamage=dmg)=>{
-        hits.push({q:tile.q,r:tile.r,x:tile.x,y:tile.y,dmg,isCrit,...extra});
+        hits.push({q:tile.q,r:tile.r,x:tile.x,y:tile.y,dmg,isCrit,hpDamage:visibleDamage,...extra});
         if(visibleDamage>0)enqueueFloatText({q:tile.q,r:tile.r,x:tile.x,y:tile.y,value:visibleDamage,isCrit,
             isCityDamage:!!extra.structure,timeLeft:900,delayMs:impactMs});
     };
@@ -4872,7 +4831,7 @@ function _presentSiegeAttack(attackerUnit, targetTile, {
     }
     if (qixueSplash) emit('fx:qixueSlash', {
         fromX, fromY, fromQ, fromR, x: toX, y: toY, q, r, isCrit,
-        berserkerSplash: qixueSplash, qixueImpactMs
+        isCitySiege: true, berserkerSplash: qixueSplash, qixueImpactMs
     });
 }
 
@@ -5337,7 +5296,7 @@ function _executeDroneSuicide(droneUnit, targetTile) {
     const mainText = applySuicideDamage(targetTile, 3);
 
     // 穿刺目标（身后1格左右2个）
-    const piercingTiles = _getSuicidePiercingTiles(fromTile, targetTile);
+    const piercingTiles = getSuicidePiercingTiles(gameState, fromTile, targetTile);
     for (const pt of piercingTiles) {
         applySuicideDamage(pt, 1.5);
     }

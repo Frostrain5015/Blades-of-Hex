@@ -97,6 +97,17 @@ button:focus-visible { outline:1px solid currentColor }
     :is(.drill-dawn,.drill-oath) .people img[data-name="提图斯"] { --top:39%; --size:51vw; --x:42% }
     .drill-night .people img[data-name="提图斯"] { --top:39%; --size:57vw }
 }
+:is(.iris-ford-dawn,.iris-ford-departure) .people img[data-name="马库斯"] { --x:15%; --top:22%; --size:min(35vw,64vh) }
+:is(.iris-ford-dawn,.iris-ford-departure) .people img[data-name="提图斯"] { --x:42%; --top:25%; --size:min(34vw,59vh) }
+.iris-ford-dawn .people img[data-name="阿德里安"] { --x:78%; --top:22%; --size:min(39vw,64vh) }
+.iris-ford-departure .people img[data-name="妮娅"] { --x:80%; --top:17%; --size:min(46vw,73vh) }
+.iris-ford-departure .people img.departed { opacity:0 }
+.iris-ford-departure:not([data-quiet]) .people img.departed { transition:opacity .66s ease-in }
+@media (max-aspect-ratio:1/1) {
+    :is(.iris-ford-dawn,.iris-ford-departure) .people img[data-name="马库斯"] { --x:13%; --top:34%; --size:54vw }
+    :is(.iris-ford-dawn,.iris-ford-departure) .people img[data-name="提图斯"] { --x:44%; --top:37%; --size:48vw }
+    .iris-ford-dawn .people img[data-name="阿德里安"],.iris-ford-departure .people img[data-name="妮娅"] { --x:86%; --top:34%; --size:56vw }
+}
 .dawn .stage-art,.investiture .stage-art { object-position:50% 42% }
 .tomb .stage-art { object-position:76% 48% }
 

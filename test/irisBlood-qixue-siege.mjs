@@ -47,8 +47,8 @@ try {
             for(const target of targets) {
                 for(const from of s.tiles) {
                     if(from.unit || !canUnitOccupyTile(u,from,s) || !getAttackableTilesFrom(u,from).includes(target))continue;
-                    const slots=qixueFan(from,target).map(({q,r,multiplier})=>({tile:tileAt(q,r),multiplier}))
-                        .filter(({tile})=>tile && isLandTile(tile)&&!tile.unit&&!tile._campaignStructure&&!tile._campaignReservedForTower&&!campaignProtected(s,tile));
+                    const slots=qixueFan(from,target).map(({q,r})=>tileAt(q,r))
+                        .filter(tile=>tile && isLandTile(tile)&&!tile.unit&&!tile._campaignStructure&&!tile._campaignReservedForTower&&!campaignProtected(s,tile));
                     if(slots.length>=2)options.push({from,target,slots});
                 }
             }
@@ -58,21 +58,31 @@ try {
             const {from,target,slots}=choice;
             u.tile.unit=null;u.tile=from;from.unit=u;u.movePath=null;
             const [hit,friend]=slots;
-            const foe=new Unit('infantry',s.factions.guard,hit.tile,false,'qixue-probe-foe');
-            const ally=new Unit('infantry',s.factions.petra,friend.tile,false,'qixue-probe-ally');
+            const foe=new Unit('infantry',s.factions.guard,hit,false,'qixue-probe-foe');
+            const ally=new Unit('infantry',s.factions.petra,friend,false,'qixue-probe-ally');
             const pool=tower||getCityPoolTile(target,s.tileMap);
-            state.inspect={u,target,pool,foe,ally,poolHp:pool.hp,foeHp:foe.hp,allyHp:ally.hp,rate:hit.multiplier};
+            state.inspect={u,target,pool,foe,ally,poolHp:pool.hp,foeHp:foe.hp,allyHp:ally.hp};
             if(!getAttackableTiles(u).includes(target))throw Error('missing regular target');
             return {from:ui(from),to:ui(target)};
         }
         Object.assign(state,{readyFixture,peek(){
-            const {u,target}=this.inspect;
-            const c=document.createElement('canvas').getContext('2d'),labels=[];
-            c.fillText=(text,x,y)=>{if(/^[0-9]+%$/.test(text))labels.push([text,x,y]);};
+            const {u,target,foe,ally}=this.inspect;
+            const c=document.createElement('canvas').getContext('2d'),labels=[],outlines=[];
+            c.fillText=c.strokeText=text=>{if(/^[0-9]+%$/.test(text))labels.push(text);};
+            c.strokeStyle='#ff715dcc';
+            const previewStroke=c.strokeStyle;
+            c.strokeStyle='#000';
+            let vertices=[];
+            c.beginPath=()=>{vertices=[];};
+            c.moveTo=c.lineTo=(x,y)=>vertices.push([x,y]);
+            c.stroke=()=>{
+                if(c.strokeStyle!==previewStroke||vertices.length!==6)return;
+                outlines.push(vertices.reduce(([cx,cy],[x,y])=>[cx+x/6,cy+y/6],[0,0]));
+            };
             drawFxLayer('aboveUnits',c,performance.now());
-            return {labels,selected:s.selectedUnit?.id,legal:s.attackableTiles.includes(target),armed:u._berserkerQixue,
-                power:u.getEffectiveAttack(),foeX:this.inspect.foe.tile.x,
-                rate:this.inspect.rate};
+            const outlined=tile=>outlines.some(([x,y])=>Math.hypot(x-tile.x,y-tile.y)<.01);
+            return {labels,outlineCount:outlines.length,foeOutlined:outlined(foe.tile),allyOutlined:outlined(ally.tile),
+                selected:s.selectedUnit?.id,legal:s.attackableTiles.includes(target),armed:u._berserkerQixue,power:u.getEffectiveAttack()};
         },report(){
             const {u,pool,foe,ally,poolHp,foeHp,allyHp,target}=this.inspect;
             return {direct:poolHp-pool.hp,foe:foeHp-foe.hp,ally:allyHp-ally.hp,armed:u._berserkerQixue,
@@ -94,6 +104,7 @@ try {
         const preview=await page.evaluate(()=>qixueSiege.peek());
         assert.equal(preview.selected,'agrius');
         assert.ok(preview.legal&&preview.armed,'activation keeps the normal attack target selectable');
+        assert.deepEqual(preview.labels,[],'no numerical labels in the direction preview');
         await page.mouse.click(...points.to);
         const out=await page.evaluate(()=>qixueSiege.report());
         assert.ok(out.spent&&!out.armed,'normal action and one-shot 泣血 are consumed');
@@ -101,26 +112,26 @@ try {
     }
 
     let {preview,out}=await strike('tower');
-    assert.equal(out.direct,Math.round(preview.power*1.3),'the active tower takes the boosted primary hit');
+    assert.equal(out.direct,Math.round(preview.power*1.56),'the active tower takes the boosted primary hit');
     assert.ok(out.rate>=.5&&out.foe>0&&out.ally===0);
     assert.equal(out.fans.length,1);
     assert.deepEqual([out.fans[0].q,out.fans[0].r,out.fans[0].delay],[...out.at,0]);
     assert.ok(out.fans[0].hit.includes('qixue-probe-foe')&&!out.fans[0].hit.includes('qixue-probe-ally'));
-    assert.ok(preview.labels.some(([text,x])=>x===preview.foeX&&text===Math.round(preview.rate*100)+'%'));
+    assert.ok(preview.foeOutlined&&!preview.allyOutlined,'the tower fan highlights the living enemy, not the ally');
 
     ({preview,out}=await strike('ward'));
-    assert.deepEqual([out.direct,out.foe,out.ally,out.fans.length,preview.labels.length],[0,0,0,0,0],
+    assert.deepEqual([out.direct,out.foe,out.ally,out.fans.length,preview.outlineCount],[0,0,0,0,0],
         'warded city is a selectable miss with no false fan preview or spill');
     await page.evaluate(()=>qixueSiege.breakWards());
     for(const cut of ['wounded','passage','soldier','cover'])await page.locator('.iris-theatre[data-cut="'+cut+'"] .next').click();
     await page.waitForFunction(()=>!qixueSiege.s._campaignSequence&&!qixueSiege.s._campaignInputLock);
     ({preview,out}=await strike('city'));
-    assert.equal(out.direct,Math.round(preview.power*1.3),'multiple wall hexes share one primary hit, never extra splashes into that same pool');
+    assert.equal(out.direct,Math.round(preview.power*1.56),'multiple wall hexes share one primary hit, never extra splashes into that same pool');
     assert.ok(out.rate>=.5&&out.foe>0&&out.ally===0);
     assert.equal(out.fans.length,1);
     assert.deepEqual([out.fans[0].q,out.fans[0].r,out.fans[0].delay],[...out.at,0]);
     assert.ok(out.fans[0].hit.includes('qixue-probe-foe')&&!out.fans[0].hit.includes('qixue-probe-ally'));
-    assert.ok(preview.labels.some(([text,x])=>x===preview.foeX&&text===Math.round(preview.rate*100)+'%'));
+    assert.ok(preview.foeOutlined&&!preview.allyOutlined,'the exposed wall fan highlights the living enemy, not the ally');
     assert.deepEqual(errors,[]);
     console.log('✓ 泣血 via real stage clicks: energy tower, shielded city miss, exposed wall, direction preview, single pool and expected damage');
 } finally {

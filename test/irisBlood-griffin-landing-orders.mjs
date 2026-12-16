@@ -47,7 +47,7 @@ try {
             const attacks=[];
             on('match:combatResolved',e=>{if(e.attackerId===troop.id&&e.defenderId===enemy.id)attacks.push(e.damage);});
             if(!getMovableTiles(troop).includes(shore))throw Error('Terrain fixture is not an actual accessible landing');
-            const inspect=()=>[troop.isEmbarked,troop._transportTransitionedThisTurn,getAttackableTiles(troop).includes(enemy.tile)];
+            const inspect=()=>[troop.isEmbarked,troop.canAct,getAttackableTiles(troop).includes(enemy.tile)];
             s.playerHands.crown=['forceMarch'];
             s.playerUsesThisTurn.crown=0;
             updateUI();
@@ -57,30 +57,25 @@ try {
         await page.waitForFunction(()=>landing.s.selectedUnit===landing.troop&&landing.s.movableTiles.includes(landing.shore));
         await click('shore');
         await page.waitForFunction(()=>landing.troop.tile===landing.shore);
-        assert.deepEqual(await page.evaluate(()=>landing.inspect()),[false,true,false]);
-        if(order==='none') {
-            await page.keyboard.press('Escape');await click('troop');await click('enemy');
-            assert.deepEqual(await page.evaluate(()=>landing.attacks),[]);
-            continue;
-        }
+        assert.deepEqual(await page.evaluate(()=>landing.inspect()),[false,true,true]);
         if(order==='forceMarch') {
             await page.mouse.click(...await page.evaluate(()=>landing.handPoint()));
             await page.waitForFunction(()=>landing.s.cardTargeting?.cardId==='forceMarch');
             await click('troop');
             await page.waitForFunction(()=>!landing.s.playerHands.crown.length && !landing.s.cardTargeting);
-        } else {
+        } else if(order==='royal') {
             await page.keyboard.press('Escape');await click('adrian');await click('troop');
             await page.waitForFunction(()=>!landing.adrian.canAct && !landing.s._campaignSequence);
         }
-        assert.deepEqual(await page.evaluate(()=>landing.inspect()),[false,false,true]);
-        await page.keyboard.press('Escape');await click('troop');
+        assert.deepEqual(await page.evaluate(()=>landing.inspect()),[false,true,true]);
+        if(order!=='none') {await page.keyboard.press('Escape');await click('troop');}
         await page.waitForFunction(()=>landing.s.selectedUnit===landing.troop&&landing.s.attackableTiles.includes(landing.enemy.tile));
         await click('enemy');
         await page.waitForFunction(()=>landing.attacks.length===1);
         assert.ok(await page.evaluate(()=>landing.attacks[0]>0),order+' must allow the actual attack this turn');
     }
     assert.deepEqual(errors,[]);
-    console.log('✓ Real landing: ordinary attack remains blocked; Force March and Royal Order each restore the attack reticle and allow immediate damage via the board');
+    console.log('✓ Real landing allows same-turn attack without help; Force March and Royal Order still work.');
 } finally {
     await browser?.close();
     await vite.close();

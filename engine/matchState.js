@@ -527,7 +527,6 @@ export function serializeMatchState(match) {
             flankForcedIdle: t.unit._flankForcedIdle === true,
             remainingMP: t.unit.remainingMP,
               isEmbarked: t.unit.isEmbarked === true,
-              transportTransitionedThisTurn: t.unit._transportTransitionedThisTurn === true,
             portGuardUntilRound: t.unit._portGuardUntilRound || 0,
             submarineAttackExposed: t.unit._submarineAttackExposed === true,
             submarineLastAttackRound: Number.isFinite(t.unit._submarineLastAttackRound) ? t.unit._submarineLastAttackRound : null,
@@ -1010,8 +1009,7 @@ export function restoreMatchState(match, data, deps) {
                 td.unit.id,
                 td.unit.commander || null,
                 {
-                    isEmbarked: td.unit.isEmbarked === true,
-                    transitionedThisTurn: td.unit.transportTransitionedThisTurn === true
+                    isEmbarked: td.unit.isEmbarked === true
                 }
             );
             unit._xp = Math.max(0, Number(td.unit.xp) || 0);
@@ -1057,7 +1055,6 @@ export function restoreMatchState(match, data, deps) {
             }
             unit.remainingMP = td.unit.remainingMP ?? unit.getEffectiveSpeed();
               unit.isEmbarked = td.unit.isEmbarked === true;
-              unit._transportTransitionedThisTurn = td.unit.transportTransitionedThisTurn === true;
             unit._portGuardUntilRound = td.unit.portGuardUntilRound || 0;
             unit._submarineAttackExposed = td.unit.submarineAttackExposed === true;
             unit._submarineLastAttackRound = Number.isFinite(td.unit.submarineLastAttackRound) ? td.unit.submarineLastAttackRound : null;

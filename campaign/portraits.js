@@ -11,6 +11,11 @@ export const NPC_DIALOGUE_PORTRAITS = Object.freeze({
         source: 'img/commander/阿德里安.webp',
         transparentSource: 'img/commander_tr/阿德里安.webp'
     }),
+    nia: Object.freeze({
+        label: '妮娅',
+        source: 'img/commander/妮娅.webp',
+        transparentSource: 'img/commander_tr/妮娅.webp'
+    }),
     npcMale: Object.freeze({
         label: 'NPC 男性（兜底立绘）',
         source: 'img/commander/NPC男.webp',

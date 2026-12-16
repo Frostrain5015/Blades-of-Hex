@@ -35,7 +35,7 @@ export function cultureStrikeCooldown(unit, state) {
 export function cultureStrikeUnavailable(unit, state) {
     const config = CULTURE_STRIKES[unit?.type];
     if (!config || !unit.tile || unit.hp <= 0 || !unit.canAct || unit.isNewRecruit || unit.isEmbarked
-        || unit._imprisoned || unit._transportTransitionedThisTurn || unit._specializationAttackSpent
+        || unit._imprisoned || unit._specializationAttackSpent
         || unit._campaignCanAct === false || unit._campaignCanAttack === false || unit.morale === 0
         || (unit.commander === 'martyr' && unit._martyrPrimed)) return '当前无法施放';
     const cooldown = cultureStrikeCooldown(unit, state);

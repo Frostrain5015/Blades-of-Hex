@@ -7,6 +7,9 @@ import { deepFreeze } from './freeze.js';
 /** 用于 DOM 徽章和 Canvas 地图的彩色 emoji 字体栈。 */
 export const EMOJI_FONT_STACK = '"Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif';
 
+/** Canvas 战斗浮字共用 HUD 的 --font-cn-serif 回退顺序。 */
+export const COMBAT_FLOAT_FONT = '"Noto Serif SC", "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", SimSun, serif';
+
 export const EMOJI = deepFreeze({
     terrain: { plains: '🌾', forest: '🌲', mountain: '⛰️' },
     fortification: { trench: '🚧', trenchBadge: '🪖', flak: '🔫' },

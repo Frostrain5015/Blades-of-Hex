@@ -4,6 +4,7 @@ import { getPortrait, getTransparentPortrait } from './portraitLoader.js';
 import { gameState } from './state.js';
 import { getBoardCamera } from './boardCamera.js';
 import { flushFloatTexts } from './floatTexts.js';
+import { COMBAT_FLOAT_FONT } from '../rules/symbols.js';
 import { isNetworkGame, getMyRole } from './network.js';
 import {
     drawAllBorders, drawDistrictBorders, drawCampBorders, computeCampBorders
@@ -79,7 +80,9 @@ import {
     shouldRenderAirstrikeEngineFire
 } from '../rules/attackPresentation.js';
 import {
+    getCardAttackAreaTiles,
     getTargetingAreaTiles,
+    getUnitAttackAreaTiles,
     resolveTargetingPreview,
     TARGET_INTENTS,
     TARGET_SHAPES,
@@ -101,6 +104,7 @@ import {
 import { findCultureStrikeCaster, planCultureStrike } from '../rules/cultureStrike.js';
 import { drawCultureStrikeEffects } from './cultureStrikeFx.js';
 import { resolveAirViewState } from '../rules/airView.js';
+import { drawAreaWarning } from './rendering/areaWarning.js';
 import { buildHexRegionContours, buildPlayableHexRange } from './rendering/hexRegionContours.js';
 import { getAuthoredBoard, getDefaultBoardPaintBounds, getBorderlessTrimRows, isPlayableBoardTile } from '../rules/boardLayout.js';
 import { resolveMovementTileReveal } from './movementRegionAnimation.js';
@@ -2264,7 +2268,7 @@ function _withAlpha(color, alpha) {
 
 function _strokeLabel(text, x, y, color, alpha) {
     ctx.fillStyle = _withAlpha(color, alpha);
-    ctx.font = 'bold 13px "Noto Serif SC", "Noto Serif CJK SC", "Microsoft YaHei", serif';
+    ctx.font = `bold 13px ${COMBAT_FLOAT_FONT}`;
     ctx.shadowColor = 'rgba(0,0,0,0.75)';
     ctx.shadowBlur = 4;
     ctx.strokeStyle = `rgba(0,0,0,${alpha * 0.6})`;
@@ -3050,7 +3054,7 @@ function _drawAirliftDestinationLink(preview, hoveredTile) {
     ctx.restore();
 }
 
-function drawSniperTargeting(session, caster, hoveredKey, now) {
+function drawSniperTargeting(session, caster, hoveredKey, now, area) {
     const candidates = session.preview.candidateTiles;
     if (!session.sniperCorridors) {
         const corridors = new Map();
@@ -3066,8 +3070,10 @@ function drawSniperTargeting(session, caster, hoveredKey, now) {
     const corridor = session.sniperCorridors.get(hoveredKey);
     ctx.save();
     if (clipToBoard(ctx, { shapes: session.boardClipShapes, cache: true })) {
-        if (corridor) drawSniperCorridor(ctx, corridor, settings.reducedMotion ? 0 : now / 1000);
-        else drawSniperAimTargets(ctx, candidates, HEX_SIZE);
+        if (corridor) {
+            drawAreaWarning(ctx, area, gameState.hoveredTile, HEX_SIZE, now, settings);
+            drawSniperCorridor(ctx, corridor, settings.reducedMotion ? 0 : now / 1000, area.length > 0);
+        } else drawSniperAimTargets(ctx, candidates, HEX_SIZE);
     }
     ctx.restore();
 }
@@ -3080,12 +3086,19 @@ function drawCardTargetingPreview(now) {
     const preview = session.preview;
     const hovered = gameState.hoveredTile;
     const hoveredKey = targetingTileKey(hovered);
-    const activeKey = hoveredKey && isPlayableBoardTile(hovered)
+    const activeKey = hoveredKey && isPlayableBoardTile(hovered) && gameState.tileMap.get(hoveredKey) === hovered
         && preview.candidateTileKeys.has(hoveredKey) ? hoveredKey : null;
+    // Candidate legality comes from the very same session as the crosshair.
+    // Cache only during this targeting session and invalidate on hover changes.
+    if (session.aim !== activeKey) {
+        session.aim = activeKey;
+        session.area = activeKey ? getCardAttackAreaTiles(gameState, cardTargeting, hovered) : [];
+    }
+    const area = session.area;
     if (cardTargeting.cardId === 'culture_strike') {
         const caster = findCultureStrikeCaster(gameState, cardTargeting.unitId);
         if (caster?.type === 'cpc_guerrilla') {
-            drawSniperTargeting(session, caster, hoveredKey, now);
+            drawSniperTargeting(session, caster, hoveredKey, now, area);
             return;
         }
     }
@@ -3115,11 +3128,7 @@ function drawCardTargetingPreview(now) {
             inner: '#fff5c3', alpha: groupEntry.alpha
         });
         if (activeKey) {
-            const area = gameState._campaignCombat?.skill?.area(hovered) || [];
-            _drawTargetingRegion(new Set(area.map(targetingTileKey)), now, {
-                fill: 'rgba(219,61,29,0.21)', stroke: '#ff704b', glow: '#ed5a30',
-                inner: '#ffe2b7', alpha: groupEntry.alpha
-            });
+            drawAreaWarning(ctx, area, hovered, HEX_SIZE, now, settings, groupEntry.alpha);
             scene.areaCenters.push({ center: { x: hovered.x, y: hovered.y }, size: HEX_SIZE,
                 active: true, time, phase: 0, color: '#ed5533', alpha: groupEntry.alpha });
             renderTargetingPreview(ctx, scene);
@@ -3254,6 +3263,7 @@ function drawCardTargetingPreview(now) {
         });
     }
 
+    drawAreaWarning(ctx, area, hovered, HEX_SIZE, now, settings, groupEntry.alpha, !!preview.air);
     renderTargetingPreview(ctx, scene);
 
     // 上校专属卡才有真实棋盘起点；普通空袭/空降不得伪造飞机位置。
@@ -3287,21 +3297,14 @@ function drawCardTargetingPreview(now) {
         }
     }
 
-    if (activeKey && (preview.cardId === 'carpetBomb'
-        || preview.cardId === 'air_command_bombing'
-        || preview.cardId === 'air_command_recon'
-        || preview.cardId === 'scout')) {
+    if (activeKey && (preview.cardId === 'air_command_recon' || preview.cardId === 'scout')) {
         const affected = getTargetingAreaTiles(gameState, hovered);
         if (preview.air) {
             const cells = affected.map(tile => ({ q: tile.q, r: tile.r, center: tile }));
             const contours = buildHexRegionContours(cells, HEX_SIZE);
-            const isRecon = preview.cardId === 'air_command_recon';
-            strokeHexRegionContours(ctx, contours, isRecon ? {
+            strokeHexRegionContours(ctx, contours, {
                 stroke: '#7fd4ff', lineWidth: 2.1, inner: '#dff7ff', innerWidth: 0.8,
                 glow: '#3ec3ff', glowBlur: 6, alpha: groupEntry.alpha
-            } : {
-                stroke: '#ffc36d', lineWidth: 2.1, inner: '#fff0c7', innerWidth: 0.8,
-                glow: '#f58c49', glowBlur: 6, alpha: groupEntry.alpha
             });
         } else _drawTargetingRegion(new Set(affected.map(targetingTileKey)), now, {
             fill: 'rgba(120,190,255,0.07)',
@@ -3517,6 +3520,19 @@ function drawFogSafeMovementPreview(now, viewingCamp) {
     ctx.restore();
 }
 
+function drawUnitAreaWarning(unit, now) {
+    if (!unit._berserkerQixue && !unit.config?.splashPct) return;
+    const pending = gameState.pendingChainAttack?.unit === unit ? gameState.pendingChainAttack : null;
+    const aim = pending ? pending.targetUnit?.tile || pending.targetTile : gameState.hoveredTile;
+    if (!aim || !isTileVisible(aim, unit.camp, gameState)
+        || (aim.unit ? !isUnitVisibleToCamp(aim.unit, unit.camp, gameState)
+            : !isSiegeableCityTile(unit, aim, gameState))) return;
+    const origin = pending ? pending.viaTile : gameState.chainAttackTiles?.includes(aim)
+        ? gameState.chainAttackPlans?.get(aim) : gameState.attackableTiles.includes(aim) ? unit.tile : null;
+    if (!origin) return;
+    drawAreaWarning(ctx, getUnitAttackAreaTiles(gameState, unit, origin, aim), aim, HEX_SIZE, now, settings);
+}
+
 function drawRangeApertures(now) {
     if (gameState.aiActing || !_isHumanTurn()) return;
 
@@ -3544,11 +3560,13 @@ function drawRangeApertures(now) {
         }
     }
 
+    // Use the common canvas pass even when Pixi owns the unit reticles.
+    if (!deselecting && unit.camp === gameState.currentCamp && !gameState.gameOver && !gameState._replayMode)
+        drawUnitAreaWarning(unit, now);
     // 选中/悬停热路径（移动范围、攻击目标框、退选淡出）可委托给 Pixi。
     if (_delegateInteractionHints()) return;
     drawUnitActionTargetingPreview(now, deselecting);
 }
-const COMBAT_FLOAT_FONT = '"Noto Serif SC", "Noto Serif CJK SC", serif';
 
 // ===== 伤害文本（弹跳+强击特效） =====================
 function drawDamageTexts(now) {
@@ -3686,7 +3704,7 @@ function drawGoldTexts(now) {
         ctx.save();
         ctx.globalAlpha = alpha;
         ctx.textAlign = 'center';
-        ctx.font = 'bold 17px Arial';
+        ctx.font = `bold 17px ${COMBAT_FLOAT_FONT}`;
         ctx.shadowColor = text.shadowColor || '#aa8800';
         ctx.shadowBlur = 6;
         ctx.fillStyle = text.color;

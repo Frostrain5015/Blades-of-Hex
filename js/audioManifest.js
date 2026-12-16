@@ -20,6 +20,8 @@ export const SOUND_MANIFEST = {
     // frame sync and headroom for four overlapping shots per Petra volley.
     petraFire:     { file: 'sounds/cannon.mp3',    clipMs: [60, 1550], volume: 0.33, pool: 4, category: 'combat', onDemand: true },
     petraImpact:   { file: 'sounds/explosion.mp3', clipMs: [40, 4500], volume: 0.19, pool: 4, category: 'combat', onDemand: true },
+    fordMortarFire: { file: 'sounds/cannon.mp3', clipMs: [60, 980], volume: 0.19, pool: 4, category: 'combat', onDemand: true },
+    fordMortarImpact: { file: 'sounds/explosion.mp3', clipMs: [40, 1420], volume: 0.105, pool: 4, category: 'combat', onDemand: true },
     crit:          { file: 'sounds/crit.mp3',          volume: 1.3,  pool: 2,  preload: false, category: 'combat' },
     unitDeath:     { file: 'sounds/unitDeath.mp3',     volume: 0.7,  pool: 3,  preload: false, category: 'combat', available: false },
     mineExplode:   { file: 'sounds/mineExplode.mp3',   volume: 0.75, pool: 2,  preload: false, category: 'combat', available: false },

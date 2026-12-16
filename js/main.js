@@ -69,7 +69,6 @@ import {
 } from '../rules/cultures.js';
 import { FACTION_RULE_MODE_LABELS } from '../rules/factionLabels.js';
 import { rollFactionTurnOrder } from '../rules/turns.js';
-import { clearLandingAttackLock } from '../rules/movement.js';
 import { downloadCurrentMatchLog, downloadCurrentMatchReview, getCurrentMatchLog, recordCommittedAction, resolvePendingLocalAction, startMatchRecording } from './matchRecorder.js';
 import { createReplaySession } from './matchReplay.js';
 import { initMatchStatsPanel } from './matchStatsView.js';
@@ -180,7 +179,7 @@ function _applyFactionRuleDefaults({ randomizeAi = false, includeAi = true } = {
 }
 
 const irisStageId = requestedIrisStage(new URL(location.href));
-if (['iris-01', 'iris-14', 'iris-16'].includes(irisStageId)) document.documentElement.dataset.irisStage = irisStageId;
+if (['iris-01', 'iris-10', 'iris-14', 'iris-16'].includes(irisStageId)) document.documentElement.dataset.irisStage = irisStageId;
 await ensurePlayerProfileReady();
 loadSettings();
 initCanvas();
@@ -3902,7 +3901,6 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
                             if (applyCardSideEffects && fm && fm.unit) {
                                 fm.unit.canAct = true;
                                 fm.unit.remainingMP += 2;
-                                clearLandingAttackLock(fm.unit);
                             }
                             spawnCommanderSkillEffect(e.x, e.y, '🏃', '强行军');
                             for (const hv of e.heavyCannonVolleys || []) {

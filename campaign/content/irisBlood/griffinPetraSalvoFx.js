@@ -104,11 +104,11 @@ export function registerPetraSalvoReady({adrian,cato,battery,underFire,visible})
 
 // Keep the battery on one presentation clock. The same frame that first
 // paints a launch or a strike plays its sound, even at a low refresh rate.
-function fire(shots,signal,quiet,onLand) {
+function fire(shots,signal,quiet,onLand,audio=projectileAudio) {
     const lastImpact=shots.at(-1).at+shots.at(-1).flightMs;
     let remove;
     return new Promise(resolve=>{
-        let fired=0,landed=0;
+        let fired=0,landed=0,latestFire=-Infinity,latestImpact=-Infinity;
         function finish() {
             clearTimeout(timer);
             signal?.removeEventListener('abort',finish);
@@ -130,12 +130,16 @@ function fire(shots,signal,quiet,onLand) {
             if(ctx!==boardCtx)return;
             while(fired<shots.length && now>=shots[fired].at) {
                 const {source,to}=shots[fired++];
-                playSound(projectileAudio.fire,{requireReady:true});
+                if(!audio.stagger || now-latestFire>=190) {
+                    latestFire=now;playSound(audio.fire,{requireReady:true});
+                }
                 if(!quiet)triggerRecoil(source.x,source.y,to.x,to.y);
             }
             while(landed<shots.length && now>=shots[landed].at+shots[landed].flightMs) {
                 land(now);
-                playSound(projectileAudio.impact,{requireReady:true});
+                if(!audio.stagger || now-latestImpact>=190) {
+                    latestImpact=now;playSound(audio.impact,{requireReady:true});
+                }
                 if(landed===shots.length)finish();
             }
         },180);
@@ -183,4 +187,37 @@ export async function playPetraSalvo({state,firingGuns,signal,pickTargets,impact
         removeShots();
         if(origin) camera.pan(origin,origin,1);
     }
+}
+
+// The Yser battery is one long volley. Reuse the mortar's art and impact
+// clock, but never touch Petra's three independent salvos or camera.
+const fordAudio={fire:'fordMortarFire',impact:'fordMortarImpact',stagger:true};
+export function preloadFordBattery() {
+    preloadSound(fordAudio.fire);preloadSound(fordAudio.impact);
+}
+export async function playFordBattery({state,signal,plan,impact,splashAt,delayForBatch}) {
+    if(!plan.length||signal.aborted)return;
+    const quiet=quietMotion(), camera=getBoardCamera(state);
+    const top=camera?.unproject(0,0).y??0;
+    const first=performance.now()+280;
+    const shots=plan.map(({gun,tile,unit,batch,barrel})=>{
+        const index=barrel,source=gun.tile,from={x:source.x,y:source.y-15};
+        const arc=petraArc(from,tile,top,index,quiet);
+        const flightMs=petraArc(from,tile,top,0,quiet).flightMs;
+        // The barrel offsets carry through to the impacts. Keep the same
+        // flight clock rather than collapsing the shots onto one frame.
+        return {...arc,flightMs,crestAt:arc.crestAt*flightMs/arc.flightMs,gun,unit,source,
+            splash:splashAt(tile),index,at:first+delayForBatch(batch,barrel)};
+    });
+    const remove=registerFxLayer('projectiles',(ctx,now)=>{
+        if(ctx!==boardCtx)return;
+        for(const shot of shots) {
+            const age=shot.landedAt===undefined ? now-shot.at : shot.flightMs+now-shot.landedAt;
+            drawPetraRound(ctx,shot,age,shot.index,quiet);
+        }
+    },190);
+    try {
+        await fire(shots,signal,quiet,impact,fordAudio);
+        await delay(quiet?100:220,signal);
+    } finally {remove();}
 }

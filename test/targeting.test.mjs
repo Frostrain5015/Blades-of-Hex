@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import {
+    getCardAttackAreaTiles,
+    getUnitAttackAreaTiles,
     resolveTargetingPreview,
     isResolvedTargetingCandidate,
     TARGET_INTENTS,
@@ -233,5 +235,66 @@ preview = resolveTargetingPreview(gs, { cardId: 'scout', targeting: 'anyTileGlob
 });
 assert.equal(preview.candidateTileKeys.size, 3, '侦察中心允许选未显形真实格');
 assert.equal(preview.affectedTileKeys.size, 3, '范围集合只包含真实棋盘格');
+
+// The animated overlay must only disclose the deterministic footprint. A
+// hover can run every frame: it must neither sample RNG nor alter a unit.
+{
+    const focus = tile(0, 0, { unit: unit('focus', camps.player2) });
+    const ring = [[1,0],[1,-1],[0,-1],[-1,0],[-1,1],[0,1]].map(([q,r]) => tile(q,r));
+    const origin = tile(-2, 0, {
+        unit: unit('pilot', camps.player1, { commander: 'colonel', _isDrone: true })
+    });
+    const map = state([focus, ...ring, origin], {
+        rng: new Proxy({}, { get() { throw Error('RNG was accessed on hover'); } }),
+        diplomacy: { player1: { player2: 'enemy' } }
+    });
+    const aimed = cardId => resolveTargetingPreview(map, {
+        cardId, launcherQ: -2, launcherR: 0, droneId: 'pilot',
+        targeting: cardId === 'carpetBomb' ? 'enemyGlobal' : 'anyTileGlobal'
+    }, { hoveredTile: focus }).affectedTileKeys;
+    for (const cardId of ['carpetBomb', 'air_command_bombing', 'orbitalStrike']) {
+        assert.equal(aimed(cardId).size, 7, cardId);
+    }
+    assert.equal(aimed('drone_suicide').size, 3);
+    for (const cardId of ['air_command_strafe', 'air_command_stukaDiveBomb', 'diveStrafe', 'lightning',
+        'scout', 'air_command_recon', 'airlift', 'poison']) {
+        assert.deepEqual(getCardAttackAreaTiles(map, { cardId }, focus), [], cardId);
+    }
+    const zone = [focus, ring[0], ring[1]];
+    map._campaignCombat = { skill: { canTarget: t => zone.includes(t), area: () => zone } };
+    assert.deepEqual([...aimed('campaign_skill')], ['0,0', '1,0', '1,-1']);
+
+    const attack = (type, extra = {}, from = ring[3]) => getUnitAttackAreaTiles(map,
+        unit('soldier', camps.player1, { type, ...extra }), from, focus);
+    const armed = { commander: 'berserker', _berserkerQixue: true };
+    assert.deepEqual(attack('infantry', armed), [focus, ...ring.filter(t => t !== ring[3])]);
+    assert.deepEqual(attack('infantry', armed, ring[2]), [focus, ...ring.filter(t => t !== ring[2])]);
+    assert.deepEqual(attack('warship', { specializationKey: 'supportCruiser' }), []);
+    assert.deepEqual(attack('infantry'), []);
+    const salvo = { config: { splashPct: .35 } };
+    for (const type of ['fr_heavy_cannon', 'ru_katyusha']) assert.equal(attack(type, salvo).length, 7);
+    ring[0].unit = unit('ally', camps.player1);
+    ring[1].isVisualFiller = true;
+    assert.deepEqual(attack('infantry', armed), [focus, ring[2], ring[4], ring[5]]);
+    assert.equal(aimed('orbitalStrike').size, 6);
+    map._campaignCombat.protects = t => t === focus;
+    assert.deepEqual(attack('infantry', armed), []);
+    assert.equal(focus.unit.hp, 100);
+}
+
+for (const type of ['jp_samurai', 'cpc_guerrilla']) {
+    const actor = unit('leader', camps.player1, { type, morale: 2, remainingMP: 4 });
+    const line = [tile(0, 0, { unit: actor }),
+        tile(1, 0, { unit: unit('first', camps.player2) }),
+        tile(2, 0, { unit: unit('second', camps.player2) }),
+        tile(3, 0, { unit: unit('friend', camps.player1) }),
+        tile(4, 0, { unit: unit('blocked', camps.player2) }),
+        tile(1, 1), tile(2, 1)];
+    const map = state(line, { turnCounter: 2 });
+    const skill = { cardId: 'culture_strike', unitId: actor.id };
+    const hover = aim => [...resolveTargetingPreview(map, skill, { hoveredTile: aim }).affectedTileKeys];
+    assert.deepEqual(hover(line[1]), ['1,0', '2,0'], type + ' must only mark confirmed hits');
+    assert.deepEqual(hover(line[4]), [], type + ' may not extend through a friendly blocker');
+}
 
 console.log('targeting resolver tests passed');

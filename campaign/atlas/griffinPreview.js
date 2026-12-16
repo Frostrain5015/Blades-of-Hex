@@ -9,6 +9,7 @@ const at = p => `translate(${point(p).map(round).join(' ')})`;
 const dist = (a,b) => Math.max(Math.abs(a.q-b.q),Math.abs(a.r-b.r),Math.abs(a.q+a.r-b.q-b.r));
 const floors = { crown:'#674643', petra:'#6e5939', guard:'#54465d', regent:'#54465d' };
 const terrainInk = {forest:'#3e5843', mountain:'#7c7267', hill:'#685d46'};
+const guardTerrainInk = {forest:'#4b465b', mountain:'#77688a', hill:'#635574'};
 const unitsInk = { crown:'#f06658', petra:'#f3c577', guard:'#c19aee', regent:'#c19aee' };
 const line = (a,b) => `M${a.map(round).join(' ')}L${b.map(round).join(' ')}`;
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -19,7 +20,7 @@ function edge(a,b) {
     return line(offset(-1),offset(1));
 }
 
-export function griffinPreview({board,units,sites,label}) {
+export function griffinPreview({board,units,sites,label,territoryOwners={}}) {
     const { columns, rows } = board.dimensions;
     const { cities } = board;
     const cells = [], land = new Map();
@@ -40,8 +41,9 @@ export function griffinPreview({board,units,sites,label}) {
                 ? cities.find(c => c.districtId === districts.get(key(p)))
                 : board.autoDistricts === false ? cities.find(c => key(c) === key(p))
                 : cities.reduce((a,b) => dist(p,b) < dist(p,a) ? b : a, cities[0]);
+            const occupying=territoryOwners[districts.get(key(p))];
             const fill = water ? (water==='deepWater' ? '#25475d' : '#4e8794')
-                : urban(p) ? '#7b665b' : (terrainInk[type] || floors[area?.camp] || '#554c3e');
+                : urban(p) ? '#7b665b' : ((occupying==='guard'&&guardTerrainInk[type]) || floors[occupying] || terrainInk[type] || floors[area?.camp] || '#554c3e');
             cells.push({ p, water, fill });
             if (!water) land.set(key(p), p);
         }

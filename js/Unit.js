@@ -155,7 +155,6 @@ export class Unit {
         this.isEmbarked = transportState?.isEmbarked === true
             && isWaterTile(tile)
             && isEmbarkableLandUnit({ type, config: this.config });
-        this._transportTransitionedThisTurn = transportState?.transitionedThisTurn === true;
         if (!canUnitOccupyTile({ type, config: this.config, isEmbarked: this.isEmbarked }, tile)) {
             throw new TypeError(`Unit ${type} cannot occupy tile ${tile?.q},${tile?.r}`);
         }
@@ -989,7 +988,7 @@ export class Unit {
         const gs = _gameState;
 
         if (this.type === 'carrier' || attackerUnit?.type === 'carrier' || this.type === 'fr_heavy_cannon'
-            || this._transportTransitionedThisTurn || this.counterAttackCount >= 1 || this._campaignNoCounter
+            || this.counterAttackCount >= 1 || this._campaignNoCounter
             || (isMechanicEnabled(_gameState, 'morale') && this.morale === 0)) {
             return { dmg: 0, isCrit: false };
         }

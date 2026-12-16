@@ -975,7 +975,7 @@ function shouldRetreat(world, unit, missionsCtx = null) {
 
 function planMove(world, missionsCtx, unit, posture, actions, { captureObjective = null, stageOnLand = false } = {}) {
     if (!unit.canAct || !unit.tile || world.isImmobile(unit)) return false;
-    if (unit._transportTransitionedThisTurn || shouldReserveCityGarrison(world, unit)) return false;
+    if (shouldReserveCityGarrison(world, unit)) return false;
     const movable = world.helpers.getMovableTiles(unit);
     if (movable.length === 0) return false;
 
@@ -1323,10 +1323,10 @@ function planLandingApproach(world, unit, goal, route, actions) {
         if (threat * W.lethalThreatMargin >= hp) continue;
         const score = route.turns - next.turns - threat / hp * W.landingThreatWeight
             + (landing ? W.landingReadyBonus : 0);
-        if (!best || score > best.score) best = { tile, landing, score };
+        if (!best || score > best.score) best = { tile, score };
     }
     if (!best) return false;
-    actions.push({ type: 'move', unitId: unit.id, tileQ: best.tile.q, tileR: best.tile.r, autoAttack: !best.landing });
+    actions.push({ type: 'move', unitId: unit.id, tileQ: best.tile.q, tileR: best.tile.r, autoAttack: true });
     return true;
 }
 

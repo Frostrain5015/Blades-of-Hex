@@ -11,7 +11,7 @@ import { hexDistance, HEX_NEIGHBORS } from './hex.js';
 import { isMechanicEnabled } from './mechanics.js';
 import { resolveAntiAirCoverage } from './antiAir.js';
 import { isSubmarineTargetableBy } from './naval.js';
-import { isUnitVisibleToCamp } from './visibility.js';
+import { isTileVisible as canSeeTile, isUnitVisibleToCamp } from './visibility.js';
 import { BANZAI_CHARGE_CONFIG, hasNegativeWeatherImmunity } from './cultures.js';
 import { COMMANDER_CONFIG } from './commanders.js';
 import { areCommanderMechanicsSuppressed, canUnitOccupyTile, getUnitMovementDomain, isLandDeploymentTile, MOVEMENT_DOMAIN, resolveMovementStep, resolveRiverMovement } from './movement.js';
@@ -28,6 +28,7 @@ import { canAirCommandAirdropAt, canTargetWithSingleAirCommand, getAirCommandRan
 import { isCitySiegeBlocked } from './citySiege.js';
 import { isHealingBlocked } from './healing.js';
 import { canNeutralAttackTile } from './neutralDefense.js';
+import { isQixueArmed, qixueFanTiles } from './qixue.js';
 import { planCultureStrike } from './cultureStrike.js';
 
 export const TARGET_INTENTS = Object.freeze({
@@ -56,7 +57,7 @@ export const COLONEL_TARGETING_CARD_IDS = Object.freeze(new Set([
     'diveStrafe', 'carpetBomb', 'airlift', 'airlift_dest'
 ]));
 
-const AREA_TARGETING_CARD_IDS = new Set(['scout', 'carpetBomb', 'air_command_bombing']);
+const BLAST_CARD_IDS = new Set(['orbitalStrike', 'carpetBomb', 'air_command_bombing']);
 const DRONE_DEPLOY_RANGE = COMMANDER_CONFIG.tianyan.balance.deployRange;
 const DRONE_SUICIDE_RANGE = COMMANDER_CONFIG.tianyan.balance.suicideRange;
 
@@ -345,6 +346,71 @@ export function getTargetingAreaTiles(gameState, center) {
     return tiles;
 }
 
+// 计算无人机自爆的三角穿刺区：主目标身后1格的左右2个目标
+export function getSuicidePiercingTiles(gameState, fromTile, targetTile) {
+    const tiles = [];
+    // 找到从 targetTile 指向 fromTile 的六边形方向
+    let bestDir = 0, bestDist = Infinity;
+    for (let i = 0; i < 6; i++) {
+        const [dq, dr] = HEX_NEIGHBORS[i];
+        const neighbor = { q: targetTile.q + dq, r: targetTile.r + dr };
+        const d = hexDistance(neighbor, fromTile);
+        if (d < bestDist) { bestDist = d; bestDir = i; }
+    }
+    // 穿刺方向 = 远离攻击者的左右两个方向
+    const awayDir = (bestDir + 3) % 6;
+    const sideDirs = [(awayDir + 1) % 6, (awayDir + 5) % 6];
+    for (const dir of sideDirs) {
+        const [dq, dr] = HEX_NEIGHBORS[dir];
+        const t = gameState.tileMap.get(`${targetTile.q + dq},${targetTile.r + dr}`);
+        if (t) tiles.push(t);
+    }
+    return tiles;
+}
+
+// Call only for a legal aim. Display the footprint, never a forecast of RNG,
+// occupied tiles or damage. The campaign provides the *designation* area:
+// random Petra impacts are intentionally not chosen at hover time.
+export function getCardAttackAreaTiles(state, targeting, aim, source = null) {
+    if (!isPlayableBoardTile(aim) || state.tileMap?.get(targetingTileKey(aim)) !== aim) return [];
+    const id = targeting.cardId;
+    if (BLAST_CARD_IDS.has(id)) return getTargetingAreaTiles(state, aim);
+    if (id === 'campaign_skill') return state._campaignCombat?.skill?.area(aim) || [];
+    if (id === 'drone_suicide') {
+        const origin = (source || findUnitById(state, targeting.droneId))?.tile;
+        return origin ? [aim, ...getSuicidePiercingTiles(state, origin, aim).filter(isPlayableBoardTile)] : [];
+    }
+    if (id === 'culture_strike') {
+        const caster = source || findUnitById(state, targeting.unitId);
+        const plan = caster && planCultureStrike(caster, aim, state);
+        return plan?.hits.length > 1 ? plan.hits.map(hit => hit.tile) : [];
+    }
+    return [];
+}
+
+// Human attack hooks also run for chained movement. Use the future attack
+// origin, never the moving sprite or the pre-move facing. No roll for procs.
+export function getUnitAttackAreaTiles(state, unit, origin, aim) {
+    if (!origin || !isPlayableBoardTile(aim) || state.tileMap?.get(targetingTileKey(aim)) !== aim
+        || campaignProtected(state, aim, aim.unit)) return [];
+    // Empty-city sieges only have native splash for Katyusha, not the French cannon.
+    if (unit.config?.splashPct > 0 && (aim.unit || unit.type === 'ru_katyusha')) {
+        return getTargetingAreaTiles(state, aim);
+    }
+    if (!isQixueArmed(unit)) return [];
+    const area = [aim];
+    for (const { tile } of qixueFanTiles(state, unit, origin, aim)) {
+        if (!isPlayableBoardTile(tile)) continue;
+        if (canSeeTile(tile, unit.camp, state)) {
+            const visible = isUnitVisibleToCamp(tile.unit, unit.camp, state) ? tile.unit : null;
+            if (campaignProtected(state, tile, visible)
+                || (visible && !canAttack(state, unit.camp, visible.camp))) continue;
+        }
+        area.push(tile);
+    }
+    return area;
+}
+
 function resolveAirOverlay(gameState, cardId, myCamp, sources, isTileVisible, playableTiles) {
     if (!AIR_TARGETING_CARD_IDS.has(cardId)) return undefined;
     const aaLayersByTileKey = new Map();
@@ -430,11 +496,11 @@ export function resolveTargetingPreview(gameState, cardTargeting, options = {}) 
     }
 
     const hoveredKey = targetingTileKey(hoveredTile);
-    if (hoveredKey && candidateTileKeys.has(hoveredKey) && cardTargeting.cardId === 'campaign_skill') {
-        const area = gameState._campaignCombat?.skill?.area(hoveredTile) || [];
+    if (hoveredKey && candidateTileKeys.has(hoveredKey)) {
+        const area = cardTargeting.cardId === 'scout' || cardTargeting.cardId === 'air_command_recon'
+            ? getTargetingAreaTiles(gameState, hoveredTile)
+            : getCardAttackAreaTiles(gameState, cardTargeting, hoveredTile, sources.sourceUnit);
         for (const tile of area) affectedTileKeys.add(targetingTileKey(tile));
-    } else if (hoveredKey && candidateTileKeys.has(hoveredKey) && AREA_TARGETING_CARD_IDS.has(cardTargeting.cardId)) {
-        for (const tile of getTargetingAreaTiles(gameState, hoveredTile)) affectedTileKeys.add(targetingTileKey(tile));
     }
 
     return {

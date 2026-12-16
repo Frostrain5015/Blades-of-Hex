@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="600" viewBox="0 0 900 600" role="img" aria-labelledby="title">
+  <title id="title">白底鸢尾花旗</title>
+  <rect width="900" height="600" fill="#fff"/>
+  <path fill="#bd8a37" stroke="#755123" stroke-width="13" stroke-linejoin="round"
+        d="M450 109c54 57 72 106 62 156-4 20-12 43-25 63h25c10-41 32-68 64-81 46-19 91 6 94 52 2 30-13 53-35 66 7-23 3-42-12-49-22-10-46 7-58 45h-65c8 25 23 48 47 63-26 11-54 0-69-19-5 33-14 59-28 86-14-27-23-53-28-86-15 19-43 30-69 19 24-15 39-38 47-63h-65c-12-38-36-55-58-45-15 7-19 26-12 49-22-13-37-36-35-66 3-46 48-71 94-52 32 13 54 40 64 81h25c-13-20-21-43-25-63-10-50 8-99 62-156Z"/>
+  <rect x="374" y="335" width="152" height="38" rx="12" fill="#e8bc66" stroke="#755123" stroke-width="11"/>
+</svg>

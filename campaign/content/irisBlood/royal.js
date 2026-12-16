@@ -2,7 +2,6 @@ import { isFriendly } from '../../../rules/diplomacy.js';
 import { hexDistance } from '../../../rules/hex.js';
 import { applyIrisSecondAction } from '../../../rules/irisBloodMedals.js';
 import { IRIS_BLOODLINE_EFFECT } from '../../../rules/irisBloodline.js';
-import { clearLandingAttackLock } from '../../../rules/movement.js';
 import { getRoundIndex } from '../../../rules/turns.js';
 import { on, emit } from '../../../js/eventBus.js';
 import { playSound } from '../../../js/audio.js';
@@ -35,6 +34,7 @@ export function prepareKing(adrian) {
 
 export function refreshRoyalAura(state) {
     const adrian = king(state);
+    let selectedChanged=false;
     for (const unit of living(state)) {
         const eligible = !!adrian && allied(state,adrian,unit) && range(adrian,unit) <= 2;
         const effects = unit._campaignEffects ||= [];
@@ -43,12 +43,16 @@ export function refreshRoyalAura(state) {
         // Transfer only the change in allowance. Walking out then in must not
         // refill the whole bar or restore an already spent action.
         const old = unit.getEffectiveSpeed();
+        // A passive allowance increase is not a new action after entering a city.
+        const cityStop=unit.tile.isCity&&unit.movedThisTurn&&!(unit.remainingMP>0);
         if (eligible) effects.push(IRIS_BLOODLINE_EFFECT);
         else effects.splice(index,1);
         unit.displaySpeed = unit.getEffectiveSpeed();
         unit.remainingMP = Math.min(unit.displaySpeed,Math.max(0,unit.remainingMP + unit.displaySpeed - old));
-        if (unit._campaignImprisoned) unit.remainingMP=unit.displaySpeed=0;
+        if (unit._campaignImprisoned || cityStop) unit.remainingMP=unit.displaySpeed=0;
+        selectedChanged ||= unit===state.selectedUnit;
     }
+    if(selectedChanged)emit('match:unitActionBudgetChanged');
 }
 
 export function canGiveOrder(state,adrian,target) {
@@ -105,7 +109,6 @@ export function releaseOrder(state,adrian,target) {
     }
     clearPalaceLock(target);
     target._imprisoned = false;
-    const clearsLanding=clearLandingAttackLock(target);
     target.heal(Math.round(target.maxHp*.33));
     // An independent scenario lock survives the standard card cleanse.
     target.remainingMP = target.displaySpeed = target._imprisoned ? 0 : target.getEffectiveSpeed();
@@ -116,14 +119,14 @@ export function releaseOrder(state,adrian,target) {
     target.canAct = target.morale > 0 && !target._imprisoned;
     adrian.canAct = false;
     adrian.remainingMP = 0;
-    return !!((secondAction||clearsLanding) && target.canAct && applyIrisSecondAction(state,target));
+    return !!(secondAction && target.canAct && applyIrisSecondAction(state,target));
 }
 
-export function enableRoyal(state, sequence = createSequence(state), { watcherWhile } = {}) {
+export function enableRoyal(state, sequence = createSequence(state), { watcherWhile, watcherUnit, watcherOptions } = {}) {
     const adrian = king(state);
     if (!adrian) return () => {};
     if (!adrian._royalBadge) prepareKing(adrian);
-    const marking = watcherWhile && enableRoyalWatcher(state,adrian,()=>!sequence.signal.aborted && watcherWhile());
+    const marking = watcherWhile && enableRoyalWatcher(state,watcherUnit||adrian,()=>!sequence.signal.aborted && watcherWhile(),watcherOptions);
     const watcher = marking?.watcher;
     const refresh = () => refreshRoyalAura(state);
     const effect = { order:null };

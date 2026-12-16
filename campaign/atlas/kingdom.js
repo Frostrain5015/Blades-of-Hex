@@ -5,15 +5,17 @@ import { palacePreview } from './palacePreview.js';
 import { griffinBoard, griffinUnits, griffinObjectives, GRIFFIN_TOWER_SITES } from '../content/irisBlood/griffinGateMap.js';
 import { drillBoard, drillUnits, drillObjectives } from '../content/irisBlood/drillMap.js';
 import { griffinPreview } from './griffinPreview.js';
+import { fordBoard, fordObjectives, fordUnits, FORD_OCCUPIED_NORTH, FORD_OCCUPIED_DISTRICT } from '../content/irisBlood/fordMap.js';
+import { fordBrief } from '../content/irisBlood/fordScript.js';
 
 // 统一坐标。王国图从西北角起，城内地标和各关部署采用所在分图坐标。
 const houses={
  crown:['奥雷利亚王国军','#ad2722'], regent:[AURELIA_REGENT_NAME,'#654479'],petra:['佩特拉自治领','#ad7313']
 };
 // 原画中的人脸中心和取景宽度。
-// 预留 N 妮娅，原画到位后启用。
+
 const people={
- T:['提图斯','提图斯',57,37,70],
+ T:['提图斯','提图斯',57,37,70],N:['妮娅','妮娅',50,33,73],
  A:['阿德里安','阿德里安',50,21,42],
  R:['鲁弗斯','停滞者',50,29,38],D:['德西穆斯','吸血鬼',53,24,42],
  M:['马库斯','百夫长',50,24,44],V:['瓦罗','铁卫',49,19,36],C:['卡托','尚书',50,27,51],
@@ -89,7 +91,28 @@ const locations = {
     'iris-07': {"key":"hunt","site":"hall","units":[["M","crown",-166,-12,null,null,null,"move",null],["G","crown",-28,-88,null,null,null,"screen",null]],"stars":["击退摄政府追缉主力并保住接见厅","12 回合内结束战斗","结束时马库斯与阿格利乌斯生命均 ≥ 40%"],"goal":"击退摄政府追缉主力并保住接见厅。"},
     'iris-08': {"key":"quay","site":"bridge","units":[["A","crown",48,-102,null,null,null,"present"],["N","crown",88,137,null,null,null,"move","flotilla"],["T","crown",-23,-71,null,null,null,"present"],["M","crown",-26,-126,null,null,null,"move"]],"stars":["攻占洛汀渡东岸主城","无部队在水上运输状态阵亡","12 回合内打通东岸"],"goal":"攻占洛汀渡东岸主城。"},
     'iris-09': {"key":"ford","site":"yard","units":[["M","crown",73,-23,653,214,"yard","defend"],["T","crown",87,35,639,294,"yard","present"],["D","regent",-288,-113,120,169,"yard","attack"]],"stars":["坚守辎重场满 10 回合","野战医院侧城未失守","击毁敌方至少 8 支进攻部队"],"goal":"坚守辎重场满 10 回合。"},
-    'iris-10': {"key":"ford","site":"port","units":[["M","crown",75,-29,656,350,"port","retreat"],["T","crown",60,-60,657,263,"yard","defend"],["N","crown",242,80,1092,246,"port","present","boats"],["D","regent",-213,-80,201,151,"yard","attack"],["R","regent",-121,87,466,660,"yard","move","reserve"]],"stars":["护送国王与马库斯自货运码头撤离","救出途中受困的两支东征老兵","撤离前击退南岸鲁弗斯前锋"],"goal":"护送国王与马库斯自货运码头撤离。"},
+    'iris-10': {
+        key:'ford',site:'port',
+        units:[
+            ['M','crown',-101,-23,650,350,'port','retreat'],
+            ['T','crown',-34,-182,638,215,'yard','defend'],
+            ['A','crown',49,-161,729,289,'port','present'],
+            ['N','crown',207,-92,974,231,'port','present','fleet'],
+            ['W','regent',-287,-137,304,283,'yard','attack'],
+            ['R','regent',-168,152,451,630,'bridge','bombard','farBank']
+        ],
+        stars:['护送国王与马库斯自货运码头撤离','救出途中受困的两支东征老兵','撤离前击退鲁弗斯的前锋'],
+        goal:'护送国王与马库斯自货运码头撤离。',
+        briefing:{story:fordBrief,art:'./img/campaign/iris-blood/iris-ford-dawn.webp',
+            objectives:fordObjectives,enemy:{commander:'R',faction:'regent',title:'河谷军主将'},
+            preview:{board:{...fordBoard,cities:fordBoard.cities.map(c=>c.camp==='fleet'?{...c,camp:'crown'}:c),
+                    districts:[...fordBoard.districts,...FORD_OCCUPIED_NORTH.map(p=>({...p,districtId:FORD_OCCUPIED_DISTRICT}))]},
+                territoryOwners:{[FORD_OCCUPIED_DISTRICT]:'guard'},
+                units:fordUnits.map(u=>u.camp==='fleet'?{...u,camp:'crown'}:u),
+                draw:griffinPreview,label:'摄政府西翼压向辎重场，南岸炮阵封住伊瑟渡；王国军沿北岸向东北的货运码头撤离。',
+                legend:[['王国军','#f06658'],[AURELIA_REGENT_NAME,'#c19aee'],['货运码头','#e0bd88']]}
+        }
+    },
     'iris-11': {"key":"briar","site":"keep","units":[["C","petra",181,-80,null,null,null,"attack",null],["M","crown",128,6,null,null,null,"attack",null],["P","regent",-90,-11,null,null,null,"defend",null]],"stars":["攻克卡森堡主城","13 回合内取得胜利","保住南道两座前线村镇"],"goal":"攻克卡森堡主城。"},
     'iris-12': {"key":"rosa","site":"press","units":[["M","crown",188,-77,null,null,null,"attack",null],["C","petra",132,67,null,null,null,"attack",null],["R","regent",-50,-68,null,null,null,"screen",null]],"stars":["攻克罗萨酒庄并击败鲁弗斯","夺取并保住中央野战机场","14 回合内结束战斗"],"goal":"攻克罗萨酒庄并击败鲁弗斯。"},
     'iris-13': {"key":"stella","site":"port","units":[["M","crown",92,-108,null,null,null,"attack"],["C","petra",132,38,null,null,null,"attack"],["N","crown",-212,72,null,null,null,"attack","fleet"],["D","regent",-30,-71,null,null,null,"defend"]],"stars":["攻克圣埃拉港并击溃德西穆斯","全歼敌方海上主力舰队","15 回合内取得胜利"],"goal":"攻克圣埃拉港并击溃德西穆斯。"},

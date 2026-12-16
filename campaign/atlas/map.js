@@ -48,7 +48,8 @@ const here = () => towns[m().key];
 function landmark(t){
  const tower=(x,y,h,roof)=>'<g transform="translate('+x+' '+y+')" stroke-width="1.6" stroke="#392617" fill="#f1d59e"><path d="M0 0v-'+h+'h14v'+h+'Z"/><path d="M9 0v-'+h+'h5v'+h+'Z" fill="#907153"/><path d="M-2 -'+h+(roof?'l9 -17 9 17Z" fill="#80482f"':'v-5h4v3h3v-3h4v3h3v-3h4v5Z"')+'/><path d="M4 -'+(h-4)+'v5 M10 -'+(h-4)+'v5" stroke-width="2.3"/></g>';
  let s=tower(33,46,31,true)+tower(13,49,20,true)+tower(51,52,30,t!=='fort');
- if(t==='bridge')s='<path d="M3 56Q36 45 76 56" stroke="#35606b" stroke-width="5"/><path d="M3 36L77 34V49H70Q62 31 56 51H51Q40 28 27 52H23Q15 35 9 54H3Z" fill="#f4dba2" stroke="#372313" stroke-width="2"/>'+tower(31,37,20,false)
+ if(t==='brokenBridge')s='<path d="M3 56Q36 45 76 56" stroke="#426c78" stroke-width="5"/><path d="M3 36L31 34L27 40L35 44L30 48H25Q18 38 10 52H3ZM50 35L77 34V50H70Q62 32 56 49H48L52 43L45 40Z" fill="#e8c997" stroke="#372313" stroke-width="2"/><path d="M35 38L41 32M38 51L43 47" fill="none" stroke="#654479" stroke-width="3" stroke-linecap="round"/>';
+ else if(t==='bridge')s='<path d="M3 56Q36 45 76 56" stroke="#35606b" stroke-width="5"/><path d="M3 36L77 34V49H70Q62 31 56 51H51Q40 28 27 52H23Q15 35 9 54H3Z" fill="#f4dba2" stroke="#372313" stroke-width="2"/>'+tower(31,37,20,false)
  else if(t==='dot'||t==='town')s='<path d="M8 57V24L35 7L66 23V56Z" fill="#f9d59d" stroke="#3c2a15" stroke-width="4"/><path d="M0 29L35 -1L74 25L66 32L35 15L11 32Z" fill="#73361e"/><path d="M31 57V33H43V57" fill="#452611"/>'
  else if(t==='port'||t==='abbey')s+='<path d="M3 48L79 40L68 56H18Z" stroke="#351d11" stroke-width="2" fill="#b68755"/>'
  else s+='<path d="M5 32L39 40L75 33V53L39 59L5 52Z" stroke="#482e19" fill="#cfa774" stroke-width="2"/>'+tower(4,53,17)+tower(62,53,17)+tower(32,58,19)+'<path d="M35 58V52Q39 45 43 52V58Z" fill="#2d2116"/>';
@@ -93,7 +94,8 @@ function localMap(){
  const {key,site}=m(),d=districts[key];
  let html='';
  for(const [k,[name,x,y,type]] of Object.entries(d.sites)){
- html+=locationButton(name,x,y,type,k,missions.filter(q=>q.key===key&&q.site===k).map(q=>q.id),site===k)
+ const iconType=selection===10&&key==='ford'&&k==='bridge'?'brokenBridge':type;
+ html+=locationButton(name,x,y,iconType,k,missions.filter(q=>q.key===key&&q.site===k).map(q=>q.id),site===k)
  }
  return html
 }

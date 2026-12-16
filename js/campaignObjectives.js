@@ -207,7 +207,7 @@ export function createCampaignObjectives(state) {
             for (let i = notices.length - 1; i >= 0; i--) {
                 if (notices[i][0] === id) notices.splice(i, 1);
             }
-        } else if (statusText[status]) changes.set(id, status);
+        } else if (statusText[status] && task.silentNotice !== true) changes.set(id, status);
         refresh();
     }
 

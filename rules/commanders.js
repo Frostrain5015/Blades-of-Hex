@@ -37,7 +37,7 @@ function buildAstrologer() {
 }
 
 function buildBerserker() {
-    const balance = { hpLossPerStackPct: 0.02, maxStacks: 40, statBonusPerStackPct: 0.01, qixueHpCostPct: 0.30, qixueDamageBonus: 0.30, qixueCritBonus: 0.50, qixueFan: { rear: 0.66, side: 0.44, rearSide: 0.38 }, qixueRange: 1, cooldown: 1 };
+    const balance = { hpLossPerStackPct: 0.02, maxStacks: 40, statBonusPerStackPct: 0.01, qixueHpCostPct: 0.30, qixueDamageBonus: 0.56, qixueCritBonus: 0.50, qixueFan: { rear: 0.66, side: 0.44, rearSide: 0.38 }, qixueRange: 1, cooldown: 1 };
     const stackLoss = percent(balance.hpLossPerStackPct);
     const statBonus = percent(balance.statBonusPerStackPct);
     const passive = `每损失${stackLoss}最大生命值，攻击力与防御力各提高${statBonus}（至多${percent(balance.maxStacks * balance.statBonusPerStackPct)}）`;
