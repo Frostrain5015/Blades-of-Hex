@@ -16,6 +16,7 @@ import { createGriffinClock,canAdvanceGriffin,griffinStars,persistedGriffinRoute
 
 const key=({q,r})=>q+','+r;
 const distance=(a,b)=>Math.max(Math.abs(a.q-b.q),Math.abs(a.r-b.r),Math.abs(a.q+a.r-b.q-b.r));
+const landings=raid=>[raid.spawn,raid.fallback,raid.alternate].filter(Boolean);
 
 test('Stage 14 has exact ordinary borderless geometry, legal deployments, and authored river banks',()=>{
     const level=normalizeLevel({...createDefaultLevel(),id:'iris-14',title:'铁花不开',localPlayerCamp:'crown',
@@ -27,7 +28,7 @@ test('Stage 14 has exact ordinary borderless geometry, legal deployments, and au
     assert.deepEqual(griffinBoard.dimensions,{columns:19,rows:13});
     assert.equal(getPlayableBoardCoordinates(griffinBoard).length,247);
     const coords=[...GRIFFIN_TOWER_SITES,...Object.values(GRIFFIN_SITES),...griffinUnits,
-        ...GRIFFIN_RAIDS.flatMap(raid=>[raid.spawn,raid.fallback])];
+        ...GRIFFIN_RAIDS.flatMap(landings)];
     assert.ok(coords.every(({q,r})=>isBoardCoordinatePlayable(griffinBoard,q,r)));
     const sites=GRIFFIN_TOWER_SITES;
     const opening=sites.filter(t=>griffinTowerMatchesPhase(t,false));
@@ -45,7 +46,7 @@ test('Stage 14 has exact ordinary borderless geometry, legal deployments, and au
     assert.deepEqual([port.landQ,port.landR],[town.q,town.r]);
     assert.ok(griffinBoard.surface.some(p=>key(p)===key(port)&&p.kind==='shallowWater'));
     const reserved=new Set([...Object.values(GRIFFIN_SITES),...griffinUnits,...griffinBoard.placeNames,
-        ...griffinBoard.fortifications,...GRIFFIN_MINES,...GRIFFIN_BRIDGE_CELLS,...GRIFFIN_FERRY_CELLS,...GRIFFIN_RAIDS.flatMap(raid=>[raid.spawn,raid.fallback]),
+        ...griffinBoard.fortifications,...GRIFFIN_MINES,...GRIFFIN_BRIDGE_CELLS,...GRIFFIN_FERRY_CELLS,...GRIFFIN_RAIDS.flatMap(landings),
         {q:2,r:-6},{q:3,r:-6},{q:7,r:5},{q:6,r:6},{q:0,r:4},{q:3,r:4}].map(key));
     assert.ok(sites.every(t=>!reserved.has(key(t))),'candidate sites must not overlap fixed placements, causeways or entry points');
     assert.ok(sites.every(t=>griffinBoard.cities.every(city=>city.footprint ? !city.footprint.some(p=>key(p)===key(t)) : distance(t,city)>city.radius)),
@@ -63,6 +64,13 @@ test('Stage 14 has exact ordinary borderless geometry, legal deployments, and au
     assert.equal(guards.length,20);
     assert.equal(guards.filter(u=>u.type==='destroyer'||u.type==='warship').length,3);
     const water=new Set(griffinBoard.surface.map(({q,r})=>q+','+r));
+    const northern=GRIFFIN_RAIDS.filter(raid=>raid.target==='camp');
+    const pads=northern.flatMap(landings);
+    const deployed=new Set(griffinUnits.map(key));
+    assert.deepEqual(northern.map(raid=>raid.round),[5,5,5]);
+    assert.equal(new Set(pads.map(key)).size,9);
+    assert.ok(pads.every(p=>!water.has(key(p))&&!deployed.has(key(p))&&!griffinBoard.cities.some(city=>
+        city.footprint ? city.footprint.some(cell=>key(p)===key(cell)) : distance(p,city)<=city.radius)));
     const control=new Map(griffinBoard.cities.map(city=>[city.districtId,city.camp]));
     const districts=new Map(griffinBoard.districts.map(t=>[key(t),t.districtId]));
     const landTiles=getPlayableBoardCoordinates(griffinBoard).filter(p=>!water.has(key(p)));

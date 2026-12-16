@@ -1699,10 +1699,13 @@ function drawAirstrikeEffects(now) {
 
         // 目标相对航线：投弹/爆炸时刻不再随目标屏幕横坐标漂移，
         // 与 AIR_COMMAND_IMPACT_DELAY_MS 的延迟扣血时刻保持对齐
-        const flyStartX = cx + AIRSTRIKE_FLIGHT.startOffsetX;
-        const flyEndX = cx + AIRSTRIKE_FLIGHT.endOffsetX;
+        const formation = fx.airdropPass;
+        const flyStartX = formation?.startX ?? cx + AIRSTRIKE_FLIGHT.startOffsetX;
+        const flyEndX = formation?.endX ?? cx + AIRSTRIKE_FLIGHT.endOffsetX;
         const totalFlyDist = flyEndX - flyStartX;
-        const passPosAt = tp => getAirstrikePassPlanePosition(cx, cy, tp);
+        const passPosAt = tp => formation
+            ? {x:flyStartX+Math.min(1,tp*fx.duration/formation.travelMs)*totalFlyDist,y:formation.y,angle:0}
+            : getAirstrikePassPlanePosition(cx,cy,tp);
         const { x: planeX, y: planeY, angle: passAng } = passPosAt(t);
         const planeAlpha = t < 0.88 ? 1 : Math.max(0, 1 - (t - 0.88) / 0.12);
 
@@ -1715,8 +1718,9 @@ function drawAirstrikeEffects(now) {
             for (let _t = 1; _t <= 3; _t++) {
                 const _tp = t - _t * 0.02;
                 if (_tp < 0) continue;
-                const _tx = flyStartX + _tp * totalFlyDist;
-                const _ty = cy - 80 - _t * 6;
+                const trail = passPosAt(_tp);
+                const _tx = trail.x;
+                const _ty = trail.y - _t * 6;
                 const _ta = (0.15 - _t * 0.04) * (1 - t);
                 ctx.globalAlpha = Math.max(0, _ta);
                 ctx.fillStyle = '#aaa';
@@ -1762,6 +1766,21 @@ function drawAirstrikeEffects(now) {
                 ctx.stroke();
                 ctx.restore();
             }
+            continue;
+        }
+
+
+        if (formation) {
+            ctx.save();
+            ctx.font = '16px sans-serif';
+            ctx.fillStyle = '#000';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            for (const stop of formation.stops) {
+                const fall = (elapsed-stop.dropAtMs)/formation.dropMs;
+                if(fall>=0&&fall<1)ctx.fillText('🪂',stop.x,formation.y+(stop.y-formation.y)*fall);
+            }
+            ctx.restore();
             continue;
         }
 

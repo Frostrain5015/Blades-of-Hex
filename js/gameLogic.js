@@ -75,7 +75,7 @@ import { getKmtLinkDamageBonus, getKmtLinkDefenseBonus, getKmtReinforceDeficit }
 import { canReinforceAtTile, computeHealGoldCost } from '../rules/healing.js';
 import { campFromKey, getFactionKeys, getRoleCamp } from '../rules/diplomacy.js';
 import { isMechanicEnabled } from '../rules/mechanics.js';
-import { AIRDROP_LANDING_MS, AIRSTRIKE_FLIGHT, AIRSTRIKE_TARGET_PROGRESS, ATTACK_PRESENTATION, CARRIER_STRAFE_IMPACT_MS, classifyAttackPresentation, getDiveStrafeMuzzlePosition, isRangedCombatAttack } from '../rules/attackPresentation.js';
+import { AIRDROP_LANDING_MS, AIRSTRIKE_FLIGHT, AIRSTRIKE_TARGET_PROGRESS, ATTACK_PRESENTATION, CARRIER_STRAFE_IMPACT_MS, classifyAttackPresentation, createAirdropPass, getDiveStrafeMuzzlePosition, isRangedCombatAttack } from '../rules/attackPresentation.js';
 import { AURELIA_OATH_EFFECT, hasAureliaOathEffect } from '../rules/aurelia.js';
 import { resolveOraclePulse, hasCelestineSynergyActive, getOracleStatueAnchor, CELESTINE_ORACLE_PULSE_TIMING } from '../rules/celestine.js';
 import {
@@ -4863,27 +4863,68 @@ function _collectAirStrikeAaSources(tiles, attackingCamp, { airspace = false } =
     return sources;
 }
 
-export function startAirdropPresentation(tile, { delayMs = 0, onLand, aaSources = null } = {}) {
-    const { x, y, q, r, unit } = tile;
-    const key = `${q},${r}`;
-    const startTime = performance.now() + delayMs;
-    const landAt = startTime + AIRDROP_LANDING_MS;
-    // The timestamp is local to this client. Occupation and action validation
-    // continue to use the unit already present in match state.
-    unit._airdropLandAt = landAt;
-    unit._airdropWaiting = false;
-    spawnAirstrikeEffect(x, y, [], 'airdrop', q, r, null, null, unit.camp, startTime, aaSources ? { aaSources } : null);
-    if (delayMs) setTimeout(() => playSound('airstrike'), delayMs);
-    else playSound('airstrike');
+function scheduleAirdropLanding(tile, landAt, {onLand,signal} = {}) {
+    const {x,y,q,r,unit}=tile;
+    unit._airdropLandAt=landAt;
+    unit._airdropWaiting=false;
     setTimeout(() => {
-        const currentTile = gameState.tileMap.get(key);
-        const currentUnit = currentTile?.unit;
-        if (currentUnit?.id !== unit.id || currentUnit._airdropLandAt !== landAt) return;
+        const currentTile=gameState.tileMap.get(q+','+r), currentUnit=currentTile?.unit;
+        if (currentUnit?.id!==unit.id || currentUnit._airdropLandAt!==landAt) return;
         delete currentUnit._airdropLandAt;
-        onLand?.(currentTile, currentUnit);
-        spawnRecruitEffect(x, y);
-        triggerRecruitFlash(x, y);
-    }, Math.ceil(landAt - performance.now()));
+        if (signal?.aborted || currentUnit.hp<=0) return;
+        onLand?.(currentTile,currentUnit);
+        spawnRecruitEffect(x,y);
+        triggerRecruitFlash(x,y);
+    },Math.max(0,Math.ceil(landAt-performance.now())));
+}
+
+export function startAirdropPresentation(tile, { delayMs = 0, onLand, aaSources = null } = {}) {
+    const {x,y,q,r,unit}=tile;
+    const startTime=performance.now()+delayMs;
+    scheduleAirdropLanding(tile,startTime+AIRDROP_LANDING_MS,{onLand});
+    spawnAirstrikeEffect(x,y,[],'airdrop',q,r,null,null,unit.camp,startTime,aaSources?{aaSources}:null);
+    if(delayMs)setTimeout(()=>playSound('airstrike'),delayMs);
+    else playSound('airstrike');
+}
+
+function applyAirdropAntiAir(unit,tile,pierce=0) {
+    const raw=getAntiAirReduction(tile,unit.camp,gameState.tileMap,{state:gameState,airspace:true});
+    // Native air-command landing rule: only AA counts and at least 1 HP survives.
+    const reduction=Math.min(COMBAT_BALANCE.defense.maximumReduction,Math.max(0,raw-pierce));
+    const loss=Math.round(unit.maxHp*reduction);
+    if(loss>0)unit.hp=unit.displayHp=Math.max(1,unit.hp-loss);
+    return {reduction,loss};
+}
+
+// The campaign owns placement and turn sequencing. Share native deployment
+// concealment, landing effects and AA; one aircraft releases each row in order.
+export function presentCampaignAirdrops(tiles,camp,{signal}={}) {
+    if(!gameState.campaignMode||gameState.gameOver||gameState._replayMode||signal?.aborted)return 0;
+    const rows=new Map();
+    for(const tile of new Set(tiles)) {
+        if(gameState.tileMap.get(tile.q+','+tile.r)!==tile||tile.unit?.camp!==camp||tile.unit.hp<=0)continue;
+        if(!rows.has(tile.r))rows.set(tile.r,[]);
+        rows.get(tile.r).push(tile);
+    }
+    const startedAt=performance.now();
+    let duration=0;
+    for(const row of rows.values()) {
+        const pass=createAirdropPass(row), results=[];
+        const aaSources=_collectAirStrikeAaSources(row,camp,{airspace:true});
+        for(const stop of pass.stops) {
+            const tile=gameState.tileMap.get(stop.q+','+stop.r), unit=tile.unit, before=unit.hp;
+            const {reduction}=applyAirdropAntiAir(unit,tile), damage=before-unit.hp;
+            scheduleAirdropLanding(tile,startedAt+stop.dropAtMs+pass.dropMs,{signal,onLand:()=>{
+                if(damage)enqueueFloatText({kind:'damage',q:tile.q,r:tile.r,x:tile.x,y:tile.y,value:damage,timeLeft:850},{gs:gameState});
+            }});
+            results.push({q:tile.q,r:tile.r,unitId:unit.id,hp:unit.hp,aaDamage:damage,antiAir:reduction});
+        }
+        duration=Math.max(duration,pass.duration);
+        const anchor=row[0];
+        spawnAirstrikeEffect(anchor.x,anchor.y,results,'airdrop',anchor.q,anchor.r,null,null,camp,startedAt,{aaSources,airdropPass:pass});
+    }
+    if(duration)playSound('airstrike');
+    return duration;
 }
 
 export function executeAirCommand(kind, launcherTile, targetTile, { aiPhase = null } = {}) {
@@ -4901,7 +4942,7 @@ export function executeCampaignBombardment(launcherTile, targetTiles) {
         || !gameState._campaignCombat?.authorizeBombardment?.(launcherTile)) return 0;
     const at = performance.now();
     return withCampaignCombatAction(gameState,'air',() =>
-        targetTiles.filter(Boolean).slice(0,2).filter(targetTile =>
+        [...new Set(targetTiles.filter(Boolean))].slice(0,3).filter(targetTile =>
             withMatchAction('airCommand',() => _executeAirCommand('bombing',launcherTile,targetTile,null,at))
         ).length);
 }
@@ -5043,17 +5084,9 @@ function _executeAirCommand(kind, launcherTile, targetTile, aiPhase, campaignSta
         if (!canAirCommandAirdropAt(targetTile) || !isVisibleForAction(targetTile, launcherTile.camp, gameState)) return false;
         aaSources = _collectAirStrikeAaSources([targetTile], launcherTile.camp, { airspace: true });
         const colonel = getAirfieldColonel(launcherTile);
-        let antiAir = getAntiAirReduction(targetTile, launcherTile.camp, gameState.tileMap, { state: gameState, airspace: true });
-        if (colonel) antiAir = Math.max(0, antiAir - COLONEL_ANTI_AIR_PIERCE);
-        // 落点防空只削减当前 HP，不混入地形等普通防御，最高 85% 上限。
-        const landingReduction = Math.min(COMBAT_BALANCE.defense.maximumReduction, antiAir);
-        strikeAntiAir = landingReduction;
         const unit = new Unit('infantry', launcherTile.camp, targetTile, true);
-        const hpLoss = Math.round(unit.maxHp * landingReduction);
-        if (hpLoss > 0) {
-            unit.hp = Math.max(1, unit.hp - hpLoss);
-            unit.displayHp = unit.hp;
-        }
+        const {reduction:landingReduction,loss:hpLoss}=applyAirdropAntiAir(unit,targetTile,colonel?COLONEL_ANTI_AIR_PIERCE:0);
+        strikeAntiAir=landingReduction;
         unit.canAct = false;
         unit.remainingMP = 0;
         results.push({ q: targetTile.q, r: targetTile.r, unitId: unit.id, hp: unit.hp, aaDamage: hpLoss, antiAir: landingReduction });

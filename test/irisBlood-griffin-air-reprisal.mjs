@@ -84,6 +84,8 @@ try {
         place('cato',0,5);
         place('petra-mill-screen',-1,5);
         place('petra-market-lancers',0,6);
+        place('crown-north-gun-a',7,-5);
+        place('crown-north-gun-b',8,-5);
         const cover=at(-8,0);
         cover.fortification='flak';
         cover.fieldFortification={type:'flak',campKey:crown.id};
@@ -94,7 +96,17 @@ try {
 
         const aims=planGriffinReprisal(s);
         const count=(tile,camp)=>getTargetingAreaTiles(s,tile).filter(t=>t.unit?.camp===camp).length;
-        const deniedBeforeCapture=gl.executeCampaignBombardment(barracks,[aims.crown,aims.petra])===0;
+        const deniedBeforeCapture=gl.executeCampaignBombardment(barracks,aims)===0;
+        const withOnly=keep=>{
+            const hidden=s.tiles.filter(t=>t.unit&&t.unit!==gate.boss&&!keep(t.unit)).map(t=>[t,t.unit]);
+            for(const [t] of hidden)t.unit=null;
+            const planned=planGriffinReprisal(s);
+            for(const [t,u] of hidden)t.unit=u;
+            return planned;
+        };
+        const noPetra=withOnly(u=>u.camp!==petra);
+        const sparse=withOnly(u=>u.id==='crown-center-screen'||u.id==='cato');
+        const noTargets=withOnly(()=>false);
         gate.outerBroken=true; // Do not kick off the authored follow-up in this isolated fixture.
         gl.updateDistrictColor(outwork,crown);
         const owner=outwork.installation.campKey;
@@ -109,19 +121,22 @@ try {
         const history=[];
         on('match:airCommandResolved',event=>history.push(event));
         const started=launchGriffinReprisal(s,gate);
-        const visualPair=airstrikeEffects.filter(f=>f.camp===guard&&f.type==='carpetBomb');
-        const sameTimestamp=visualPair.length===2&&visualPair[0].startTime===visualPair[1].startTime;
+        const visualWave=airstrikeEffects.filter(f=>f.camp===guard&&f.type==='carpetBomb');
+        const sameTimestamp=visualWave.length===3&&new Set(visualWave.map(f=>f.startTime)).size===1;
         await started;
         const coveredHit=history[0]?.results.find(h=>h.unitId==='crown-center-screen');
         return {
             owner,worksForCrown,noCapturedField,deniedBeforeCapture,
-            counts:[count(aims.crown,crown),count(aims.petra,petra)],
-            max:[4,3],
-            distinct:aims.crown!==aims.petra,
-            beyondRange:[aims.crown,aims.petra].some(t=>hexDistance(barracks,t)>getAirCommandRange(barracks)),
-            two:history.length===2&&history[0].targetTile===aims.crown&&history[1].targetTile===aims.petra
-                &&history.every(e=>e.kind==='bombing'&&e.scripted&&e.camp===guard&&e.cost===0&&e.launcherTile===barracks),
-            sameTimestamp:sameTimestamp&&history.length===2&&history[0].startedAt===history[1].startedAt,
+            counts:[count(aims[0],crown),count(aims[1],petra),count(aims[2],crown)],
+            spaced:aims.every((a,i)=>aims.slice(i+1).every(b=>hexDistance(a,b)>=6)),
+            beyondRange:aims.some(t=>hexDistance(barracks,t)>getAirCommandRange(barracks)),
+            three:history.length===3&&history.every((e,i)=>e.targetTile===aims[i]
+                &&e.kind==='bombing'&&e.scripted&&e.camp===guard&&e.cost===0&&e.launcherTile===barracks),
+            sameTimestamp:sameTimestamp&&new Set(history.map(e=>e.startedAt)).size===1,
+            noPetra:noPetra.length===3&&noPetra.every(t=>count(t,crown)>0&&count(t,petra)===0),
+            sparse:sparse.map(t=>getTargetingAreaTiles(s,t).some(x=>x===cover||x===at(0,5))),
+            sparseSpaced:sparse.every((a,i)=>sparse.slice(i+1).every(b=>hexDistance(a,b)>=3)),
+            noTargets:noTargets.length,
             usesAa:flakExpected<bareExpected&&coveredHit?.hpDamage>0&&coveredHit.hpDamage<bareExpected
                 &&history[0].aaSources.some(src=>src.q===cover.q&&src.r===cover.r),
             normalSplash:history[1]?.results.filter(hit=>hit.unitId&&hit.hpDamage>0).length===3,
@@ -131,11 +146,12 @@ try {
     });
     assert.deepEqual(scripted,{
         owner:'crown',worksForCrown:true,noCapturedField:true,deniedBeforeCapture:true,
-        counts:[4,3],max:[4,3],distinct:true,beyondRange:true,two:true,sameTimestamp:true,
+        counts:[4,3,2],spaced:true,beyondRange:true,three:true,sameTimestamp:true,
+        noPetra:true,sparse:[true,true,false],sparseSpaced:true,noTargets:0,
         usesAa:true,normalSplash:true,resources:[0,99,99,'crown','crown']
     });
     assert.deepEqual(errors,[]);
-    console.log('✓ captured airport transfers; both max-density formations receive simultaneous native bombing with AA, regular damage and no cost or cooldown');
+    console.log('✓ captured airport transfers; three separated formations receive simultaneous native bombing with AA, normal damage and no cost or cooldown');
 } finally {
     await browser?.close();
     await vite.close();

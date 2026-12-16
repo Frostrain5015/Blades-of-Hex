@@ -61,6 +61,22 @@ export function getAirstrikePassPlanePosition(targetX, targetY, progress) {
     };
 }
 
+
+export function createAirdropPass(tiles) {
+    const row = [...tiles].sort((a,b) => a.x-b.x);
+    if (!row.length) return null;
+    const startX = row[0].x + AIRSTRIKE_FLIGHT.startOffsetX;
+    const endX = row.at(-1).x + AIRSTRIKE_FLIGHT.endOffsetX;
+    const travelMs = AIRSTRIKE_FLIGHT.durationMs + Math.min(450,row.at(-1).x-row[0].x);
+    const dropMs = AIRSTRIKE_FLIGHT.durationMs * AIRSTRIKE_FLIGHT.dropDuration;
+    const release = x => (x-startX) / (endX-startX) * travelMs;
+    return {
+        startX, endX, travelMs, y:row[0].y-80, dropMs,
+        duration:Math.max(travelMs,release(row.at(-1).x)+dropMs+80),
+        stops:row.map(({q,r,x,y})=>({q,r,x,y,dropAtMs:release(x)}))
+    };
+}
+
 export function isUnitWaitingForAirdrop(unit, now) {
     return unit._airdropWaiting || unit._airdropLandAt > now;
 }

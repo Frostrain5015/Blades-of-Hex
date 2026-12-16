@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {createServer} from 'vite';
 import { launchBrowser, skipGriffinPrologue } from './lib/helpers.mjs';
 
+const northernRaid=['griffin-north-raid','griffin-north-raid-center','griffin-north-raid-flank'];
 const vite=await createServer({mode:'iris14-review',cacheDir:'.tmp-iris/vite-griffin-guards',
     server:{port:0,host:'127.0.0.1',hmr:false},logLevel:'error'});
 await vite.listen();
@@ -223,7 +224,8 @@ try {
             for(const u of units())if(u.camp===camp && !(gate.round===1 && (u===cruiser||u===upstream))
                 && u.id!=='griffin-south-raid')u.canAct=false;
         });
-        const raiders=()=>units().filter(u=>String(u.id).endsWith('-raid')).map(u=>u.id);
+        const raidIds=new Set(GRIFFIN_RAIDS.map(raid=>raid.id));
+        const raiders=()=>units().filter(u=>raidIds.has(u.id)).map(u=>u.id).sort();
         const notices=()=>s.logHistory.filter(line=>/突袭|侧袭|侧翼|逼近|预警|骑兵将/.test(line));
         const extras=()=>units().filter(u=>String(u.id).startsWith('griffin-')).map(u=>u.id).sort();
         window.g={s,gl,gate,units,find,stage,at,extras,raiders,notices,moves,attacks,cruiser,victim,before,marketHp,upstream,patrol,patrolHp,
@@ -257,20 +259,43 @@ try {
         g.raiders(),g.notices()]),['crown-center-gun','griffin-north-relief','griffin-east-relief',[],[]]);
     await advance(5);
     assert.deepEqual(await page.evaluate(()=>[g.raiders(),g.notices()]),[[],[]]);
-    await advance(6,['north-raid-1','north-raid-2']);
+    // Occupy one preferred landing rather than let the whole flight land
+    // uncontested. Strip incidental tower escorts from the other landing
+    // cells so the randomized opening ward cannot change the fixture.
+    await page.evaluate(()=>{
+        for(const [q,r] of [[-3,-3],[-4,-3],[-5,-3],[-6,-3]]) {
+            const tile=g.at(q,r);
+            if(tile.unit?.id.startsWith('tower-escort-'))tile.unit=null;
+        }
+        g.stage('guard-pass-rider',-4,-3);
+    });
+    await page.evaluate(()=>{void g.gl.endTurn({skipConfirmation:true});});
+    await page.locator('.iris-theatre[data-cut="north-raid-1"]').waitFor();
+    assert.deepEqual(await page.evaluate(ids=>ids.map(id=>{
+        const unit=g.find(id);
+        return [unit.tile.q,unit.tile.r,unit.camp.id,unit.type,unit.specializationKey,unit.isNewRecruit,unit._xp];
+    }),northernRaid),[
+        [-3,-3,'guard','cavalry','lightCavalry',false,0],
+        [-6,-3,'guard','cavalry','lightCavalry',false,0],
+        [-5,-3,'guard','cavalry','lightCavalry',false,0]
+    ]);
+    for(const cut of ['north-raid-1','north-raid-2'])await page.locator('.iris-theatre[data-cut="'+cut+'"] .next').click();
+    await page.waitForFunction(()=>g.gate.round===6 && g.s.currentCamp===g.s.factions.crown && !g.s._campaignSequence);
     assert.deepEqual(await page.evaluate(()=>[g.raiders(),g.notices().length,
-        g.moves.some(([round,id])=>round===5 && id==='griffin-north-raid')]),[['griffin-north-raid'],1,true]);
+        // Direct city siege grants XP but does not emit unit-vs-unit combat.
+        g.raiders().every(id=>g.moves.some(([round,actor])=>round===5 && actor===id)
+            || g.find(id)._xp>0),g.gate.sites.camp.hp<g.gate.sites.camp.maxHp]),[northernRaid,1,true,true]);
     await advance(7);
     assert.deepEqual(await page.evaluate(()=>[g.at(2,-6).unit.id,g.at(3,-6).unit.id,
         g.find('griffin-estuary-relief').type,!!g.find('griffin-north-gun'),g.extras().length]),
-        ['crown-center-gun','griffin-north-relief','destroyer',false,4]);
+        ['crown-center-gun','griffin-north-relief','destroyer',false,6]);
     // Freeing the entrance later must not replay a cancelled wave.
     await page.evaluate(()=>g.stage('crown-center-gun',-7,0));
     await advance(8);await advance(9);
     // The combat log is bounded; the previous "arrived" entry may
     // already be gone. No advance notice about a second raid is allowed.
     assert.deepEqual(await page.evaluate(()=>[g.extras().length,g.raiders(),
-        g.notices().filter(line=>!line.includes('已从侧翼杀入'))]),[4,['griffin-north-raid'],[]]);
+        g.notices().filter(line=>!line.includes('已从侧翼杀入'))]),[6,northernRaid,[]]);
     // Open the western shallow landing to test that the south flank group
     // can reach the market over multiple orders, without water shortcuts.
     await page.evaluate(()=>{
@@ -282,9 +307,9 @@ try {
     assert.deepEqual(await page.evaluate(()=>[g.at(8,0).unit.id,g.at(2,-6).unit.id,
         g.moves.some(([round,id])=>round===9 && id==='griffin-south-raid'),
         g.extras().length,!!g.find('griffin-north-gun')]),
-        ['griffin-east-relief','griffin-last-relief',true,6,false]);
+        ['griffin-east-relief','griffin-last-relief',true,8,false]);
     await advance(11);
-    assert.equal(await page.evaluate(()=>g.extras().length),6);
+    assert.equal(await page.evaluate(()=>g.extras().length),8);
     for(let round=12;round<=16;round++) {
         if(await page.evaluate(()=>g.attacks.some(([id,defender])=>id==='griffin-south-raid'&&defender==='cato')))break;
         await advance(round);
@@ -301,7 +326,7 @@ try {
         JSON.stringify(southernRaid));
     assert.ok(southernRaid.attack,JSON.stringify(southernRaid));
     assert.deepEqual(errors,[]);
-    console.log('✓ no advance raid notices; bounded land/sea waves, blocked slots cancel, both flank groups act on arrival; the southern raid crosses and attacks Cato');
+    console.log('✓ no advance raid notices; three active western raiders land even with a blocked tile; the southern raid crosses and attacks Cato');
 } finally {
     await browser?.close();
     await vite.close();

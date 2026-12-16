@@ -77,9 +77,9 @@ try {
             otherFire(0);
         };
         const reprisal=[];
-        on('match:airCommandResolved',({scripted,kind,startedAt,cost,camp,results})=>{
+        on('match:airCommandResolved',({scripted,kind,startedAt,cost,camp,results,targetTile})=>{
             if(!scripted)return;
-            const flight={startedAt,kind,cost,camp:camp.id,round:gate.round,player:s.currentCamp.id,
+            const flight={startedAt,kind,cost,aim:[targetTile.q,targetTile.r],camp:camp.id,round:gate.round,player:s.currentCamp.id,
                 locked:!!s._campaignInputLock&&!!document.querySelector('.iris-sequence-lock'),shield:campaignProtected(s,barracks),
                 city:outwork.camp.id,layout:gate.towerLayoutVersion,hp:gate.towers.map(t=>t.hp),
                 hits:results.filter(hit=>hit.hpDamage>0&&hit.unitId).map(hit=>find(hit.unitId)?.camp.id)};
@@ -223,13 +223,18 @@ try {
         g.gate.towerLayoutVersion,g.reprisal.length,!!g.s._campaignInputLock]),
         ['crown',2,false,[0,0],1,0,true],'no reclosure or scripted bombing until Varo finishes his line');
     await next();
-    await page.waitForFunction(()=>g.reprisal.length===2);
+    await page.waitForFunction(()=>g.reprisal.length===3);
     const flights=await page.evaluate(()=>g.reprisal);
-    assert.equal(flights[0].startedAt,flights[1].startedAt);
-    for(const [i,flight] of flights.entries()){
+    assert.ok(flights.every(f=>f.startedAt===flights[0].startedAt));
+    for(const [i,a] of flights.entries())for(const b of flights.slice(i+1)) {
+        const dq=a.aim[0]-b.aim[0],dr=a.aim[1]-b.aim[1];
+        assert.ok(Math.max(Math.abs(dq),Math.abs(dr),Math.abs(dq+dr))>=3);
+    }
+    const hitCamps=flights.flatMap(f=>f.hits);
+    assert.ok(hitCamps.includes('crown')&&hitCamps.includes('petra'),'both armies take ordinary native damage');
+    for(const flight of flights){
         assert.deepEqual([flight.kind,flight.camp,flight.cost,flight.round,flight.player,flight.locked,
             flight.shield,flight.city,flight.layout,flight.hp],['bombing','guard',0,3,'crown',true,true,'crown',2,[220,220]]);
-        assert.ok(flight.hits.includes(i?'petra':'crown'),'both armies actually take ordinary native damage');
     }
     await ready();
     const counterLayout=await page.evaluate(()=>g.layout());
@@ -254,7 +259,7 @@ try {
         return [heldThroughFlight,wards,recaptured,gate.sites.outwork.camp.id,gate.reopenRound];
     }),[true,[false,true],true,'crown',5]);
     await turn(4);
-    assert.deepEqual(await page.evaluate(()=>[g.reprisal.length,g.gate.closed,g.gate.reopenRound]),[2,false,5]);
+    assert.deepEqual(await page.evaluate(()=>[g.reprisal.length,g.gate.closed,g.gate.reopenRound]),[3,false,5]);
     console.log('✓ first outer capture → next Crown round → Varo line → barracks reclosure → simultaneous free strikes; no repeat on recapture');
     await page.evaluate(()=>{
         const {at,gate,find,place}=g;

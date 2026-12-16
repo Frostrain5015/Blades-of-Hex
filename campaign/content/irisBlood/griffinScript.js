@@ -113,7 +113,7 @@ export const griffinBattleLines = {
     ],
     northRaid: [
         { cut:'north-raid-1', name:'瓦罗', text:'光盯着城门可不够，马库斯。看看你的西营后方！' },
-        { cut:'north-raid-2', name:'马库斯', text:'北林有近卫轻骑绕后！调兵回援西营大本营，别让他们端了后方！' }
+        { cut:'north-raid-2', name:'马库斯', text:'西营外有轻骑空降！分兵回援！' }
     ],
     southRaid: [
         { cut:'south-raid-1', name:'卡托', text:'瓦罗将军口口声声怕联军断粮，倒先派骑兵来袭我的粮食市场了。', quiet:true },

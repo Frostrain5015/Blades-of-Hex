@@ -8,40 +8,17 @@ import { getTargetingAreaTiles } from '../../../rules/targeting.js';
 import { UNIT_CONFIG } from '../../../rules/units.js';
 import { isTileVisible,isUnitVisibleToCamp } from '../../../rules/visibility.js';
 import { delay } from './sequence.js';
+import { planGriffinReprisal } from './griffinReprisal.js';
 
 const viable=(state,tile)=>tile.unit?.hp>0 && tile.unit._campaignTargetable!==false
     && !campaignProtected(state,tile,tile.unit);
 
-function formations(state,targetCamp) {
-    const result=[];
-    let largest=0;
-    for(const center of state.tiles) {
-        const area=getTargetingAreaTiles(state,center);
-        const count=area.filter(tile=>tile.unit?.camp===targetCamp&&viable(state,tile)).length;
-        if(!count||count<largest)continue;
-        if(count>largest) {result.length=0;largest=count;}
-        result.push({center,front:center.unit?.camp===targetCamp&&viable(state,center)});
-    }
-    return result;
-}
-
-// Both aim points come from the same board. Clusters outrank target
-// centering; a pair with different aim points wins otherwise-equal ties.
-export function planGriffinReprisal(state) {
-    const crown=formations(state,state.factions.crown);
-    const petra=formations(state,state.factions.petra);
-    let best=-1,choice={crown:null,petra:null};
-    for(const a of crown.length?crown:[null])for(const b of petra.length?petra:[null]) {
-        const score=(a&&b&&a.center!==b.center?4:0)+Number(!!a?.front)+Number(!!b?.front);
-        if(score>best) {best=score;choice={crown:a?.center??null,petra:b?.center??null};}
-    }
-    return choice;
-}
+export { planGriffinReprisal } from './griffinReprisal.js';
 
 export async function launchGriffinReprisal(state,stage,signal) {
-    if(signal?.aborted)return {crown:null,petra:null};
+    if(signal?.aborted)return [];
     const targets=planGriffinReprisal(state);
-    if(!executeCampaignBombardment(stage.sites.barracks,[targets.crown,targets.petra]))return {crown:null,petra:null};
+    if(!executeCampaignBombardment(stage.sites.barracks,targets))return [];
     await delay(Math.max(AIR_COMMAND_IMPACT_DELAY_MS.bombing,AIRSTRIKE_FLIGHT.durationMs),signal);
     return targets;
 }

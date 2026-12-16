@@ -181,6 +181,9 @@ try {
     await page.evaluate(()=>{
         const play=Howl.prototype.play;
         a.shots=[];
+        a.salvoTextTile={x:a.enemy.tile.x,y:a.enemy.tile.y};
+        s._pendingFloatTexts=[];
+
         Howl.prototype.play=function(...args) {
             const id=play.apply(this,args);
             const file=String(this._src).split('/').pop();
@@ -194,6 +197,10 @@ try {
     const volley=[...Array(3).fill('cannon.mp3'),...Array(3).fill('explosion.mp3')];
     assert.deepEqual(await page.evaluate(()=>a.shots),[...volley,...volley,...volley]);
     assert.equal(await page.evaluate(()=>a.enemy.hp<a.enemyHp),true,'second reserve should still hit the exposed guard');
+    const floatTexts=await page.evaluate(()=>s._pendingFloatTexts.filter(t=>
+        t.kind==='damage'&&t.x===a.salvoTextTile.x&&t.y===a.salvoTextTile.y));
+    assert(floatTexts.length>=2 && floatTexts.every(t=>t.isCrit===true),
+        'direct and splash damage both use the red crit display');
     const incoming=await page.evaluate(()=>a.salvoDamage);
     assert(incoming.includes(88) && incoming.includes(9) && incoming.every(amount=>amount===88 || amount===9),
         'the exposed guard must receive both the direct hit and the tower hit splash');

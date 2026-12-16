@@ -48,7 +48,9 @@ export const GRIFFIN_ROADS = Object.freeze([
     {kind:'notch',cells:[[-6,-2],[-5,-2],[-4,-2],[-3,-2],[-3,-1],[-2,-1],[-2,0]]}
 ]);
 export const GRIFFIN_RAIDS = Object.freeze([
-    {id:'griffin-north-raid',round:5,spawn:cell(-2,-5),fallback:cell(-2,-6),target:'camp'},
+    {id:'griffin-north-raid',round:5,spawn:cell(-3,-3),fallback:cell(-3,-4),alternate:cell(-2,-5),target:'camp'},
+    {id:'griffin-north-raid-center',round:5,spawn:cell(-4,-3),fallback:cell(-6,-3),alternate:cell(-7,-4),target:'camp'},
+    {id:'griffin-north-raid-flank',round:5,spawn:cell(-5,-3),fallback:cell(-5,-4),alternate:cell(-4,-2),target:'camp'},
     {id:'griffin-south-raid',round:9,spawn:cell(8,0),fallback:cell(9,0),target:'market'}
 ]);
 

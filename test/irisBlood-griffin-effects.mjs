@@ -351,7 +351,7 @@ try {
     await page.screenshot({path:root+'/iris14-varo-quiet-landscape.png'});
     await page.setViewportSize({width:1440,height:880});
     // The first fall of the outer district interrupts this window. Walk
-    // its actual counterattack, then break the new trio for a regular cycle.
+    // its actual counterattack, then break the rebuilt pair for a regular cycle.
     await page.evaluate(()=>griffinVisualProbe.round());
     await page.locator('.iris-theatre[data-cut="varo-reprisal"] .next').click();
     await released();
@@ -368,7 +368,7 @@ try {
         q.watchRecall();
         q.round();
     });
-    await page.waitForFunction(()=>griffinVisualProbe.s._griffinGate.boss._campaignHidden===true);
+    await page.waitForFunction(()=>griffinVisualProbe.recallTrace.some(frame=>frame.hidden));
     await page.waitForFunction(()=>griffinVisualProbe.s._griffinGate.recharge===true);
     for(const cut of ['recall-charge-1','recall-charge-2']) {
         await page.locator('.iris-theatre[data-scene="battle"][data-cut="'+cut+'"] .next').click();

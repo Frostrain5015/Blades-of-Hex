@@ -182,7 +182,7 @@ export function createPetraSalvo(state,{api,sequence,fighting,finishAction,round
             const city=getCityPoolTile(tile,state.tileMap);
             loss=city.hp-damageCityPool(tile,damage,state.tileMap);
         }
-        if(loss>0)enqueueFloatText({x:tile.x,y:tile.y,value:loss,timeLeft:850},{gs:state});
+        if(loss>0)enqueueFloatText({x:tile.x,y:tile.y,value:loss,isCrit:true,timeLeft:850},{gs:state});
         invalidateBoard();
     }
     function cast(tile) {
