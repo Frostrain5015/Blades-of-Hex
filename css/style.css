@@ -59,6 +59,38 @@ body {
    GAME LAYOUT
    ============================================================= */
 
+html[data-iris-stage="iris-01"] body {
+    background-color:#1b1a17;
+    background-image:linear-gradient(115deg,rgba(29,22,16,.77),rgba(24,19,18,.91)),url("../img/campaign/iris-blood/drill-dawn.webp");
+    background-position:center;
+}
+html[data-iris-stage="iris-01"] .camp-card .camp-info,
+html[data-iris-stage="iris-01"] #commandPanel .cmd-section:has(#recruitSectionLabel) { display:none }
+html[data-iris-stage="iris-01"] #commandPanel .drill-help:not(.danger) {
+    background:rgba(57,41,24,.64); color:#f4d693; border-color:#937345;
+}
+html[data-iris-stage="iris-01"] body:has(#campaignResultOverlay.show) .board-notifications { display:none }
+html[data-iris-stage="iris-01"] body:has(.iris-theatre) #opponentTurnBanner { display:none }
+.drill-tip {
+    position:fixed; z-index:55; pointer-events:none;
+    width:min(250px,55vw); padding:10px 30px 10px 13px;
+    border:1px solid #b69254; border-radius:5px;
+    background:rgba(25,18,16,.95); color:#ffeabd;
+    font:500 clamp(12px,1vw,15px)/1.55 "Noto Serif SC", "Songti SC", SimSun, serif;
+    box-shadow:0 3px 12px #180b0440;
+}
+.drill-tip button {
+    position:absolute; inset:2px 2px auto auto; width:26px; height:26px;
+    pointer-events:auto; cursor:pointer; color:#f6cd89; background:none;
+    border:0; font:20px/1 serif;
+}
+.drill-tip button:hover,.drill-tip button:focus-visible { color:white }
+#commandPanel .drill-help[hidden] { display:none }
+@media (max-height:540px) {
+    .drill-tip { width:min(340px,85vw); padding:7px 27px 7px 9px; font-size:11px; line-height:1.35 }
+    .drill-tip button { top:0 }
+}
+
 /* The streets of Akros stay behind the controls; the battlefield itself is borderless. */
 html[data-iris-stage="iris-14"] body {
     background-color: #171a22;

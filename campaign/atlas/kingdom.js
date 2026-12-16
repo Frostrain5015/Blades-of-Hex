@@ -3,6 +3,7 @@ import chronicle, { IRIS_BLOOD_ACTS as acts } from '../content/irisBlood/chronic
 import { objectives, palaceBoard, palaceUnits } from '../content/irisBlood/palacePlan.js';
 import { palacePreview } from './palacePreview.js';
 import { griffinBoard, griffinUnits, griffinObjectives, GRIFFIN_TOWER_SITES } from '../content/irisBlood/griffinGateMap.js';
+import { drillBoard, drillUnits, drillObjectives } from '../content/irisBlood/drillMap.js';
 import { griffinPreview } from './griffinPreview.js';
 
 // 统一坐标。王国图从西北角起，城内地标和各关部署采用所在分图坐标。
@@ -10,8 +11,9 @@ const houses={
  crown:['奥雷利亚王国军','#ad2722'], regent:[AURELIA_REGENT_NAME,'#654479'],petra:['佩特拉自治领','#ad7313']
 };
 // 原画中的人脸中心和取景宽度。
-// 预留 T 提图斯、N 妮娅，原画到位后启用。
+// 预留 N 妮娅，原画到位后启用。
 const people={
+ T:['提图斯','提图斯',57,37,70],
  A:['阿德里安','阿德里安',50,21,42],
  R:['鲁弗斯','停滞者',50,29,38],D:['德西穆斯','吸血鬼',53,24,42],
  M:['马库斯','百夫长',50,24,44],V:['瓦罗','铁卫',49,19,36],C:['卡托','尚书',50,27,51],
@@ -66,7 +68,19 @@ export { medals } from '../irisMedalData.js';
 // 上层每位将领给出相对城址的方位；分图部署由起点指向固定地标。
 // 以稳定 ID 对接目录；原型的已通关初值、临时剧情分支和模拟结算不进入玩家存档。
 const locations = {
-    'iris-01': {"key":"ak","site":"camp","units":[["A","crown",0,-139,397,628,"camp","present"],["M","crown",168,-50,395,706,"camp","present"],["S","crown",83,-148,477,628,"camp","present"],["V","crown",87,-50,476,706,"camp","present"],["T","crown",72,-58,417,784,"camp","present"]],"stars":["通关","西营军旗未失守","7 回合内赢得比武"],"goal":"夺取校场中央训练旗，连续守住 2 轮。"},
+    'iris-01': {"key":"ak","site":"camp","units":[["A","crown",0,-139,397,628,"camp","present"],["M","crown",168,-50,395,706,"camp","present"],["S","crown",83,-148,477,628,"camp","present"],["V","crown",87,-50,476,706,"camp","present"],["T","crown",162,52,503,785,"camp","present"]],"stars":["通关","西营军旗未失守","7 回合内赢得比武"],"goal":"夺取校场中央训练旗，连续守住 2 轮。",
+        briefing:{
+            story:'东征点名，提图斯应了两声。第二声，替的是一个已经阵亡的人……',
+            art:'./img/campaign/iris-blood/drill-dawn.webp',
+            objectives:drillObjectives,
+            enemy:{ commander:'V', faction:'regent', title:'近卫军统领' },
+            preview:{
+                board:drillBoard, units:drillUnits, draw:griffinPreview,
+                label:'陆军操场布阵：排水沟横过校场，两端有桥。',
+                legend:[['王国军','#f06658'],[AURELIA_REGENT_NAME,'#c19aee'],['据点','#e0bd88']]
+            }
+        }
+    },
     'iris-02': {"key":"ford","site":"bridge","units":[["M","crown",-162,6,121,298,"bridge","move"],["V","crown",62,82,425,603,"grain","defend","farBank"],["P","petra",258,81,816,599,"grain","attack"],["N","crown",-153,33,166,371,"bridge","present"]],"stars":["同时控制南北两岸渡场","瓦罗所部无阵亡","9 回合内结束战斗"],"goal":"同时控制南北两岸渡场。"},
     'iris-03': {"key":"eagle","site":"pass","units":[["M","crown",-94,62,null,null,null,"move",null],["T","crown",-104,69,null,null,null,"present",null],["R","crown",-106,-33,null,null,null,"present",null]],"stars":["攻占维克关的关楼","山地兵营全程未失守","10 回合内先于河谷队夺关"],"goal":"攻占维克关的关楼。"},
     'iris-04': {"key":"pe","site":"gate","units":[["C","petra",44,-80,357,331,"gate","screen"],["M","crown",-145,-8,58,472,"gate","attack"]],"stars":["守住麦契门至第 9 轮停战","果菜市场未失守","击退至少 6 队王国军进攻部队"],"goal":"守住麦契门至第 9 轮停战。"},

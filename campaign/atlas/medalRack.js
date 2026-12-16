@@ -47,7 +47,7 @@ export function bindMedalRack(panel, stageId, unlocked, onPermanentChange, { rev
                 : `<span class="socket-empty" aria-hidden="true">${i ? 'Ⅱ' : 'Ⅰ'}</span>拖入勋章`;
         });
         for (const btn of medalsInTray) btn.setAttribute('aria-pressed', String(slots.includes(+btn.dataset.wear)));
-        notice.textContent = reviewOnly ? '本地审阅版 · 可试戴全部勋章，不写入正式进度。' : !trial ? '' : slots.some(id => id && !unlocked.includes(id))
+        notice.textContent = reviewOnly ? (trial ? '本地审阅版 · 可试戴全部勋章，不写入正式进度。' : '本地审阅版 · 不写入正式进度。') : !trial ? '' : slots.some(id => id && !unlocked.includes(id))
             ? '本局试戴未获授的勋章，不计入战役进度。' : '本关可试戴全部勋章。';
     }
 

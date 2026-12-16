@@ -180,7 +180,7 @@ function _applyFactionRuleDefaults({ randomizeAi = false, includeAi = true } = {
 }
 
 const irisStageId = requestedIrisStage(new URL(location.href));
-if (irisStageId === 'iris-16' || irisStageId === 'iris-14') document.documentElement.dataset.irisStage = irisStageId;
+if (['iris-01', 'iris-14', 'iris-16'].includes(irisStageId)) document.documentElement.dataset.irisStage = irisStageId;
 await ensurePlayerProfileReady();
 loadSettings();
 initCanvas();

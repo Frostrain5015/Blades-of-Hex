@@ -12,6 +12,7 @@ import { animate, createSequence } from './sequence.js';
 import { clearRegentPressure } from './palaceRules.js';
 import { royalLayers } from './royalFx.js';
 import { ORDER_DURATION } from './royalOrderFx.js';
+import { enableRoyalWatcher } from './royalWatcher.js';
 
 const AURA = 'true-king-blessing';
 const LOCK = 'palace-edict';
@@ -53,6 +54,7 @@ export function refreshRoyalAura(state) {
 export function canGiveOrder(state,adrian,target) {
     return !!(adrian?._royalBadge === 'king' && adrian.canAct && adrian.hp > 0 && !adrian._imprisoned
         && adrian.morale > 0 && adrian.camp === state.currentCamp && !adrian.isNewRecruit
+        && (state._royalWatcher?.unit!==adrian || state._royalWatcher.allowsOrder())
         && target && target !== adrian && target.hp > 0 && !target._constructionScaffold
         && !target._engineerScaffold && target._campaignCanAct !== false
         && isFriendly(state,adrian.camp,target._irisRegencyCamp || target.camp) && range(adrian,target) <= 3);
@@ -118,10 +120,12 @@ export function releaseOrder(state,adrian,target) {
     return !!((secondAction||clearsLanding) && target.canAct && applyIrisSecondAction(state,target));
 }
 
-export function enableRoyal(state, sequence = createSequence(state)) {
+export function enableRoyal(state, sequence = createSequence(state), { watcherWhile } = {}) {
     const adrian = king(state);
     if (!adrian) return () => {};
     if (!adrian._royalBadge) prepareKing(adrian);
+    const marking = watcherWhile && enableRoyalWatcher(state,adrian,()=>!sequence.signal.aborted && watcherWhile());
+    const watcher = marking?.watcher;
     const refresh = () => refreshRoyalAura(state);
     const effect = { order:null };
     const cleanup = ['turn:started','match:unitRecruited','match:unitMoved','match:unitKilled','match:combatResolved']
@@ -129,7 +133,14 @@ export function enableRoyal(state, sequence = createSequence(state)) {
     cleanup.push(...royalLayers(state,adrian,effect,canGiveOrder));
     refresh();
     state._royalOrder = (unit,target) => {
-        if (state.gameOver || sequence.signal.aborted || state._campaignInputLock || !canGiveOrder(state,unit,target)) return false;
+        if (state.gameOver || sequence.signal.aborted || state._campaignInputLock) return false;
+        if (watcher && watcher.unit===unit && watcher.watching()) {
+            if (!watcher.mark(target)) return false;
+            updateUI();
+            return true;
+        }
+        if (!canGiveOrder(state,unit,target)) return false;
+        watcher?.noteOrder();
         // Reserve input before heal() dispatches its synchronous events. Only
         // the petals and the image of the broken lock remain on the timeline.
         const recalled = !!target._irisRegencyCamp;
@@ -151,6 +162,7 @@ export function enableRoyal(state, sequence = createSequence(state)) {
     return () => {
         effect.order = null;
         cleanup.forEach(fn => fn());
+        marking?.dispose();
         delete state._royalOrder;
     };
 }

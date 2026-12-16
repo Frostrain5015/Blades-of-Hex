@@ -21,11 +21,11 @@ try {
     await ready();
     assert.equal(page.url(), base + '/iris-blood');
     assert.equal(await page.locator('.stars').textContent(), '☆☆☆');
-    assert.equal(await page.locator('.titles h2').textContent(), '铁花不开');
-    assert.equal(await page.locator('.general').count(), 3);
+    assert.equal(await page.locator('.titles h2').textContent(), '花与剑');
+    assert.equal(await page.locator('.general').count(), 5);
     assert.deepEqual(resources.filter(p => p.includes('/img/campaign/atlas/')), ['/img/campaign/atlas/chart.webp']);
     // In particular, adding a shared game-rules import here used to pull the engine into the Vite entry.
-    assert.equal(resources.some(p => /\/(?:js\/main|campaign\/runtime\/|assets\/(?:campaign-runtime|game-|pixi|iris-(?:14|16)))/.test(p)), false);
+    assert.equal(resources.some(p => /\/(?:js\/main|campaign\/runtime\/|assets\/(?:campaign-runtime|game-|pixi|iris-(?:01|14|16)))/.test(p)), false);
 
     // Every geographic marker remains selectable, including the exercise near the main party.
     const inaccessible = await page.locator('.loc:not(.small)').evaluateAll(buttons => buttons
@@ -36,13 +36,31 @@ try {
         .map(button => button.title));
     assert.deepEqual(inaccessible, []);
 
+    async function assertDrillPortraitLayout(label) {
+        const collisions = await page.locator('.general .bust').evaluateAll(nodes => {
+            const boxes = nodes.map(bust => ({id:bust.parentElement.dataset.idol,rect:bust.getBoundingClientRect()}));
+            return boxes.flatMap(({id,rect:a},i)=>boxes.slice(i+1).filter(({rect:b})=>
+                Math.min(a.right,b.right)-Math.max(a.left,b.left)>0
+                && Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>0).map(({id:other})=>id+' / '+other));
+        });
+        assert.deepEqual(collisions,[],label);
+    }
+    for (const [width,height] of [[1440,900],[844,390],[390,844]]) {
+        await page.setViewportSize({width,height});
+        await assertDrillPortraitLayout('world '+width+'x'+height);
+        await page.click('#enter');
+        await page.waitForFunction(()=>document.querySelector('#geo').dataset.base==='ak');
+        await assertDrillPortraitLayout('Akros '+width+'x'+height);
+        await page.click('#backBtn');
+    }
+    await page.setViewportSize({width:1440,height:900});
+
     await page.click('#booklet');
     assert.match(await page.locator('#bookSpread').innerText(), /00 \/ 16/);
     await page.click('#bookClose');
     await page.click('#case');
     assert.equal(await page.locator('.medal-slot.empty').count(), 8);
     await page.keyboard.press('Escape');
-    for (let i = 0; i < 13; ++i) await page.click('#prev');
     for (const [i, scenario] of scenarios.entries()) {
         assert.equal(await page.locator('.titles h2').textContent(), scenario.title);
         assert.equal(await page.locator('.loc.selected').count(), 1);
@@ -51,7 +69,7 @@ try {
         if (i !== scenarios.length - 1) await page.click('#next');
     }
     await page.click('#enter');
-    assert.equal(await page.locator('.titles h2').textContent(), '铁花不开');
+    assert.equal(await page.locator('.titles h2').textContent(), '花与剑');
     for (const region of ['ford', 'pe', 'ak']) {
         await page.click('[data-place="' + region + '"]');
         if (await page.locator('#geo').getAttribute('data-base') !== region) {

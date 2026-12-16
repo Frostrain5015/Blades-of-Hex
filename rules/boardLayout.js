@@ -50,6 +50,14 @@ export function getBorderlessTrimRows(state) {
     return getAuthoredBoard(state)?.trimVerticalFillerRows ?? 0;
 }
 
+/** Enclosed fields may extend their neutral outer terrain, not their districts. */
+export function getBorderlessFillerSources(tiles, neutralOnly = false) {
+    if (!neutralOnly) return tiles;
+    // Render DTOs project an unassigned land district to 0.
+    const neutral=tiles.filter(t=>(t.districtId==null || t.districtId===0) && (t.campKey ?? t.camp?.id)==='neutral');
+    return neutral.length ? neutral : tiles;
+}
+
 /**
  * The default paint rectangle contains every real hex and fits the viewport
  * aspect ratio. An authored compact view can trim north/south filler rows,

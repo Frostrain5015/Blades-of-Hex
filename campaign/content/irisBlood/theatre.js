@@ -47,7 +47,7 @@ async function prepareBoardDialogue(host, root, signal) {
 }
 
 const portraits = {
-    阿德里安: '阿德里安', 马库斯: '百夫长', 阿格利乌斯: '狂战士',
+    提图斯: '提图斯', 阿德里安: '阿德里安', 马库斯: '百夫长', 阿格利乌斯: '狂战士',
     卡托: '尚书', 瓦罗: '铁卫', 塞维鲁: '谋士', 近卫校官: 'NPC男', 塞维鲁的近卫骑兵长: 'NPC男'
 };
 
@@ -67,9 +67,11 @@ function placePeople(container, scene, beats) {
     if (ensemble) container.classList.add('battle-ensemble');
     const battleSlots = cast.size === 3 ? ['left','inner-left','right'] : ['left','inner-left','inner-right','right'];
     const actors = [];
+    const late = new Set(beats.flatMap(beat => beat.enter || []));
     for (const [name, file] of cast) {
         const actor = document.createElement('img');
         actor.dataset.name = name;
+        if (late.has(name)) actor.hidden = true;
         actor.src = './img/commander_tr/' + encodeURIComponent(file) + '.webp';
         actor.alt = name;
         actor.draggable = false;
@@ -88,9 +90,10 @@ function placePeople(container, scene, beats) {
         actors.push(actor);
         container.append(actor);
     }
-    return ({name, departed = []}) => {
+    return ({name, departed = [], enter = []}) => {
         container.classList.toggle('speaking', cast.has(name));
         for (const actor of actors) {
+            if (enter.includes(actor.dataset.name)) actor.hidden = false;
             if (departed.includes(actor.dataset.name)) {
                 actor.classList.add('departed');
                 actor.setAttribute('aria-hidden','true');

@@ -6,6 +6,9 @@
     --edge:clamp(18px,4vw,82px); --panel-edge:max(6%,(100vw - 1520px)/2);
     --panel-bottom:max(4vh,env(safe-area-inset-bottom));
 }
+:host([data-scene^="drill-"]) { background:var(--ink); overflow:clip }
+/* Offstage actors must not create a scroll range when "继续" gets focus. */
+main:is(.drill-dawn,.drill-oath,.drill-night) { overflow:clip }
 * { box-sizing:border-box }
 [hidden] { display:none !important }
 main {
@@ -77,6 +80,23 @@ button:focus-visible { outline:1px solid currentColor }
 .people img[data-name="近卫校官"].active { filter:brightness(1.65) drop-shadow(0 0 9px #f4c7839c) }
 .people img[data-slot="ally"][data-name="阿格利乌斯"] { --flip:-1 }
 .investiture .people img[data-slot="right"] { --size:min(45vw,79vh) }
+/* 校场：提图斯站在马库斯右手边。瓦罗让出看台位置后，摄政才走下台。 */
+:is(.drill-dawn,.drill-oath,.drill-night) .people img.departed { opacity:0 }
+:is(.drill-dawn,.drill-oath,.drill-night) .people img[data-name="马库斯"] {
+    --x:17%; --top:19%; --size:min(42vw,72vh)
+}
+:is(.drill-dawn,.drill-oath) .people img[data-name="提图斯"] {
+    --x:42%; --top:25%; --size:min(35vw,63vh); z-index:1
+}
+.drill-dawn .people img[data-name="提图斯"] { --flip:-1 }
+.drill-night .people img[data-name="提图斯"] { --x:77%; --top:23%; --size:min(43vw,69vh); --flip:-1 }
+.drill-night .people img[data-name="马库斯"] { --x:23% }
+:is(.drill-dawn,.drill-oath,.drill-night):not([data-quiet]) .people { transition:opacity .36s ease-out }
+@media (max-aspect-ratio:1/1) {
+    :is(.drill-dawn,.drill-oath,.drill-night) .people img[data-name="马库斯"] { --top:36%; --size:58vw; --x:12% }
+    :is(.drill-dawn,.drill-oath) .people img[data-name="提图斯"] { --top:39%; --size:51vw; --x:42% }
+    .drill-night .people img[data-name="提图斯"] { --top:39%; --size:57vw }
+}
 .dawn .stage-art,.investiture .stage-art { object-position:50% 42% }
 .tomb .stage-art { object-position:76% 48% }
 

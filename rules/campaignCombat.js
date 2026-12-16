@@ -2,6 +2,18 @@
 const byMap = new WeakMap();
 const actions = new WeakMap();
 
+export const WATCHER_DEFENSE_REDUCTION = 0.30;
+
+export function hasWatcherMark(state, unit) {
+    return state?._royalWatcher?.marked(unit) === true;
+}
+
+export function applyWatcherDefense(state, unit, defense) {
+    // Reduce the ordinary positive defense sum; do not change separate
+    // shields, anti-air interception or the attacker's damage multiplier.
+    return defense > 0 && hasWatcherMark(state,unit) ? defense * (1-WATCHER_DEFENSE_REDUCTION) : defense;
+}
+
 export function installCampaignCombat(state, policy) {
     state._campaignCombat = policy;
     const map=state.tileMap, record={state,policy};

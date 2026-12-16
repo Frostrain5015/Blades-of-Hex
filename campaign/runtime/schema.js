@@ -464,6 +464,12 @@ export function validateLevel(config) {
         if (city?.radius != null && (!Number.isInteger(city.radius) || city.radius < 0)) {
             errors.push(`城市 (${city?.q},${city?.r}) 的 radius 必须是非负整数。`);
         }
+        if (city?.maxHp != null && (!Number.isInteger(city.maxHp) || city.maxHp < 0)) {
+            errors.push(`城市 (${city?.q},${city?.r}) 的 maxHp 必须是非负整数。`);
+        }
+        if (city?.income != null && typeof city.income !== 'boolean') {
+            errors.push(`城市 (${city?.q},${city?.r}) 的 income 必须为布尔值。`);
+        }
         const footprint = cityFootprintCoords(city, authoredFootprint);
         const localFootprint = new Set();
         for (const point of footprint) {

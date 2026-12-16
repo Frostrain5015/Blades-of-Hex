@@ -59,6 +59,12 @@ export function buildBoardFromConfig(config, gameState) {
     });
     for (const tile of tiles) {
         if (!isLandTile(tile)) continue;
+        if (board.autoDistricts === false) {
+            // Standalone cities (e.g. drill standards) only own their own hex.
+            const city = landCities.find(city => city.q === tile.q && city.r === tile.r);
+            tile.districtId = city?.districtId ?? null;
+            continue;
+        }
         let bestDist = Infinity;
         let best = null;
         for (const city of landCities) {
@@ -107,7 +113,14 @@ export function buildBoardFromConfig(config, gameState) {
             ? Math.max(0, Math.round(city.radius))
             : getCityRadiusFromTileCount(1 + (legacyFootprint ? legacyFootprint.length : 0));
         centre.cityRadius = radius;
-        centre.maxHp = getCityMaxHp(radius, gameState, centre.camp);
+        const authoredMaxHp = city.maxHp;
+        if (Number.isFinite(authoredMaxHp) && authoredMaxHp >= 0) {
+            // A scenario may use the native city as an undefended objective.
+            // Keep its authored pool on later captures, including zero.
+            centre._campaignMaxHp = Math.round(authoredMaxHp);
+        }
+        if (city.income === false) centre._campaignNoIncome = true;
+        centre.maxHp = centre._campaignMaxHp ?? getCityMaxHp(radius, gameState, centre.camp);
         // 城防：优先绝对 hp，其次 hpPct（0~100 百分比），默认满血——与单位 hp/hpPct 同一套优先级。
         if (typeof city.hp === 'number') {
             centre.hp = Math.max(0, Math.min(centre.maxHp, Math.round(city.hp)));

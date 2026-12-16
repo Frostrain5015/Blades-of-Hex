@@ -19,7 +19,7 @@ function edge(a,b) {
     return line(offset(-1),offset(1));
 }
 
-export function griffinPreview({board,units,sites}) {
+export function griffinPreview({board,units,sites,label}) {
     const { columns, rows } = board.dimensions;
     const { cities } = board;
     const cells = [], land = new Map();
@@ -36,10 +36,12 @@ export function griffinPreview({board,units,sites}) {
         for(let col = -Math.floor(columns/2); col < Math.ceil(columns/2); ++col) {
             const p = { q: col-Math.floor(r/2), r };
             const water = surfaces.get(key(p)), type = terrain.get(key(p));
-            const area = cities.find(c => c.districtId === districts.get(key(p))) ||
-                cities.reduce((a,b) => dist(p,b) < dist(p,a) ? b : a);
+            const area = districts.has(key(p))
+                ? cities.find(c => c.districtId === districts.get(key(p)))
+                : board.autoDistricts === false ? cities.find(c => key(c) === key(p))
+                : cities.reduce((a,b) => dist(p,b) < dist(p,a) ? b : a, cities[0]);
             const fill = water ? (water==='deepWater' ? '#25475d' : '#4e8794')
-                : urban(p) ? '#7b665b' : (terrainInk[type] || floors[area.camp] || '#554c3e');
+                : urban(p) ? '#7b665b' : (terrainInk[type] || floors[area?.camp] || '#554c3e');
             cells.push({ p, water, fill });
             if (!water) land.set(key(p), p);
         }
@@ -96,7 +98,7 @@ export function griffinPreview({board,units,sites}) {
         '<text data-river-label><textPath href="#griffin-river-'+esc(id)+
         '" startOffset="50%">'+esc(name)+'</textPath></text>').join('');
     return `<svg xmlns="http://www.w3.org/2000/svg" class="palace-preview griffin-preview" role="img"
-        aria-label="狮鹫门开局布阵：电车桥跨过洛汀河；伊瑟河两处浅滩连接佩特拉南岸。"
+        aria-label="${esc(label || '狮鹫门开局布阵：电车桥跨过洛汀河；伊瑟河两处浅滩连接佩特拉南岸。')}"
         viewBox="${[left,top,w,h].map(round).join(' ')}">
         <defs><path id="griffin-cell" d="M0 -10 8.66 -5 8.66 5 0 10 -8.66 5 -8.66 -5Z"/>${riverPaths}</defs>
         <g stroke="#e9cfac" stroke-opacity=".23" stroke-width=".7">${cells.map(({p,water,fill}) =>

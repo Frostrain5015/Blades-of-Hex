@@ -548,7 +548,7 @@ export function createFinaleFlow(state,api) {
             active=true;
             boss=api.findUnit('severus');chapel=at(state,-5,4);throne=at(state,6,0);
             fx=createFinaleFx(state,boss,signal);
-            disposeRoyal=enableRoyal(state,sequence);
+            disposeRoyal=enableRoyal(state,sequence,{watcherWhile:()=>valid() && !defeated});
             sequence.run(opening);
         },
         onTurnStarted({campKey}) {

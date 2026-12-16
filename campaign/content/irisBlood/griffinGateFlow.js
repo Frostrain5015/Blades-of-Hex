@@ -685,7 +685,7 @@ export function createGriffinGateFlow(state,api) {
                 authorizeBombardment:tile=>fighting()&&tile===stage.sites.barracks&&tile.camp===guard()
                     && stage.outerBroken&&state.currentCamp===guard(),
                 endAction:action=>{if(action?.kind!=='petraSalvo')finishAction();}});
-            stopRoyal=enableRoyal(state,sequence);
+            stopRoyal=enableRoyal(state,sequence,{watcherWhile:fighting});
             fx=createGriffinGateFx(state,{outwork:stage.sites.outwork,barracks:stage.sites.barracks,
                 towers:initialLayout?stage.towers:[],boss:stage.boss,signal});
             sync();

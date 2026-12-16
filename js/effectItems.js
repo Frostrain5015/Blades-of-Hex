@@ -6,6 +6,7 @@
 // 仍由 input.js 自行构建。
 
 import { MORALE_CONFIG } from '../rules/terrain.js';
+import { hasWatcherMark, WATCHER_DEFENSE_REDUCTION } from '../rules/campaignCombat.js';
 import { EMOJI_FONT_STACK } from '../rules/symbols.js';
 import { FRONTEND_TEXT } from '../rules/uiText.js';
 import { isKmtLinkMember, getKmtLinkedUnits, getKmtLinkDamageBonus, getKmtSharedHealth } from '../rules/kmtStronghold.js';
@@ -278,6 +279,11 @@ export function buildUnitEffectItems(unit, gameState) {
             kind: 'effect'
         });
     }
+
+    if (hasWatcherMark(gameState,unit)) items.push({
+        key:'campaign:watcher-mark', icon:'🎯', label:'标记', desc:'防御力降低 '+percent(WATCHER_DEFENSE_REDUCTION),
+        color:'#ff5963', kind:'effect'
+    });
 
     // 战役触发器施加的效果
     if (Array.isArray(unit._campaignEffects) && unit._campaignEffects.length) {

@@ -1,6 +1,9 @@
 // Static, local background plates. A scene loads only its own painting;
 // the two throne-room interludes share a single closer view.
 const plates = Object.freeze({
+    'drill-dawn': '晨曦中的陆军操场，排水沟对面的中旗正在迎风招展',
+    'drill-oath': '正午，操场看台上升起红色的先锋旗',
+    'drill-night': '西营的军帐里，油灯照着密封的军令',
     'griffin-gate': '天将亮，狮鹫门紧闭，边门里透出一线灯光',
     'griffin-steps': '狮鹫门已经敞开，晨光落在门楼的石阶上',
     'griffin-crossing': '拱门后的街道岔向两侧，左通内城岗哨，右下南港',

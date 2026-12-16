@@ -32,6 +32,7 @@ const exercises = [
 export const IRIS14_REVIEW = import.meta.env?.MODE === 'iris14-review';
 
 const ready = {
+    'iris-01': { available: true, reviewOnly: IRIS14_REVIEW, load: () => import('./iris-01.js') },
     'iris-14': { available: true, previewUnlocked: true,
         trialMedals: IRIS14_REVIEW, reviewOnly: IRIS14_REVIEW, load: () => import('./iris-14.js') },
     'iris-16': { available: true, previewUnlocked: true, trialMedals: true, load: () => import('./iris-16.js') }

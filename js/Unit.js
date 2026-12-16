@@ -1,4 +1,4 @@
-import { campaignDodgesAttack, campaignProtected } from '../rules/campaignCombat.js';
+import { applyWatcherDefense, campaignDodgesAttack, campaignProtected } from '../rules/campaignCombat.js';
 import { presentCombatDodge } from './dodgePresentation.js';
 import { getIrisNavalMedalBonus, getIrisArtillerySiegeBonus, getIrisAirDamageBonus } from '../rules/irisBloodMedals.js';
 import { CAMP, campToKey } from '../rules/camps.js';
@@ -831,6 +831,7 @@ export class Unit {
         // 对普通防御项（Terrain/Unit/City 等）先结算破甲，再扣除焦土破防并叠加防空层
         if (ordinaryIgnoreDef > 0) defSum = Math.max(0, defSum - ordinaryIgnoreDef);
         defSum -= getFireSeaDefenseReduction(defender);
+        defSum = applyWatcherDefense(_gameState,defender,defSum);
         if (antiAir > 0) defSum += antiAir;
         // 穿甲（火炮专精等）：无视目标总防御力
         if (ignoreDef > 0) defSum -= ignoreDef;

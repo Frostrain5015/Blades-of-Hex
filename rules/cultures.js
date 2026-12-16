@@ -301,6 +301,7 @@ export function isCultureSystemEnabled(state) {
 }
 
 export function isFactionSynergyRuleActive(state) {
+    if (state?.mechanics?.factionSynergy === false) return false;
     if (state?.campaignMode) return true;
     return normalizeFactionRuleMode(state?.factionRuleMode) === FACTION_RULE_MODES.SYNERGY;
 }

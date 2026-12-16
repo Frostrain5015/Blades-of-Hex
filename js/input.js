@@ -15,6 +15,7 @@ import { campaignValidateCanvasClick, campaignValidateCardClick, campaignValidat
 import { getFaction, getRelation, getRoleCamp, getViewingCampKey, RELATION_META } from '../rules/diplomacy.js';
 import { getKmtLinkedUnits, getKmtLinkDefenseBonus, getKmtReinforceDeficit, getKmtSharedHealth } from '../rules/kmtStronghold.js';
 import { isMechanicEnabled } from '../rules/mechanics.js';
+import { applyWatcherDefense } from '../rules/campaignCombat.js';
 import { getCityDefenseBonus, getCityPoolTile, getCannonSiegeDamageBonus, isCityDisabled, isSiegeableCityTile } from '../rules/citySiege.js';
 import {
     getMovableTiles, getAttackableTiles, refreshChainAttackPlans,
@@ -532,6 +533,15 @@ function _collectBoardActions(unit, tile = null) {
 
     const campaignAction = gameState._campaignCombat?.skill?.action(unit);
     if (campaignAction) actions.push(campaignAction);
+    const watcher = gameState._royalWatcher;
+    if (watcher?.unit === unit) {
+        const active = watcher.watching();
+        actions.push({
+            kind:'royalStance',key:'campaign:royal-stance',buttonId:'boardRoyalStance',unitId:unit.id,
+            icon:active ? '⚜️' : '🎯',label:active ? '切回敕令' : '守望者',
+            theme:'specialization',active,canUse:watcher.canSwitch()
+        });
+    }
     const isControllable = _isLocalActionCamp(unit.camp);
     const unavailableReason = _sameCampInput(unit.camp, _getMyCampInput())
         ? '当前不是你的行动回合'
@@ -853,6 +863,11 @@ function _activateBoardAction(action) {
     if (action.kind !== 'toggleAirView' && !_isLocalActionTurn()) return;
     if (action.kind === 'campaignSkill') {
         gameState._campaignCombat?.skill?.begin(action.unitId);
+        return;
+    }
+    if (action.kind === 'royalStance') {
+        const watcher = gameState._royalWatcher;
+        if (watcher?.unit.id === action.unitId && watcher.toggle()) updateUI();
         return;
     }
     if (action.kind === 'toggleAirView') {
@@ -2049,7 +2064,7 @@ function _buildPassiveItems(unit) {
 }
 
 function _describeBoardAction(action) {
-    if (action.kind === 'campaignSkill') {
+    if (action.kind === 'campaignSkill' || action.kind === 'royalStance') {
         return {
             key: action.key, icon: action.icon, label: action.label, desc: action.desc,
             color: BOARD_ACTION_THEMES.specialization.border, status: action.canUse ? '可用' : action.reason,
@@ -2307,7 +2322,7 @@ function _syncSelectionHud(tile) {
         const cityDefBonus = (tile.isCity || tile.isUrban) ? getCityDefenseBonus(tile) : 0;
         const kmtStrongholdDefBonus = getKmtLinkDefenseBonus(unit, gameState, terrainDefBonus + cityDefBonus);
         const baseDefense = unit.isEmbarked ? getTransportBaseDefense(unit) : (unit.config.defense || 0);
-        defense = Math.round((baseDefense + moraleDefBonus + terrainDefBonus
+        defense = Math.round(applyWatcherDefense(gameState,unit,baseDefense + moraleDefBonus + terrainDefBonus
             + rankDefBonus + auraDefBonus + commanderDefBonus
             + campaignDefBonus + factionSynergyDefBonus + neverSurrenderDefBonus + kmtStrongholdDefBonus + cityDefBonus - getFireSeaDefenseReduction(unit)) * 100);
         // 悬浮可走地块时预览本次移动的行动力消耗

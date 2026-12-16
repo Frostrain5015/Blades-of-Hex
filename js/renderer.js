@@ -102,7 +102,7 @@ import { findCultureStrikeCaster, planCultureStrike } from '../rules/cultureStri
 import { drawCultureStrikeEffects } from './cultureStrikeFx.js';
 import { resolveAirViewState } from '../rules/airView.js';
 import { buildHexRegionContours, buildPlayableHexRange } from './rendering/hexRegionContours.js';
-import { getDefaultBoardPaintBounds, getBorderlessTrimRows, isPlayableBoardTile } from '../rules/boardLayout.js';
+import { getAuthoredBoard, getDefaultBoardPaintBounds, getBorderlessTrimRows, isPlayableBoardTile } from '../rules/boardLayout.js';
 import { resolveMovementTileReveal } from './movementRegionAnimation.js';
 import { CanvasBattlefieldLayers } from './canvasBattlefieldLayers.js';
 import { battlefieldDelegation } from './rendering/delegation.js';
@@ -187,16 +187,25 @@ function _drawBorderGlow(ctx, color, bw, w, h) {
     ctx.fillStyle = gR; ctx.fillRect(w - bw, 0, bw, h);
 }
 
-// 只为当前主线绘制静态光圈，独立于对白教学高亮。
+// 通常只提示当前主线。关卡可显式让同时进行的次要目标也沿用原生光圈。
 function drawCampaignObjectiveHighlights() {
     if (!gameState.campaignMode || gameState.gameOver) return;
     const config = gameState._campaignFactionConfig;
-    const focusId = currentMainObjective(config, gameState.objectiveStates);
-    if (!focusId) return;
-    const objective = config.objectives[focusId];
+    const states = gameState.objectiveStates;
+    const focusId = currentMainObjective(config, states);
+    if (focusId) drawCampaignObjectiveHighlight(config, focusId);
+    for (const id of Object.keys(states || {})) {
+        if (id !== focusId && states[id] === 'active' && config?.objectives?.[id]?.highlight?.alongsideMain === true) {
+            drawCampaignObjectiveHighlight(config, id);
+        }
+    }
+}
+
+function drawCampaignObjectiveHighlight(config, id) {
+    const objective = config.objectives[id];
     const guide = objective.guide;
     const targets = resolveActiveObjectiveHighlightTiles(config, gameState.objectiveStates, gameState.tileMap,
-        config?.chronicleId === 'blood-iris' ? gameState.interactionStates : undefined, focusId);
+        config?.chronicleId === 'blood-iris' ? gameState.interactionStates : undefined, id);
     if (!targets.length) return;
 
     // 把集结区连成一圈，避免在区域的每一格上叠加动画。
@@ -222,7 +231,7 @@ function drawCampaignObjectiveHighlights() {
         ctx.stroke();
         ctx.restore();
     }
-    // 仅为当前主要目标绘制静态细环，任务列表和通知不会改变地图。
+    // 静态细环跟随进行中的目标，任务列表和通知不会改变地图。
     ctx.save();
     ctx.lineWidth = 2.5;
     ctx.shadowBlur = 5;
@@ -485,7 +494,8 @@ function _drawTerrainMaterials(targetCtx, now, { tiles, visualGrid, layeredTerra
 const defaultTerrainBounds = Object.freeze(getDefaultBoardPaintBounds());
 
 function getActiveBorderlessGrid(tiles = gameState.tiles) {
-    return getBorderlessVisualGrid(tiles, gameState.tileMap, getBorderlessTrimRows(gameState));
+    return getBorderlessVisualGrid(tiles, gameState.tileMap, getBorderlessTrimRows(gameState),
+        getAuthoredBoard(gameState)?.neutralFiller===true);
 }
 
 export function getTerrainPaintBounds() {

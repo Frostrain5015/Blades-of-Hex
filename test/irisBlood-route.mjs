@@ -32,12 +32,12 @@ try {
     await page.locator('#enter').waitFor();
     assert.equal(await page.locator('#gameCanvas').count(), 0, 'atlas is a separate document');
     assert.equal(await page.locator('#campaignChronicleList').count(), 0, 'legacy campaign lobby is gone');
-    assert.equal(resources.some(path => /(?:^|\/)(?:pixi(?:-\w+)?\.js|game(?:-rules)?-\w+\.js|js\/main\.js|iris-(?:14|16)(?:-\w+)?\.js)$/.test(path)), false,
-        'atlas does not load the battle engine or either battle');
+    assert.equal(resources.some(path => /(?:^|\/)(?:pixi(?:-\w+)?\.js|game(?:-rules)?-\w+\.js|js\/main\.js|iris-(?:01|14|16)(?:-\w+)?\.js)$/.test(path)), false,
+        'atlas does not load the battle engine or any battle');
 
     assert.ok(!resources.includes(bossTrack), 'the atlas never fetches the boss soundtrack');
     assert.ok(!resources.some(path => path.startsWith('/img/campaign/iris-blood/')), 'the atlas does not fetch story illustrations');
-    assert.equal(await page.locator('.titles h2').textContent(),'铁花不开');
+    assert.equal(await page.locator('.titles h2').textContent(),'花与剑');
     await page.goto(base + '/iris-blood#14');
     await page.reload();
     await page.locator('#enter').click();
@@ -80,7 +80,7 @@ try {
     const backdrop = await page.locator('body').evaluate(node => getComputedStyle(node).backgroundImage);
     assert.ok(!backdrop.includes('bg.jpg'), 'palace has no outdoor backdrop');
 
-    await page.goto(base + '/iris-blood?stage=iris-01');
+    await page.goto(base + '/iris-blood?stage=iris-02');
     await page.waitForURL(/\/iris-blood$/);
     await page.locator('#enter').waitFor();
     assert.equal(await page.locator('#gameCanvas').count(), 0, 'cannot bypass locked stages by typing the URL');

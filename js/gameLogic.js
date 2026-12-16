@@ -1180,8 +1180,8 @@ function _expireTimedEffects() {
 // 回合开始收入结算（城市产出 + 村庄产出 + 将领回合开始效果）
 export function grantTurnStartIncome(camp) {
     const key = _campKey(camp);
-    // 城市HP=0只锁机场指令与招募，不切收入——和旧版瘫痪机制的区别，故意不读 isCityDisabled。
-    const cities = gameState.tiles.filter(t => t.isCity && t.camp === camp);
+    // 被打到 0 HP 的城市仍产出；关卡无产出的目标另由地图显式配置。
+    const cities = gameState.tiles.filter(t => t.isCity && t.camp === camp && !t._campaignNoIncome);
     const cityCount = cities.length;
 
     // 本回合归属本阵营的村庄。先收集不入账：中立的经济门控要对
