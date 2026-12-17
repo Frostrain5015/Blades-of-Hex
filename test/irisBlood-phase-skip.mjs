@@ -34,7 +34,7 @@ try {
         const after=getIrisOathBudget(king,irisState).remaining;
         cato.hp=cato.maxHp;
         return [before.remaining,king._rank,unitNeedsSpecialization(king),king.hp<saved&&king.hp>0,crown,petra,after];
-    }),[3,0,false,true,2,2,1]);
+    }),[2,0,false,true,1,1,1]);
     await skip();
     for(let i=0;i<3;i++)await next();
     await ready();

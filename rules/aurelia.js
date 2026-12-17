@@ -20,7 +20,7 @@ export const AURELIA_FACTION_PASSIVE = Object.freeze({
     type: '阵营被动',
     rescueCurrentHpCostPct: 0.20,
     rescuedMaxHpPct: 0.40,
-    usesPerMatch: 1
+    usesPerMatch: 2
 });
 
 export const AURELIA_OATH_EFFECT = Object.freeze({
@@ -49,21 +49,35 @@ export function getLivingAureliaCommanders(gameState, camp) {
     return getLivingCommanderUnits(gameState,camp).filter(isAureliaCommanderUnit);
 }
 
+function getAureliaOathSpent(gameState) {
+    // Older saves record a successful rescue as true instead of 1.
+    return Object.values(gameState?._aureliaOathUsed || {})
+        .reduce((sum,value)=>sum+Math.max(0,Number(value)||0),0);
+}
+
+export function getAureliaOathRemainingUses(gameState) {
+    return Math.max(0,AURELIA_FACTION_PASSIVE.usesPerMatch-getAureliaOathSpent(gameState));
+}
+
+export function wasAureliaOathRescued(unit,gameState) {
+    return unit?.id!=null && (gameState?._aureliaOathRescuedIds || []).includes(String(unit.id));
+}
+
 export function getIrisOathBudget(unit,gameState) {
     const campKey=gameState?.localPlayerCampKey;
     if (gameState?.campaignId!=='iris-blood' || !campKey || !unit?.camp
         || !isFriendly(gameState,campKey,unit.camp) || !(unit.isCommanderUnit || unit._royalBadge==='king')) return null;
     const commanders=(gameState.tiles || []).map(tile=>tile.unit).filter(candidate=>candidate?.hp>0
         && (candidate.isCommanderUnit || candidate._royalBadge==='king') && isFriendly(gameState,campKey,candidate.camp));
-    const spent=Number(gameState._aureliaOathUsed?.[campKey]) || 0;
-    return {campKey,commanders,spent,remaining:Math.max(0,commanders.length-1-spent)};
+    const spent=getAureliaOathSpent(gameState);
+    return {campKey,commanders,spent,remaining:getAureliaOathRemainingUses(gameState)};
 }
 
 export function spendAureliaOath(unit,gameState) {
-    const budget=getIrisOathBudget(unit,gameState);
+    const key=getIrisOathBudget(unit,gameState)?.campKey ?? getAureliaCampKey(unit);
     gameState._aureliaOathUsed ||= {};
-    if (budget) gameState._aureliaOathUsed[budget.campKey]=budget.spent+1;
-    else gameState._aureliaOathUsed[getAureliaCampKey(unit)]=true;
+    gameState._aureliaOathUsed[key]=(Number(gameState._aureliaOathUsed[key])||0)+1;
+    (gameState._aureliaOathRescuedIds ||= []).push(String(unit.id));
 }
 
 export function hasAureliaOathPassive(unit, gameState) {
@@ -75,10 +89,7 @@ export function hasAureliaOathPassive(unit, gameState) {
 }
 
 export function hasUsedAureliaOath(unit, gameState) {
-    const budget=getIrisOathBudget(unit,gameState);
-    if (budget) return !budget.remaining;
-    const campKey = getAureliaCampKey(unit);
-    return Boolean(campKey && gameState?._aureliaOathUsed?.[campKey]);
+    return wasAureliaOathRescued(unit,gameState) || getAureliaOathRemainingUses(gameState)===0;
 }
 
 export function canTriggerAureliaRescue(unit, gameState) {

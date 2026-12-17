@@ -177,7 +177,8 @@ export function createMatchState() {
         _droneDeployTurn: {},
         _droneDeployCount: {},
         _colonelAirStacks: {}, // E4: 上校【老练】空军伤害层数 { campKey: n }
-        _aureliaOathUsed: {}, // 奥雷利亚阵营协同被动【同一个誓言】每阵营每局使用记录
+        _aureliaOathUsed: {}, // 奥雷利亚阵营协同被动【同一个誓言】全局共享使用记录
+        _aureliaOathRescuedIds: [],
         _pendingAureliaOathEvents: [], // 单次攻击广播前的瞬时表现事件，不参与快照
         _eagleSynergy: {},    // 天鹰阵营协同被动【天基支援协议】计量表 { campKey: { total, triggers, taken, takenTriggers, goldPaid } }
         _pendingEagleSynergyEvents: [], // 同步结算路径待广播的鹰链结算事件，不参与快照
@@ -311,6 +312,7 @@ export function resetMatchState(match) {
     match._droneDeployCount = {};
     match._colonelAirStacks = {};
     match._aureliaOathUsed = {};
+    match._aureliaOathRescuedIds = [];
     match._pendingAureliaOathEvents = [];
     match._eagleSynergy = {};
     match._pendingEagleSynergyEvents = [];
@@ -649,6 +651,7 @@ export function serializeMatchState(match) {
         droneDeployCount: { ...(match._droneDeployCount || {}) },
         colonelAirStacks: { ...(match._colonelAirStacks || {}) },
         aureliaOathUsed: { ...(match._aureliaOathUsed || {}) },
+        aureliaOathRescuedIds: [...(match._aureliaOathRescuedIds || [])],
         eagleSynergy: Object.fromEntries(Object.entries(match._eagleSynergy || {})
             .map(([campKey, meter]) => [campKey, { ...meter }])),
         celestineOracle: Object.fromEntries(Object.entries(match._celestineOracle || {})
@@ -797,7 +800,8 @@ export function restoreMatchState(match, data, deps) {
     match._droneDeployTurn = data.droneDeployTurn || {};
     match._droneDeployCount = data.droneDeployCount || {};
     match._colonelAirStacks = data.colonelAirStacks || {};
-    match._aureliaOathUsed = data.aureliaOathUsed || {};
+    match._aureliaOathUsed = { ...(data.aureliaOathUsed || {}) };
+    match._aureliaOathRescuedIds = Array.isArray(data.aureliaOathRescuedIds) ? data.aureliaOathRescuedIds.map(String) : [];
     match._irisMedals = Array.isArray(data.irisMedals) ? [...data.irisMedals] : null;
     match._pendingAureliaOathEvents = [];
     match._eagleSynergy = Object.fromEntries(Object.entries(data.eagleSynergy || {})

@@ -87,6 +87,7 @@ try {
             await p.locator('#boardDetailClose').click();
             await p.locator('#canvasPassiveButtons [data-ability-key="faction:aurelia:oath"]').click();
             assert.match(await p.locator('#boardDetailDesc').textContent(),/攻击力和防御力各提高30%/);
+            assert.match(await p.locator('#boardDetailDesc').textContent(),/每场战斗最多触发2次，每位将领最多获救1次/);
             await p.locator('#boardDetailClose').click();
             assert.match(await buttons.nth(1).getAttribute('aria-label'),/本回合已触发/);
             await select('cato');

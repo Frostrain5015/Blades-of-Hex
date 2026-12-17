@@ -60,8 +60,8 @@ import {
     AURELIA_OATH_EFFECT,
     hasAureliaOathEffect,
     hasAureliaOathPassive,
-    hasUsedAureliaOath,
-    isAureliaCommanderUnit, getIrisOathBudget
+    getAureliaOathRemainingUses,
+    wasAureliaOathRescued
 } from '../rules/aurelia.js';
 import {
     FELLOW_ROBE_FACTION_SYNERGY,
@@ -1963,20 +1963,21 @@ function _buildPassiveItems(unit) {
             kind: 'passive'
         });
     }
-    const aureliaOathUsed = hasUsedAureliaOath(unit, gameState);
-    const irisOath=getIrisOathBudget(unit,gameState);
-    if ((irisOath || isAureliaCommanderUnit(unit)) && (hasAureliaOathPassive(unit, gameState) || aureliaOathUsed)) {
+    const oathRescued=wasAureliaOathRescued(unit,gameState);
+    const oathRemaining=getAureliaOathRemainingUses(gameState);
+    if (hasAureliaOathPassive(unit,gameState) || oathRescued) {
+        const ready=!oathRescued && oathRemaining>0;
         items.push({
             key: 'faction:aurelia:oath',
             icon: AURELIA_FACTION_PASSIVE.icon,
             label: AURELIA_FACTION_PASSIVE.name,
-            desc: '受到致命攻击时，另一名王国将领将消耗20%当前生命值，将此单位生命值抬升至40%并获得持续2回合的【鸢尾花的加护】（'+AURELIA_OATH_EFFECT.desc+'）。'+(irisOath?'全军共用次数，上限为当前己方与盟军在场将领数减一。':'该效果每玩家每局仅可触发一次。'),
-            color: aureliaOathUsed ? '#786d5b' : '#e7bf69',
-            status: irisOath ? '剩余 '+irisOath.remaining+' 次' : aureliaOathUsed ? '本局已使用' : '当前生效',
+            desc: '受到致命攻击时，另一名王国将领将消耗20%当前生命值，将此单位生命值抬升至40%并获得持续2回合的【鸢尾花的加护】（'+AURELIA_OATH_EFFECT.desc+'）。每场战斗最多触发'+AURELIA_FACTION_PASSIVE.usesPerMatch+'次，每位将领最多获救1次。',
+            color: ready ? '#e7bf69' : '#786d5b',
+            status: oathRescued ? '本将已获救' : oathRemaining ? '全场剩余 '+oathRemaining+' 次' : '全场次数已用尽',
             count: '',
             kicker: AURELIA_FACTION_PASSIVE.type,
-            active: !aureliaOathUsed,
-            intensity: aureliaOathUsed ? 0 : 1,
+            active: ready,
+            intensity: ready ? 1 : 0,
             kind: 'passive'
         });
     }

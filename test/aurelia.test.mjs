@@ -25,6 +25,8 @@ const {
     AURELIA_OATH_EFFECT,
     AURELIA_FACTION_PASSIVE,
     canTriggerAureliaRescue,
+    getAureliaOathRemainingUses,
+    wasAureliaOathRescued,
     getAureliaOathRemainingRounds,
     hasAureliaOathPassive,
     hasAureliaOathEffect
@@ -120,7 +122,7 @@ test('【与子同袍】的10%防御实际进入统一伤害结算', () => {
     assert.ok(protectedDamage < normalDamage);
 });
 
-test('同阵营两名奥雷利亚将领激活一次性致命救援，并获得两回合加护', () => {
+test('同阵营两名奥雷利亚将领激活致命救援，并获得两回合加护', () => {
     const { state, tiles } = setupAureliaState();
     const rescued = new Unit('infantry', state.factions.player1, tiles[0], false, 701, 'ironGuard');
     const rescuer = new Unit('infantry', state.factions.player1, tiles[1], false, 702, 'centurion');
@@ -136,7 +138,9 @@ test('同阵营两名奥雷利亚将领激活一次性致命救援，并获得�
     assert.equal(rescued.applyDamage(9999, { source: 'melee', attacker }), false);
     assert.equal(rescued.hp, Math.round(rescued.maxHp * rescuedMaxHpPct));
     assert.equal(rescuer.hp, Math.round(rescuerHpBefore * (1 - rescueCurrentHpCostPct)));
-    assert.equal(state._aureliaOathUsed.player1, true);
+    assert.equal(state._aureliaOathUsed.player1, 1);
+    assert.equal(getAureliaOathRemainingUses(state), 1);
+    assert.equal(canTriggerAureliaRescue(rescuer, state), true);
     assert.equal(canTriggerAureliaRescue(rescued, state), false);
     assert.equal(getAureliaOathRemainingRounds(rescued, state), 2);
     assert.equal(hasAureliaOathEffect(rescuer, state), true);
@@ -220,9 +224,37 @@ test('空袭、中毒、亡魂诅咒与地雷造成致命伤害时均可触发�
         assert.equal(rescued.applyDamage(9999, damageOptions), false, `${label}不应直接杀死被救援者`);
         assert.equal(rescued.hp, Math.round(rescued.maxHp * rescuedMaxHpPct), `${label}后应抬升至${rescuedMaxHpPct * 100}%最大生命`);
         assert.equal(rescuer.hp, Math.round(rescuer.maxHp * (1 - rescueCurrentHpCostPct)), `${label}后救援者应献出${rescueCurrentHpCostPct * 100}%当前生命`);
-        assert.equal(state._aureliaOathUsed.player1, true, `${label}后应标记本局已使用`);
+        assert.equal(state._aureliaOathUsed.player1, 1, `${label}后应标记本局已使用`);
         assert.equal(state._pendingAureliaOathEvents.length, 1, `${label}后应产生一次广播事件`);
     }
+});
+
+test('两次额度全场共用，获救者即使更换阵营也不能再获救',()=>{
+    const {state,tiles}=setupAureliaState();
+    for (const q of [3,4,5]) {
+        const tile=createTile(q,0);
+        tiles.push(tile);
+        state.tileMap.set(q+',0',tile);
+    }
+    const make=(index,side,commander)=>new Unit('infantry',state.factions[side],tiles[index],false,790+index,commander);
+    const first=make(0,'player1','minister'), donor=make(1,'player1','centurion');
+    const second=make(2,'player2','ironGuard'), third=make(3,'player2','berserker');
+    make(4,'player2','advisor');
+    make(5,'player1','ironGuard');
+    const hit=unit=>unit.applyDamage(9999,{source:'true'});
+    assert.equal(getAureliaOathRemainingUses(state),2);
+    assert.equal(hit(first),false);
+    assert.equal(wasAureliaOathRescued(donor,state),false);
+    first.camp=state.factions.player2;
+    assert.equal(hasAureliaOathPassive(first,state),true);
+    assert.equal(hit(first),true,'a new camp cannot rescue the same leader twice');
+    assert.equal(getAureliaOathRemainingUses(state),1);
+    assert.equal(hit(second),false);
+    assert.equal(getAureliaOathRemainingUses(state),0);
+    assert.equal(hasAureliaOathPassive(third,state),true);
+    assert.equal(hit(third),true,'an eligible third leader is not rescued');
+    assert.deepEqual(state._pendingAureliaOathEvents.map(e=>e.rescuedUnitId),[first.id,second.id]);
+    assert.equal(getAureliaOathRemainingUses(createMatchState()),2);
 });
 
 test('奥雷利亚使用记录与加护到期回合可通过快照恢复', () => {
@@ -242,7 +274,10 @@ test('奥雷利亚使用记录与加护到期回合可通过快照恢复', () =>
     });
     setGameStateRef(restored);
 
-    assert.equal(restored._aureliaOathUsed.player1, true);
+    assert.equal(restored._aureliaOathUsed.player1, 1);
+    assert.equal(getAureliaOathRemainingUses(restored),1);
+    assert.equal(canTriggerAureliaRescue(restored.tileMap.get('0,0').unit,restored),false);
+    assert.equal(canTriggerAureliaRescue(restored.tileMap.get('1,0').unit,restored),true);
     assert.equal(restored.tileMap.get('0,0').unit._aureliaOathUntilRound, 2);
     assert.equal(restored.tileMap.get('1,0').unit._aureliaOathUntilRound, 2);
     assert.equal(hasAureliaOathEffect(restored.tileMap.get('1,0').unit, restored), true);

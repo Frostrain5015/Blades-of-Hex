@@ -192,7 +192,7 @@ test('regent pressure draws distinct troops and generals from both allies withou
         turnToRegent(gs,unit);
         assert.deepEqual(unit._campaignEffects,[]);
     }
-    assert.equal(getIrisOathBudget(king,gs).remaining,3);
+    assert.equal(getIrisOathBudget(king,gs).remaining,2);
     for (const unit of [marcus,ally,ordinary]) {
         const original=unit.camp;
         markRegentPressure(gs,unit);markRegentPressure(gs,unit);
@@ -213,14 +213,14 @@ test('regent pressure draws distinct troops and generals from both allies withou
     markRegentPressure(gs,agrius);turnToRegent(gs,agrius);
     assert.deepEqual(selectTargets(gs,boss),[]);
     assert.equal(canTriggerAureliaRescue(boss,gs),false);
-    assert.equal(getIrisOathBudget(king,gs).remaining,1);
+    assert.equal(getIrisOathBudget(king,gs).remaining,2);
     for (const unit of [marcus,agrius,ally,ordinary]) {
         clearRegentPressure(unit);
         assert.equal(unit.camp,unit.tile.camp);
         assert.equal(unit._irisRegencyCamp,undefined);
         assert.deepEqual(unit._campaignEffects,[]);
     }
-    assert.equal(getIrisOathBudget(king,gs).remaining,3);
+    assert.equal(getIrisOathBudget(king,gs).remaining,2);
 });
 
 test('palace ambushes track player progress and use nearby empty tiles without overwriting occupants',()=>{

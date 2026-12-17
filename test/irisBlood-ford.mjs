@@ -167,7 +167,7 @@ try {
             relation('crown','fleet'),s.factionRuleMode,oath.hasAureliaOathPassive(u('marcus'),s),
             budget.remaining,budget.commanders.map(a=>a.id).sort(),
             !('healthyLeaders' in s.objectiveStates)&&!('veterans' in s.objectiveStates)];
-    }),[true,true,'ally','synergy',true,3,['adrian','marcus','nia','titus'],true]);
+    }),[true,true,'ally','synergy',true,2,['adrian','marcus','nia','titus'],true]);
     if(process.env.IRIS_FORD_SHOTS) {
         await page.screenshot({path:'.tmp-iris/ford-aligned-wide.png'});
         await page.evaluate(()=>{
@@ -380,22 +380,23 @@ try {
     const rescue=await page.evaluate(async()=>{
         const {on}=await actual('/js/eventBus.js');
         const events=[];const stop=on('fx:aureliaOath',e=>events.push(e));
-        const target=u('marcus'),hits=[];
-        for(let i=0;i<3;i++) {
+        const hits=[];
+        for(const target of [u('marcus'),u('nia')]) {
             const rescuer=oath.chooseAureliaRescuer(target,s),before=rescuer.hp;
             target.applyDamage(target.maxHp*3,{source:'ranged',effect:'fordTestNativeDamage',skipAura:true});
             hits.push([oath.getIrisOathBudget(target,s).remaining,target.hp,Math.round(target.maxHp*.4),
-                rescuer.hp,Math.round(before*.8),oath.hasAureliaOathEffect(target,s),oath.hasAureliaOathEffect(rescuer,s)]);
+                rescuer.hp,Math.round(before*.8),oath.hasAureliaOathEffect(target,s),oath.hasAureliaOathEffect(rescuer,s),
+                oath.canTriggerAureliaRescue(target,s)]);
         }
         stop();
-        return {hits,events:events.length,targetable:oath.canTriggerAureliaRescue(target,s),
+        return {hits,events:events.length,targetable:oath.canTriggerAureliaRescue(u('titus'),s),
             turnOrder:s.turnOrder,attack:oath.AURELIA_OATH_EFFECT.attackBonusPct,defense:oath.AURELIA_OATH_EFFECT.defenseBonusPct};
     });
-    assert.deepEqual(rescue.hits.map(([n])=>n),[2,1,0]);
-    for(const [,hp,expected,donor,donorExpected,targetEffect,donorEffect] of rescue.hits)
-        assert.deepEqual([hp,donor,targetEffect,donorEffect],[expected,donorExpected,true,true]);
+    assert.deepEqual(rescue.hits.map(([n])=>n),[1,0]);
+    for(const [,hp,expected,donor,donorExpected,targetEffect,donorEffect,repeat] of rescue.hits)
+        assert.deepEqual([hp,donor,targetEffect,donorEffect,repeat],[expected,donorExpected,true,true,false]);
     assert.deepEqual([rescue.events,rescue.targetable,rescue.turnOrder,rescue.attack,rescue.defense],
-        [3,false,['crown','guard'],.30,.30]);
+        [2,false,['crown','guard'],.30,.30]);
 
     // Stage the army at the waterline, then let the
     // normal move handler embark it. One unit is already safe at the quay.

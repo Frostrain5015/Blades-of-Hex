@@ -550,7 +550,7 @@ try {
             const hit=()=>find(id).applyDamage(2000,{source:'true',attacker:find('severus')});
             let rescued=null;
             if(id==='marcus') {
-                s._aureliaOathUsed={crown:2};
+                s._aureliaOathUsed={crown:1};
                 const firstKilled=hit();
                 rescued=[firstKilled,find(id)?.hp>0,s.gameOver,!!s._aureliaOathUsed.crown];
             } else {
