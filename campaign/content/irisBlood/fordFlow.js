@@ -23,7 +23,7 @@ import { fordDawn, fordDeparture, fordLines } from './fordScript.js';
 import { playFordQuayFarewell } from './fordDepartureFx.js';
 import { FORD_SITES, FORD_INTERCEPT, FORD_INTERCEPT_APPROACH, FORD_BINDING_HP_FRACTION, FORD_VANGUARD, FORD_REQUIRED, FORD_LEADERS,
     FORD_MORTARS, FORD_WEST_WAVES, FORD_WIN_ROUND } from './fordMap.js';
-import { fordCappedDamage, fordExpired, fordTimeLeft, fordBarrageDelay, FORD_SHELL_POWER, FORD_SPLASH_POWER, fordLeaderAboveHalf, planFordSalvo } from './fordRules.js';
+import { fordCappedDamage, fordExpired, fordTimeLeft, FORD_SHELL_POWER, FORD_SPLASH_POWER, fordLeaderAboveHalf, planFordSalvo } from './fordRules.js';
 
 const quiet=()=>settings.reducedMotion || !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 const names={adrian:'阿德里安',marcus:'马库斯',titus:'提图斯'};
@@ -123,7 +123,7 @@ export function createFordFlow(state,api,objectives) {
             harborScenery,fleetTarget
         });
         field.plan=plan.map(({gun,tile,unit,batch,barrel,sector})=>({
-            gun:gun.id,batch,barrel,sector,q:tile.q,r:tile.r,unit:unit?.id||null,at:fordBarrageDelay(batch,barrel)
+            gun:gun.id,batch,barrel,sector,q:tile.q,r:tile.r,unit:unit?.id||null
         }));
         field.previousHits=new Set();
         field.lastBarrageRound=field.round;
@@ -145,7 +145,7 @@ export function createFordFlow(state,api,objectives) {
             if(was>unit.hp)enqueueFloatText({x:tile.x,y:tile.y,value:was-unit.hp,kind:'damage',timeLeft:850},{gs:state});
             invalidateBoard();
         }
-        await playFordBattery({state,signal,plan,delayForBatch:fordBarrageDelay,
+        await playFordBattery({state,signal,plan,
             splashAt:tile=>petraSplashTiles(tile,state.tileMap),impact:shot=>{
             if(!inBattle())return;
             const {gun,unit,to,splash}=shot;

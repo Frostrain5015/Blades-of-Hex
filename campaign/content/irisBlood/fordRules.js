@@ -4,9 +4,6 @@ import { FORD_WIN_ROUND, FORD_MORTARS } from './fordMap.js';
 
 export const FORD_SHELL_POWER=28;
 export const FORD_SPLASH_POWER=14;
-export const FORD_BARRAGE_GAP_MS=660;
-export const FORD_BARREL_GAP_MS=95;
-export const fordBarrageDelay=(batch,barrel=0)=>batch*FORD_BARRAGE_GAP_MS+barrel*FORD_BARREL_GAP_MS;
 const barrelOrder=new Map(FORD_MORTARS.map(({id},i)=>[id,i]));
 const QUAY_GUN=FORD_MORTARS.at(-1).id;
 const ROUNDS=3;

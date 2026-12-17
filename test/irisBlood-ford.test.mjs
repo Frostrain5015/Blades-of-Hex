@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fordBoard, fordUnits, fordFactions, FORD_MORTARS, FORD_LEADERS, FORD_REQUIRED, FORD_DOCK, FORD_RUNES, FORD_WEST_WAVES, FORD_WIN_ROUND, FORD_OCCUPIED_NORTH, FORD_OCCUPIED_DISTRICT } from '../campaign/content/irisBlood/fordMap.js';
-import { fordTimeLeft, fordExpired, fordStars, fordCappedDamage, fordBarrageDelay, fordLeaderAboveHalf, FORD_SHELL_POWER, FORD_SPLASH_POWER, planFordSalvo } from '../campaign/content/irisBlood/fordRules.js';
+import { fordTimeLeft, fordExpired, fordStars, fordCappedDamage, fordLeaderAboveHalf, FORD_SHELL_POWER, FORD_SPLASH_POWER, planFordSalvo } from '../campaign/content/irisBlood/fordRules.js';
 import { getPlayableBoardCoordinates } from '../rules/boardLayout.js';
 import { FORD_INTERCEPT, FORD_VANGUARD } from '../campaign/content/irisBlood/fordMap.js';
 import { TERRAIN_CONFIG } from '../rules/terrain.js';
@@ -119,7 +119,7 @@ test('four guns reload three times; only the active front and the quay are shell
     const plan=planFordSalvo(guns,units,empty,new Set(),rng,{harborScenery:quay,fleetTarget:fleet});
     assert.equal(plan.length,12);
     assert.deepEqual(plan.map(p=>p.batch),[0,0,0,0,1,1,1,1,2,2,2,2]);
-    assert.deepEqual(plan.map(p=>fordBarrageDelay(p.batch,p.barrel)),[0,95,190,285,660,755,850,945,1320,1415,1510,1605]);
+    assert.deepEqual(plan.map(p=>p.barrel),[0,1,2,3,0,1,2,3,0,1,2,3]);
     for(const gun of guns)assert.equal(plan.filter(p=>p.gun===gun).length,3);
     assert.deepEqual(plan.filter(p=>p.unit).length,6);
     assert.equal(new Set(plan.filter(p=>p.unit).map(p=>p.unit)).size,6);

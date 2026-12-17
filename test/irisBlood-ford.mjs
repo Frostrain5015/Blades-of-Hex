@@ -246,7 +246,7 @@ try {
     console.log('First barrage:',JSON.stringify(fire));
     assert.equal(fire.length,12);
     assert.deepEqual(fire.map(shot=>shot.batch),[0,0,0,0,1,1,1,1,2,2,2,2]);
-    assert.deepEqual(fire.map(shot=>shot.at),[0,95,190,285,660,755,850,945,1320,1415,1510,1605]);
+    assert.deepEqual(fire.map(shot=>shot.barrel),[0,1,2,3,0,1,2,3,0,1,2,3]);
     assert.deepEqual(fire.filter(s=>s.unit).length,6);
     assert.equal(new Set(fire.filter(s=>s.unit).map(s=>s.unit)).size,6);
     const areaDistance=(a,[q,r])=>Math.max(Math.abs(a.q-q),Math.abs(a.r-r),Math.abs(a.q+a.r-q-r));
