@@ -2,7 +2,7 @@ import { on } from '../../../js/eventBus.js';
 import { registerFxLayer } from '../../../js/fxRegistry.js';
 import { settings } from '../../../js/settingsRuntime.js';
 import { drawUnitTargetPreview } from '../../../js/targetingPreviewRenderer.js';
-import { getUnitVisualPos, UNIT_HUD_OUTER_RADIUS, UNIT_BADGE_CENTER_Y } from '../../../js/unitRenderer.js';
+import { getUnitVisualPos, UNIT_HUD_OUTER_RADIUS } from '../../../js/unitRenderer.js';
 import { createRoyalWatcherRules } from './royalWatcherRules.js';
 import { createWatcherLight } from './royalWatcherFx.js';
 
@@ -16,19 +16,11 @@ export function enableRoyalWatcher(state,adrian,enabled,options) {
     if(watcher.stance) releases.push(on('match:combatStarted',({attackerId,attacker})=>{
         if(attacker===adrian || attackerId===adrian.id)watcher.noteAttack();
     }));
-    const light=watcher.stance?null:createWatcherLight();
+    // Stance changes Titus's action rules, not whether his live mark projects light.
+    const light=createWatcherLight();
     releases.push(registerFxLayer('badgeLight',(c,now)=>{
-        const mark=watcher.currentTarget();
-        if(light) {
-            light.drawPath(c,now,adrian,mark,settings.reducedMotion);
-            light.drawContacts(c,now);
-        } else if(mark) {
-            const {x,y}=getUnitVisualPos(mark), r=UNIT_HUD_OUTER_RADIUS+3;
-            c.save();c.lineWidth=1.4;c.strokeStyle='#d2ad76';c.beginPath();
-            c.arc(x,y+UNIT_BADGE_CENTER_Y,r,-1.22,-.31);
-            c.moveTo(x+r*Math.cos(1.91),y+UNIT_BADGE_CENTER_Y+r*Math.sin(1.91));
-            c.arc(x,y+UNIT_BADGE_CENTER_Y,r,1.91,2.82);c.stroke();c.restore();
-        }
+        light.drawPath(c,now,adrian,watcher.currentTarget(),settings.reducedMotion);
+        light.drawContacts(c,now);
     },182));
     releases.push(registerFxLayer('aboveUnits',(c,now)=>{
         if(state.selectedUnit!==adrian || !watcher.canAim()) return;

@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fordBoard, fordUnits, fordFactions, FORD_MORTARS, FORD_VETERANS, FORD_DOCK, FORD_RUNES, FORD_WEST_WAVES, FORD_WIN_ROUND, FORD_OCCUPIED_NORTH, FORD_OCCUPIED_DISTRICT } from '../campaign/content/irisBlood/fordMap.js';
-import { fordTimeLeft, fordExpired, fordStars, fordCappedDamage, fordBarrageDelay, planFordSalvo } from '../campaign/content/irisBlood/fordRules.js';
+import { fordBoard, fordUnits, fordFactions, FORD_MORTARS, FORD_LEADERS, FORD_REQUIRED, FORD_DOCK, FORD_RUNES, FORD_WEST_WAVES, FORD_WIN_ROUND, FORD_OCCUPIED_NORTH, FORD_OCCUPIED_DISTRICT } from '../campaign/content/irisBlood/fordMap.js';
+import { fordTimeLeft, fordExpired, fordStars, fordCappedDamage, fordBarrageDelay, fordLeaderAboveHalf, FORD_SHELL_POWER, FORD_SPLASH_POWER, planFordSalvo } from '../campaign/content/irisBlood/fordRules.js';
 import { getPlayableBoardCoordinates } from '../rules/boardLayout.js';
+import { FORD_INTERCEPT, FORD_VANGUARD } from '../campaign/content/irisBlood/fordMap.js';
+import { TERRAIN_CONFIG } from '../rules/terrain.js';
 import { hexDistance, HEX_NEIGHBORS } from '../rules/hex.js';
 
 const k=({q,r})=>q+','+r;
@@ -49,6 +51,43 @@ test('the chartered retreat uses one winding road, dry dock, broad river and reu
     assert.ok(fordBoard.terrain.filter(t=>t.type==='mountain').length>20);
     assert.equal(fordFactions.find(f=>f.id==='fleet').participatesInTurns,false);
 });
+test('either direct eastbound land lane meets the cut-off without hard-blocking the highlands',()=>{
+    const cube=({q,r})=>({q,r,s:-q-r});
+    const water=new Set(fordBoard.surface.map(k));
+    const land=new Map(getPlayableBoardCoordinates(fordBoard).map(cube)
+        .filter(t=>!water.has(k(t))&&t.r<=0).map(t=>[k(t),t]));
+    const terrain=new Map(fordBoard.terrain.map(t=>[k(t),t.type]));
+    const dock=new Set(FORD_DOCK.map(k));
+    const guards=[
+        ...fordUnits.filter(u=>FORD_VANGUARD.includes(u.id)),
+        ...FORD_INTERCEPT.map(([,type,q,r])=>({type,q,r}))
+    ].map(({type,q,r})=>({...cube({q,r}),type}));
+    assert.equal(new Set(guards.map(k)).size,guards.length);
+    assert.ok(guards.every(t=>land.has(k(t))&&!dock.has(k(t))));
+    const watched=t=>guards.some(g=>hexDistance(g,t)<=(g.type==='archer'?2:1));
+    function travel(start,allowed) {
+        const queue=[land.get(start)],cost=new Map([[start,0]]);
+        while(queue.length) {
+            queue.sort((a,b)=>cost.get(k(b))-cost.get(k(a)));
+            const from=queue.pop(),distance=cost.get(k(from));
+            if(dock.has(k(from)))return distance;
+            for(const [dq,dr] of HEX_NEIGHBORS) {
+                const to=land.get((from.q+dq)+','+(from.r+dr));
+                if(!to||!allowed(to))continue;
+                const n=k(to),next=distance+(TERRAIN_CONFIG[terrain.get(n)||'plains'].stepCost||2);
+                if(next>=(cost.get(n)??Infinity))continue;
+                cost.set(n,next);
+                if(!queue.includes(to))queue.push(to);
+            }
+        }
+        return Infinity;
+    }
+    for(const start of ['4,0','4,-3','4,-4']) {
+        const direct=travel(start,()=>true),wide=travel(start,t=>!watched(t));
+        assert.ok(direct<=12&&Number.isFinite(wide)&&wide>=direct+15,
+            'the coast and old road are fastest, but require confronting the cut-off');
+    }
+});
 test('ten inclusive rounds and two optional profits',()=>{
     assert.equal(FORD_WIN_ROUND,10);
     assert.equal(fordTimeLeft(1),10);
@@ -56,9 +95,16 @@ test('ten inclusive rounds and two optional profits',()=>{
     assert.equal(fordTimeLeft(10),1);
     assert.equal(fordExpired(FORD_WIN_ROUND-1),false);
     assert.equal(fordExpired(FORD_WIN_ROUND),true);
+    assert.deepEqual(FORD_REQUIRED,FORD_LEADERS);
+    assert.deepEqual([...FORD_REQUIRED].sort(),['adrian','marcus','titus']);
+    assert.equal(fordLeaderAboveHalf({hp:90,maxHp:180}),true);
+    assert.equal(fordLeaderAboveHalf({hp:89,maxHp:180}),false);
+    assert.equal(fordLeaderAboveHalf({hp:90,maxHp:181}),false);
+    assert.equal(fordLeaderAboveHalf({hp:91,maxHp:181}),true);
+    assert.equal(fordLeaderAboveHalf(undefined),false);
     for(const [a,b] of [[false,false],[false,true],[true,false],[true,true]]) {
-        assert.equal(fordStars(true,{veterans:a,cutoff:b}),1+Number(a)+Number(b));
-        assert.equal(fordStars(false,{veterans:a,cutoff:b}),0);
+        assert.equal(fordStars(true,{healthyLeaders:a,cutoff:b}),1+Number(a)+Number(b));
+        assert.equal(fordStars(false,{healthyLeaders:a,cutoff:b}),0);
     }
 });
 test('four guns reload three times; only the active front and the quay are shelled',()=>{
@@ -88,11 +134,14 @@ test('four guns reload three times; only the active front and the quay are shell
     assert.deepEqual(afterLoss.map(p=>p.barrel),[1,2,3,1,2,3,1,2,3]);
     assert.equal(planFordSalvo(guns.slice(0,3),units,empty,new Set(),rng,{harborScenery:quay,fleetTarget:fleet})
         .filter(p=>p.sector==='quay').length,0);
-    assert.equal(fordCappedDamage(180,999),40);
-    assert.equal(fordCappedDamage(100,28),22);
-    assert.equal(fordCappedDamage(100,12),12);
+    assert.equal(FORD_SHELL_POWER,28);
+    assert.equal(FORD_SPLASH_POWER,14);
+    assert.equal(fordCappedDamage(180,999),54);
+    assert.equal(fordCappedDamage(100,28),28);
+    assert.equal(fordCappedDamage(100,14,28),2);
+    assert.equal(fordCappedDamage(100,14,30),0);
     assert.equal(fordCappedDamage(100,0),0);
-    assert.equal(FORD_VETERANS.length,2);
+
 
     const wide=Array.from({length:19},(_,i)=>at(i-9,i%2?-1:-4));
     const westPack=Array.from({length:2},(_,i)=>({id:'west-'+i,hp:100,tile:at(-9+i,-2)}));
@@ -102,4 +151,20 @@ test('four guns reload three times; only the active front and the quay are shell
     assert.ok(nearWest.filter(p=>p.sector==='north').every(p=>p.tile.q<=-6),
         'the whole western column focuses on the real fight, never the empty east');
     assert.ok(nearWest.filter(p=>p.sector==='quay').every(p=>p.tile.q>=7));
+});
+
+test('nearby scene shells prefer empty blast rings over extra hits on packed troops',()=>{
+    const at=(q,r)=>({q,r,s:-q-r,x:38*(q+r/2)});
+    const guns=FORD_MORTARS.slice(0,3).map(m=>({id:m.id,tile:at(m.q,m.r)}));
+    const tile=at(0,-2), target={id:'leader',hp:180,tile};tile.unit=target;
+    const scenery=[];
+    for(let dq=-2;dq<=2;dq++)for(let dr=-2;dr<=2;dr++) {
+        const ground=at(dq,-2+dr);
+        if(ground.q!==tile.q||ground.r!==tile.r)scenery.push(ground);
+    }
+    const plan=planFordSalvo(guns,[target],scenery,new Set(),{int:()=>0});
+    assert.equal(plan.length,9);
+    assert.equal(plan.filter(shot=>shot.unit===target).length,1);
+    assert.ok(plan.filter(shot=>!shot.unit).every(shot=>hexDistance(shot.tile,tile)===2),
+        'all scenic shots remain near the fight without accidentally splashing it');
 });

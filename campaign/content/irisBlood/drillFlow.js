@@ -9,6 +9,7 @@ import { hexDistance } from '../../../rules/hex.js';
 import { getRound } from '../../../rules/turns.js';
 import { AI_ACTION_DELAY_MS } from '../../../ai/presentationTiming.js';
 import { animate, createSequence, delay } from './sequence.js';
+import { CAMPAIGN_RESULT_BOARD_HOLD_MS } from '../../runtime/resultTiming.js';
 import { createTheatreCurtain, playTheatre } from './theatre.js';
 import { drillObjectives, DRILL_GALLERY_EDGE } from './drillMap.js';
 import { command, oath, orders, rideOut, rollCall } from './drillScript.js';
@@ -134,6 +135,8 @@ export function createDrillFlow(state, api, objectives) {
         stopBattleBGM();
         status('center','completed');
         if (!field.westLost) status('west','completed');
+        await delay(CAMPAIGN_RESULT_BOARD_HOLD_MS,signal);
+        if (signal.aborted) return;
         const curtain = typeof document === 'undefined' ? null : createTheatreCurtain(signal);
         try {
             for (const act of [oath, orders]) {
@@ -141,7 +144,7 @@ export function createDrillFlow(state, api, objectives) {
                 await playTheatre({ ...act, signal, sharedCurtain:curtain });
             }
             if (signal.aborted) return;
-            api.win('', { saveProgress:!field.cheated });
+            api.win('', { saveProgress:!field.cheated,boardHeld:true });
             await curtain?.fade(0);
         } finally {
             curtain?.uncover();
@@ -161,9 +164,9 @@ export function createDrillFlow(state, api, objectives) {
             const impact = Math.max(0, (casualty?.at || 0) - now());
             await Promise.all([
                 tile && pan({x:tile.x,y:tile.y-12,zoom:Math.max(camera?.view.zoom || 1,1.9)},480,signal),
-                delay(impact + 2500,signal)
+                delay(impact + CAMPAIGN_RESULT_BOARD_HOLD_MS,signal)
             ]);
-            if (!signal.aborted && !state.gameOver) api.fail('马库斯被判退场。先锋旗归近卫第三纵队。');
+            if (!signal.aborted && !state.gameOver) api.fail('马库斯被判退场。先锋旗归近卫第三纵队。',{boardHeld:true});
         });
     }
 

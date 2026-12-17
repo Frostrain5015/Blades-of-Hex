@@ -80,6 +80,15 @@ try {
     const backdrop = await page.locator('body').evaluate(node => getComputedStyle(node).backgroundImage);
     assert.ok(!backdrop.includes('bg.jpg'), 'palace has no outdoor backdrop');
 
+    await page.goto(base + '/iris-blood#10');
+    await page.locator('#enter').click();
+    await page.locator('[data-launch="iris-10"]').click();
+    await page.waitForURL(/\/iris-blood\?stage=iris-10$/);
+    await page.locator('.iris-theatre[data-scene="iris-ford-dawn"]').waitFor({timeout:30000});
+    await page.goto(base + '/iris-blood?stage=iris-09');
+    await page.waitForURL(/\/iris-blood$/);
+    assert.equal(await page.locator('#gameCanvas').count(),0,'opening Stage 10 does not unlock Stage 9');
+
     await page.goto(base + '/iris-blood?stage=iris-02');
     await page.waitForURL(/\/iris-blood$/);
     await page.locator('#enter').waitFor();

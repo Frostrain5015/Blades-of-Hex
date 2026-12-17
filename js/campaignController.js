@@ -11,6 +11,7 @@ import { NPC_DIALOGUE_PORTRAITS } from '../campaign/portraits.js';
 import { campFromKey, getFaction, getRelation } from '../rules/diplomacy.js';
 import { COMMANDER_CONFIG } from '../rules/commanders.js';
 import { resolveInteractableMove } from '../campaign/runtime/interactions.js';
+import { CAMPAIGN_RESULT_BOARD_HOLD_MS } from '../campaign/runtime/resultTiming.js';
 import { setResultFlagPreview } from './resultFlagPreview.js';
 import { finalizeMatchRecording } from './matchRecorder.js';
 import { createCampaignObjectives } from './campaignObjectives.js';
@@ -45,6 +46,7 @@ export function createCampaignController({ onRetry, onReturn }) {
     let active = false;
     let stepId = '';
     let resultShown = false;
+    let resultTimer = null;
     let transitionToken = 0;
     let transitionTimer = null;
     let transitionCleanupTimer = null;
@@ -309,8 +311,11 @@ export function createCampaignController({ onRetry, onReturn }) {
         hint?.classList.remove('visible');
     }
 
-    function showResult(victory, reason = '', {saveProgress=true, returnToLobby=false, reducedMotion=false} = {}) {
-        if (resultShown) return;
+    // A scripted ending can spend the hold on the live board before its film
+    // starts. Its result must not cut back to the board after the film.
+    function showResult(victory, reason = '', {saveProgress=true, returnToLobby=false, reducedMotion=false, boardHeld=false} = {}) {
+        if (!active || resultShown) return;
+        // Claim the result (and stop input, AI and triggers) right away.
         resultShown = true;
         gameState.gameOver = true;
         gameState.tutorialMode = false;
@@ -328,6 +333,16 @@ export function createCampaignController({ onRetry, onReturn }) {
             variables: res.variables,
             completedOptionalObjectives: res.completedOptionalObjectives
         });
+        updateUI();
+        const present = () => {
+            resultTimer = null;
+            presentResult(victory, reason, res, { returnToLobby, reducedMotion });
+        };
+        if (boardHeld) present();
+        else resultTimer = setTimeout(present, CAMPAIGN_RESULT_BOARD_HOLD_MS);
+    }
+
+    function presentResult(victory, reason, res, { returnToLobby, reducedMotion }) {
         if (victory && returnToLobby) {
             void onReturn({ fromEpilogue:true, reducedMotion });
             return;
@@ -353,7 +368,7 @@ export function createCampaignController({ onRetry, onReturn }) {
     }
 
     function win(reason = '', options) { showResult(true, reason, options); }
-    function fail(reason) { showResult(false, reason); }
+    function fail(reason, options) { showResult(false, reason, options); }
 
     // 传给 scenario.createFlow 的能力面：只暴露控制器内部机制，不含关卡知识。
     const api = {
@@ -386,6 +401,8 @@ export function createCampaignController({ onRetry, onReturn }) {
 
     function start(onReady) {
         if (!activeScenario) return;
+        clearTimeout(resultTimer);
+        resultTimer = null;
         const firstTurnKey = gameState.turnOrder?.[0];
         if (gameState.campaignMode && firstTurnKey) {
             gameState.currentCamp = campFromKey(firstTurnKey, gameState);
@@ -417,6 +434,8 @@ export function createCampaignController({ onRetry, onReturn }) {
 
     function stop() {
         active = false;
+        clearTimeout(resultTimer);
+        resultTimer = null;
         dialogueQueue.length = 0;
         stepId = '';
         activeFlow?.dispose?.();
@@ -528,6 +547,7 @@ export function createCampaignController({ onRetry, onReturn }) {
 
     return { start, stop, loadScenarioRuntime, validateCanvasClick, validateCardClick, validateAction, forceWin: (reason) => {
         if (!active) return;
+        if (resultShown) return 'blocked';
         if (activeFlow?.onSkipBattle) return activeFlow.onSkipBattle();
         win(reason);
         return 'won';

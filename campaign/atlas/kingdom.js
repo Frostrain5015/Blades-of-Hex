@@ -101,8 +101,8 @@ const locations = {
             ['W','regent',-287,-137,304,283,'yard','attack'],
             ['R','regent',-168,152,451,630,'bridge','bombard','farBank']
         ],
-        stars:['护送国王与马库斯自货运码头撤离','救出途中受困的两支东征老兵','撤离前击退鲁弗斯的前锋'],
-        goal:'护送国王与马库斯自货运码头撤离。',
+        stars:['阿德里安、马库斯和提图斯抵达货运码头','隐藏条件','撤离前击退鲁弗斯的前锋'],
+        goal:'护送阿德里安、马库斯和提图斯抵达货运码头。',
         briefing:{story:fordBrief,art:'./img/campaign/iris-blood/iris-ford-dawn.webp',
             objectives:fordObjectives,enemy:{commander:'R',faction:'regent',title:'河谷军主将'},
             preview:{board:{...fordBoard,cities:fordBoard.cities.map(c=>c.camp==='fleet'?{...c,camp:'crown'}:c),

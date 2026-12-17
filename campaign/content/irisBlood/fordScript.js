@@ -39,14 +39,10 @@ export const fordLines = {
         cut: 'ford-last-three', name: '妮娅', portrait: '妮娅',
         text: '只剩三轮了！船底已经在刮沙——马库斯，能看见我的灯就拼命往东冲，千万别停！'
     }],
-    rescue: [{
-        cut: 'ford-found-veterans', name: '提图斯',
-        text: '百夫长，是东征连的弟兄，他们还活着！——快跟上大队，码头有船！'
-    }],
     intercept: [
         {
             cut: 'ford-cutoff', name: '鲁弗斯', portrait: '停滞者',
-            text: '真以为妮娅那几条破船能接走你们？北坡伏兵——给我堵死码头！'
+            text: '真以为妮娅那几条破船能接走你们？东边路口的伏兵——给我堵死码头！'
         },
         {
             cut: 'ford-cutoff-2', name: '马库斯',
@@ -55,8 +51,8 @@ export const fordLines = {
     ]
 };
 
-export function fordDeparture({ veterans, cutoff, titusAtDock }) {
-    const goodbye = titusAtDock ? [
+export function fordDeparture({ cutoff }) {
+    const goodbye = [
         { name: '马库斯', direction: '（反手攥住提图斯的胳膊往船上拽）', text: '你先上！抓紧舷板，我垫后！' },
         { name: '提图斯', direction: '（抵住石阶，反手把马库斯推上船帮）', text: '百夫长，缆绳缠在桩上，船上砍不断——得有人留在岸上拦住石阶！' },
         { name: '马库斯', text: '提图斯！你连左手都使不上劲，拿什么拦骑兵？！给我上来！' },
@@ -67,22 +63,13 @@ export function fordDeparture({ veterans, cutoff, titusAtDock }) {
         { name: '马库斯', direction: '（船身骤然离岸，被妮娅死死拉住）', text: '提图斯——！！' },
         { text: '岸上的紫骑潮水般合围过来。提图斯没有回头，握紧残剑，迎着马队踏上了石阶。', departed: ['提图斯'] },
         { wide: true, text: '撤离船滑过河弯，江水被两岸火光映得通红。马库斯低头看着掌心那枚冰凉的誓章，很久没有松开手。' }
-    ] : [
-        { name: '马库斯', direction: '（扶着船舷死死往岸上望）', text: '提图斯呢？！他还在坡上——停船，我去接他！' },
-        { name: '妮娅', portrait: '妮娅', direction: '（死死按住马库斯的肩）', text: '来不及了！他托伤兵把东西带回来，让我转告你——第三声号响完，不许再等！' },
-        { text: '（妮娅摊开掌心。湿透的粗布里躺着那枚【鸢尾花誓章】，上面第二枚朱印被江水和血泡得只剩半边。）' },
-        { name: '马库斯', text: '……这个蠢小子。当年在操场，我就该把他留在后方。', quiet: true },
-        { text: '更远处的山坡上，凄厉的第三声号角穿透烟尘传来，随即戛然而止。' },
-        { wide: true, text: '撤离船滑过河弯，江水被火光映得通红。马库斯攥紧那枚冰凉的誓章，再也没有回过头。' }
     ];
     return {
         scene: 'iris-ford-departure', title: '离岸', subtitle: '伊瑟渡 · 货运码头',
         beats: [
             {
                 name: '妮娅', portrait: '妮娅',
-                text: veterans
-                    ? '北坡接回来的弟兄全上船了，陛下也进了舱！马库斯，就剩最后一条缆绳，快跳上来！'
-                    : '陛下已经进舱了！水太浅，船随时要搁浅——马库斯，最后一根缆绳在这儿，快上来！'
+                text: '陛下已经进舱了！水太浅，船随时要搁浅——马库斯，最后一根缆绳在这儿，快上来！'
             },
             {
                 text: (cutoff

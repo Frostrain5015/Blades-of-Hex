@@ -15,6 +15,7 @@ import { IRIS_FINALE_REQUIRED_LEADERS, CATO_FALLEN, CHAPEL_LOST, FINISHED_IN_TIM
 import { createTheatreCurtain, playTheatre } from './theatre.js';
 import { playEndingTitles } from './endingTitles.js';
 import { animate, createSequence, delay } from './sequence.js';
+import { CAMPAIGN_RESULT_BOARD_HOLD_MS } from '../../runtime/resultTiming.js';
 import { settings } from '../../../js/settingsRuntime.js';
 import { enableRoyal, bindGeneral, clearPalaceLock, tickPalaceLocks, refreshRoyalAura } from './royal.js';
 import { createFinaleFx } from './finaleFx.js';
@@ -250,6 +251,7 @@ export function createFinaleFlow(state,api) {
                 const dawn=stageDawn(camera,reduced,closingSignal);
                 // The combat death is authoritative even though its epilogue
                 // keeps a presentation-only emblem on the defeated tile.
+                const boardBegan=performance.now();
                 const surrendering=surrenderPalace();
                 stopBattleBGM();
                 const breaking=fx.shatter(hitPosition,closingSignal);
@@ -285,7 +287,7 @@ export function createFinaleFlow(state,api) {
                 }},closingSignal);
                 if (!closing()) return;
                 // Let the last line land over the full board before fading out.
-                await delay(950,closingSignal);
+                await delay(Math.max(950,CAMPAIGN_RESULT_BOARD_HOLD_MS-(performance.now()-boardBegan)),closingSignal);
                 if (!closing()) return;
                 const sharedCurtain = createTheatreCurtain(closingSignal);
                 try {
@@ -302,7 +304,7 @@ export function createFinaleFlow(state,api) {
                     sharedCurtain.uncover();
                 }
                 if (active && !failed && !closingSignal.aborted && !state.gameOver)
-                    api.win('',{saveProgress:!usedBattleSkip,returnToLobby:true,reducedMotion:reduced});
+                    api.win('',{saveProgress:!usedBattleSkip,returnToLobby:true,reducedMotion:reduced,boardHeld:true});
             });
         });
     }

@@ -3,10 +3,9 @@ import { registerFxLayer } from '../../../js/fxRegistry.js';
 import { settings } from '../../../js/settingsRuntime.js';
 import { drawFireSeaTile } from '../../../js/fireSeaPresentation.js';
 import { spawnProjectile, triggerRecoil } from '../../../js/effects.js';
-import { getUnitVisualPos, UNIT_BADGE_CENTER_Y, UNIT_HUD_OUTER_RADIUS } from '../../../js/unitRenderer.js';
 
-const CAPTURE_MS=720;
-const REDUCED_CAPTURE_MS=310;
+const RUNE_BURST_MS=365;
+const QUIET_RUNE_BURST_MS=190;
 const motion=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
 const reduced=()=>settings.reducedMotion||Boolean(motion?.matches);
 
@@ -52,37 +51,45 @@ function drawGroundSnare(c,tile,age) {
     c.restore();
 }
 
-// The snare springs up from the trapped hex and travels with the pawn as
-// mesh tightens, underneath its HP and flags. No armed tile is ever drawn.
-function drawBindingNet(c,unit,age,quiet) {
-    const duration=quiet?REDUCED_CAPTURE_MS:CAPTURE_MS;
-    if(age<0||age>=duration||unit.hp<=0)return;
-    const {x,y}=getUnitVisualPos(unit),r=UNIT_HUD_OUTER_RADIUS+3;
-    const rise=quiet?1:1-(1-Math.min(1,age/215))**3;
-    const settle=quiet?0:Math.min(1,Math.max(0,(age-185)/250));
-    const opacity=Math.min(1,age/55,(duration-age)/(quiet?140:270));
-    const point=(u,v)=>{
-        const side=2*u-1,wavy=Math.sin(v*Math.PI);
-        return [side*r*(.78+.23*wavy+.22*(1-settle)),r*(.87-1.84*v*rise+.20*side*side)];
-    };
-    c.save();c.translate(x,y+UNIT_BADGE_CENTER_Y);c.globalAlpha*=opacity;
-    c.lineJoin='round';c.lineCap='round';
-    const path=new Path2D();
-    for(let row=0;row<=4;row++) {
-        for(let j=0;j<=8;j++)path[j?'lineTo':'moveTo'](...point(j/8,row/4));
+// A brief, local flame tells the player where the hidden trap just broke.
+function drawSnareFlame(c,tile,age,quiet) {
+    const duration=quiet?QUIET_RUNE_BURST_MS:RUNE_BURST_MS;
+    if(age<0||age>=duration)return;
+    const t=age/duration,opacity=(1-t)**1.48,base=HEX_SIZE;
+    const rise=quiet ? .56 : Math.min(1,.42+1.42*t);
+    c.save();
+    c.translate(tile.x,tile.y+5);
+    c.globalAlpha*=opacity;
+    const glow=c.createRadialGradient(0,-5,0,0,-5,base*.56);
+    glow.addColorStop(0,'#efd6ff9e');
+    glow.addColorStop(.29,'#aa53fc88');
+    glow.addColorStop(1,'#6136a800');
+    c.fillStyle=glow;
+    c.fillRect(-base*.6,-base*.74,base*1.2,base*1.2);
+    for(const [side,hue,height] of [[-.19,'#853beb',.69],[.20,'#ad5dff',.88],[.01,'#d68cff',1.09]]) {
+        const x=side*base,heightPx=height*base*rise,w=base*(.14+height*.054);
+        const flick=quiet?0:Math.sin(t*7+side*8)*w*.45;
+        const flame=c.createLinearGradient(x,0,x,-heightPx);
+        flame.addColorStop(0,'#e8bcff');
+        flame.addColorStop(.33,hue);
+        flame.addColorStop(1,'#7932c000');
+        c.fillStyle=flame;
+        c.beginPath();c.moveTo(x-w,1);
+        c.bezierCurveTo(x-1.4*w,-heightPx*.31,x+w+flick,-heightPx*.56,x+flick,-heightPx);
+        c.bezierCurveTo(x+w*.96,-heightPx*.58,x+w*.95,-heightPx*.24,x+w*.63,2);
+        c.closePath();c.fill();
     }
-    for(let col=0;col<=5;col++) {
-        for(let j=0;j<=10;j++)path[j?'lineTo':'moveTo'](...point(col/5,j/10));
-    }
-    c.lineWidth=3.3;c.strokeStyle='#231332b0';c.stroke(path);
-    c.lineWidth=1.3;c.strokeStyle='#c494e9';c.stroke(path);
-    c.fillStyle='#f4d8ff';
-    for(const [u,v] of [[0,.75],[.2,.5],[.4,1],[.6,.25],[.8,.75],[1,.5]]) {
-        const [px,py]=point(u,v);
-        c.beginPath();c.arc(px,py,1.65,0,Math.PI*2);c.fill();
+    if(!quiet) {
+        c.fillStyle='#f3caff';
+        for(let i=0;i<8;i++) {
+            const drift=(i%2?1:-1)*(.16+i*.048)*base*(.26+t*.8);
+            const height=base*(.27+i*.083)*(.11+t*.88);
+            c.beginPath();c.arc(drift,-height,.64+(i%3)*.23,0,Math.PI*2);c.fill();
+        }
     }
     c.restore();
 }
+
 export function installFordVisuals(state,field) {
     const fire=FORD_FIRE_SPOTS.map(([q,r])=>state.tileMap.get(q+','+r)).filter(Boolean);
     field.fire=fire;
@@ -100,12 +107,15 @@ export function installFordVisuals(state,field) {
     const dropGround=registerFxLayer('ground',(ctx,now)=>{
         if(bridge.every(Boolean)) {brokenSpan(ctx,bridge[0],bridge[1],1);brokenSpan(ctx,bridge[2],bridge[1],-1);}
         for(const tile of fire)drawFireSeaTile(ctx,tile,{alpha:.74,layers:1},HEX_SIZE,now,settings.reducedMotion);
-        if(field.runeFlashes.length)field.runeFlashes=field.runeFlashes.filter(({at})=>now<at+CAPTURE_MS);
-        if(!reduced())for(const {tile,at} of field.runeFlashes)drawGroundSnare(ctx,tile,now-at);
-    },191);
-    const dropNet=registerFxLayer('badgeLight',(ctx,now)=>{
         const quiet=reduced();
-        for(const {unit,at} of field.runeFlashes)drawBindingNet(ctx,unit,now-at,quiet);
+        if(field.runeFlashes.length) {
+            const duration=quiet?QUIET_RUNE_BURST_MS:RUNE_BURST_MS;
+            field.runeFlashes=field.runeFlashes.filter(({at})=>now<at+duration);
+        }
+        for(const {tile,at} of field.runeFlashes) {
+            if(!quiet)drawGroundSnare(ctx,tile,now-at);
+            drawSnareFlame(ctx,tile,now-at,quiet);
+        }
     },191);
-    return ()=>{dropGround();dropNet();};
+    return dropGround;
 }

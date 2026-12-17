@@ -13,15 +13,16 @@ import { invalidateBoard } from '../../../js/config.js';
 import { enqueueFloatText } from '../../../js/floatTexts.js';
 import { stopBattleBGM } from '../../../js/audio.js';
 import { waitForFactionSynergyPresentations } from '../../../js/factionSynergyPresentation.js';
+import { CAMPAIGN_RESULT_BOARD_HOLD_MS } from '../../runtime/resultTiming.js';
 import { animate, createSequence, delay } from './sequence.js';
 import { createTheatreCurtain, playTheatre } from './theatre.js';
-import { enableRoyal, refreshRoyalAura } from './royal.js';
+import { enableRoyal } from './royal.js';
 import { petraSplashTiles } from './griffinPetraSalvo.js';
 import { playFordBattery, preloadFordBattery } from './griffinPetraSalvoFx.js';
 import { fordDawn, fordDeparture, fordLines } from './fordScript.js';
-import { FORD_SITES, FORD_INTERCEPT, FORD_VANGUARD, FORD_REQUIRED, FORD_LEADERS,
-    FORD_MORTARS, FORD_VETERANS, FORD_WEST_WAVES, FORD_WIN_ROUND, fordObjectives } from './fordMap.js';
-import { fordCappedDamage, fordExpired, fordTimeLeft, fordBarrageDelay, FORD_SHELL_POWER, planFordSalvo } from './fordRules.js';
+import { FORD_SITES, FORD_INTERCEPT, FORD_INTERCEPT_APPROACH, FORD_BINDING_HP_FRACTION, FORD_VANGUARD, FORD_REQUIRED, FORD_LEADERS,
+    FORD_MORTARS, FORD_WEST_WAVES, FORD_WIN_ROUND } from './fordMap.js';
+import { fordCappedDamage, fordExpired, fordTimeLeft, fordBarrageDelay, FORD_SHELL_POWER, FORD_SPLASH_POWER, fordLeaderAboveHalf, planFordSalvo } from './fordRules.js';
 
 const quiet=()=>settings.reducedMotion || !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 const names={adrian:'阿德里安',marcus:'马库斯',titus:'提图斯'};
@@ -49,11 +50,7 @@ export function createFordFlow(state,api,objectives) {
     function sync() {
         if(!field)return;
         objectives.escort.title='在'+fordTimeLeft(field.round)+'回合内抵达货运码头';
-        objectives.veterans.highlight={...fordObjectives.veterans.highlight,
-            tiles:FORD_VETERANS.map(find).filter(u=>alive(u)&&u.camp!==crown()).map(({tile})=>({q:tile.q,r:tile.r}))};
-        if (FORD_VETERANS.some(id=>field.dead.has(id))) status('veterans','failed');
-        else if (FORD_VETERANS.every(id=>docked(find(id)))) status('veterans','completed');
-        else status('veterans','active');
+        status('hospital',site(FORD_SITES.hospital).camp===crown()?'completed':'active');
         if (FORD_VANGUARD.every(id=>field.dead.has(id))) status('cutoff','completed');
         api.refreshObjectives();
     }
@@ -82,10 +79,12 @@ export function createFordFlow(state,api,objectives) {
     function recruitWave(all,sector) {
         for(const [id,type,q,r] of all) {
             if(waveMemo.has(id))continue;
-            const origin={q,r};
-            const tile=state.tiles.filter(t=>isLandTile(t)&&!t.unit&&!field.dock.has(t) &&
-                (sector==='west' ? t.q+Math.floor(t.r/2)<=-7 && t.r<=0 : t.r<0&&t.q>=1&&t.q<=4))
-                .sort((a,b)=>hexDistance(a,origin)-hexDistance(b,origin))[0];
+            const origin=site({q,r});
+            const legal=t=>t&&isLandTile(t)&&!t.unit&&!field.dock.has(t);
+            const tile=sector==='pass' ? [origin,...state.tiles.filter(t=>t.r>=-3&&t.r<=0&&t.q>=4&&t.q<=6)
+                .sort((a,b)=>hexDistance(a,origin)-hexDistance(b,origin))].find(legal)
+                : state.tiles.filter(t=>legal(t)&&t.q+Math.floor(t.r/2)<=-7&&t.r<=0)
+                    .sort((a,b)=>hexDistance(a,origin)-hexDistance(b,origin))[0];
             if(!tile)continue;
             waveMemo.add(id);
             const u=new Unit(type,guard(),tile,false,id);
@@ -96,7 +95,7 @@ export function createFordFlow(state,api,objectives) {
             u.canAct=false;
             u.remainingMP=0;
             if(!quiet()&&sector==='west')u.startMovePath?.([{x:tile.x-135,y:tile.y},{x:tile.x,y:tile.y}]);
-            if(!quiet()&&sector==='pass')u.startMovePath?.([{x:tile.x+49,y:tile.y-41},{x:tile.x,y:tile.y}]);
+            if(!quiet()&&sector==='pass')u.startMovePath?.([{x:tile.x+49,y:tile.y-23},{x:tile.x,y:tile.y}]);
         }
     }
 
@@ -109,9 +108,10 @@ export function createFordFlow(state,api,objectives) {
         // The three pursuit guns follow the escaping army even while it is
         // afloat; on land, preserve the original north-bank footprint.
         const regency=guard();
-        const eligible=troops(crown()).filter(u=>!field.dock.has(u.tile)&&isPlayableBoardTile(u.tile)
+        const exposed=u=>alive(u)&&u.camp===crown()&&!field.dock.has(u.tile)&&isPlayableBoardTile(u.tile)
             &&u._campaignTargetable!==false&&(isLandTile(u.tile)?u.tile.r<=0:u.isEmbarked===true)
-            &&isTileVisible(u.tile,regency,state)&&isUnitVisibleToCamp(u,regency,state));
+            &&isTileVisible(u.tile,regency,state)&&isUnitVisibleToCamp(u,regency,state);
+        const eligible=troops(crown()).filter(exposed);
         const afloat=eligible.filter(u=>!isLandTile(u.tile));
         const scenery=state.tiles.filter(t=>!t.unit&&!field.dock.has(t)&&isPlayableBoardTile(t)
             &&(isLandTile(t)?t.r<=0:afloat.some(u=>hexDistance(t,u.tile)<=2)));
@@ -126,26 +126,38 @@ export function createFordFlow(state,api,objectives) {
         }));
         field.previousHits=new Set();
         field.lastBarrageRound=field.round;
+        const chargedByUnit=new Map();
+        function blastCrown(gun,tile,power) {
+            const unit=tile.unit;
+            if(!inBattle()||!exposed(unit))return;
+            const charged=chargedByUnit.get(unit.id)||0;
+            const natural=gun._resolveDamage(gun,unit,1,0,false,false,false,0,0,true,0,0,{
+                attackPower:power,floatOverride:1,ignoreCounterRelation:true,ignoreCommanderOffense:true
+            }).dmg;
+            const damage=fordCappedDamage(unit.maxHp,natural,charged);
+            if(!damage)return;
+            field.previousHits.add(unit.id);
+            if(unit.rollDodge?.(state)) {unit._triggerDodge?.(state);return;}
+            chargedByUnit.set(unit.id,charged+damage);
+            const was=unit.hp;
+            unit.applyDamage(damage,{source:'ranged',attacker:gun,sourceCampKey:regency.id,effect:'fordBarrage'});
+            if(was>unit.hp)enqueueFloatText({x:tile.x,y:tile.y,value:was-unit.hp,kind:'damage',timeLeft:850},{gs:state});
+            invalidateBoard();
+        }
         await playFordBattery({state,signal,plan,delayForBatch:fordBarrageDelay,
             splashAt:tile=>petraSplashTiles(tile,state.tileMap),impact:shot=>{
             if(!inBattle())return;
-            const {gun,unit,to}=shot;
-            if (!alive(unit)||unit.tile!==to) return;
-            if(unit.camp===fleet()) {
+            const {gun,unit,to,splash}=shot;
+            // The quay gun is covering the evacuation beat: one chip on a
+            // ship, not an extra combat barrage or a loss condition.
+            if(gun.id===FORD_MORTARS.at(-1).id) {
+                if(!alive(unit)||unit.tile!==to||unit.camp!==fleet())return;
                 const amount=Math.min(Math.ceil(unit.maxHp*.029),unit.hp-Math.round(unit.maxHp*.4));
-                if(amount>0) unit.applyDamage(amount,{source:'ranged',attacker:gun,sourceCampKey:guard().id,effect:'fordHarborShell'});
+                if(amount>0)unit.applyDamage(amount,{source:'ranged',attacker:gun,sourceCampKey:regency.id,effect:'fordHarborShell'});
                 return;
             }
-            if(unit.camp!==crown()||field.dock.has(to)||field.previousHits.has(unit.id))return;
-            field.previousHits.add(unit.id);
-            if(unit.rollDodge?.(state)) {unit._triggerDodge?.(state);return;}
-            const natural=gun._resolveDamage(gun,unit,1,0,false,false,false,0,0,true,0,0,{
-                attackPower:FORD_SHELL_POWER,floatOverride:1,ignoreCounterRelation:true,ignoreCommanderOffense:true
-            }).dmg;
-            const was=unit.hp;
-            unit.applyDamage(fordCappedDamage(unit.maxHp,natural),{source:'ranged',attacker:gun,sourceCampKey:guard().id,effect:'fordBarrage'});
-            if(was>unit.hp)enqueueFloatText({x:to.x,y:to.y,value:was-unit.hp,kind:'damage',timeLeft:850},{gs:state});
-            invalidateBoard();
+            blastCrown(gun,to,FORD_SHELL_POWER);
+            for(const neighbor of splash)blastCrown(gun,neighbor,FORD_SPLASH_POWER);
         }});
         updateUI();
     }
@@ -240,14 +252,6 @@ export function createFordFlow(state,api,objectives) {
         await waitForFactionSynergyPresentations();
         if(!inBattle())return;
         for(const wave of FORD_WEST_WAVES)if(wave.at<=currentClock())recruitWave(wave.members,'west');
-        const crossed=field.frontier>=-1;
-        if(crossed && !field.intercepted) {
-            field.intercepted=true;
-            recruitWave(FORD_INTERCEPT,'pass');
-            invalidateBoard();
-            const reveal=say('intercept');
-            if(reveal)await sequence.cinematic(reveal);
-        }
         if(inBattle())await advanceLine();
         clearselection({preserveInspection:true});
         updateUI();
@@ -255,7 +259,7 @@ export function createFordFlow(state,api,objectives) {
 
     function bindFromPath(unit,path) {
         const effects=unit._campaignEffects||=[];
-        if(effects.some(effect=>effect.id==='ford-binding'))return;
+        const bound=effects.find(effect=>effect.id==='ford-binding');
         // The actual native movement route matters, not just its endpoint.
         const i=path.findIndex((p,index)=>index>0&&field.runes.has(p.q+','+p.r));
         if(i<1)return;
@@ -263,66 +267,73 @@ export function createFordFlow(state,api,objectives) {
         field.runes.delete(key);
         // A native step eases out as it enters the hex. Start the effect at
         // the entry, rather than after the pawn has nearly left this cell.
-        const at=quiet()?performance.now():unit.movePathStart+(unit.movePathDuration||0)*(i-Math.cbrt(.34))/Math.max(1,path.length-1);
+        const now=performance.now();
+        const travelContact=(unit.movePathStart||now)+(unit.movePathDuration||0)*(i-Math.cbrt(.34))/Math.max(1,path.length-1);
+        const at=quiet()?now:Math.max(now,travelContact);
         field.runeFlashes.push({tile:rune,unit,at});
-        // Native timed campaign effect, visible via the usual effect HUD.
-        // Duration 2 is current and next Crown turn; no damage or hard lock.
-        effects.push({id:'ford-binding',name:'缚足',emoji:'🕸️',duration:2,turnsLeft:1,
-            desc:'本回合剩余行动力减少 2；下回合行动力上限减少 2。',statMods:{spdFlat:-2}});
-        unit.remainingMP=Math.max(0,unit.remainingMP-2);
-        unit.displaySpeed=unit.getEffectiveSpeed();
-        if(state.selectedUnit===unit) {
-            state.movableTiles=unit.remainingMP>0?getMovableTiles(unit):[];
-            state.attackableTiles=getAttackableTiles(unit);
+        // Native timed effect, visible only once the snare has sprung. A new
+        // site may renew the timer, but the movement penalty never stacks.
+        if(bound) {bound.duration=2;bound.turnsLeft=1;}
+        else {
+            effects.push({id:'ford-binding',name:'缚足',emoji:'🕸️',duration:2,turnsLeft:1,
+                desc:'本回合剩余行动力减少 2；下回合行动力上限减少 2。',statMods:{spdFlat:-2}});
+            unit.remainingMP=Math.max(0,unit.remainingMP-2);
         }
+        unit.displaySpeed=unit.getEffectiveSpeed();
+        const was=unit.hp;
+        const impactDelayMs=at-now;
+        if(impactDelayMs>0) {
+            unit._hpBarDelayUntil=Math.max(at,unit._hpBarDelayUntil||0);
+            unit._deferImpactFxUntil=Math.max(at,unit._deferImpactFxUntil||0);
+        }
+        unit.applyDamage(Math.max(1,Math.round(unit.maxHp*FORD_BINDING_HP_FRACTION)),{
+            source:'effect',sourceCampKey:guard().id,effect:'fordBinding',impactDelayMs
+        });
+        if(was>unit.hp)enqueueFloatText({x:rune.x,y:rune.y,value:was-unit.hp,kind:'damage',timeLeft:850,delayMs:impactDelayMs},{gs:state});
         invalidateBoard();updateUI();
     }
 
     function onRelocate({unit,path}) {
         if(!inBattle() || !alive(unit) || unit.camp!==crown())return;
         if(path) bindFromPath(unit,path);
-        field.frontier=Math.max(field.frontier,unit.tile.q+.5*unit.tile.r);
-        let rallied=false;
-        for(const id of FORD_VETERANS) {
-            const rescue=find(id);
-            if(!alive(rescue)||rescue.camp===crown()||hexDistance(rescue.tile,unit.tile)>1)continue;
-            rescue.camp=crown();
-            rescue._campaignCanAct=rescue._campaignCanMove=rescue._campaignCanAttack=true;
-            rescue._campaignTargetable=true;
-            rescue._campaignNoCounter=false;
-            rescue.canAct=true;
-            rescue.remainingMP=rescue.displaySpeed=rescue.getEffectiveSpeed();
-            field.rallied.add(id);
-            rallied=true;
-        }
-        if(rallied) {
-            refreshRoyalAura(state);recalcAllFlankingMorale();invalidateBoard();updateUI();
+        if(!inBattle()||!alive(unit))return;
+        const east=p=>p.q+.5*p.r;
+        field.frontier=Math.max(field.frontier,east(unit.tile),...(path||[]).map(east));
+        let reveal;
+        if(!field.intercepted&&field.frontier>=FORD_INTERCEPT_APPROACH) {
+            // Stage the east road immediately, before a second action or a
+            // Royal Order can carry the column past on the same Crown turn.
+            field.intercepted=true;
+            recruitWave(FORD_INTERCEPT,'pass');
+            recalcAllFlankingMorale();invalidateBoard();updateUI();
+            reveal=say('intercept');
         }
         sync();
         if(FORD_REQUIRED.every(id=>docked(find(id)))) return end(true);
-        const relief=rallied?say('rescue'):null;
-        if(relief)sequence.run(relief);
+        if(reveal)sequence.run(reveal);
     }
 
     function end(victory,reason='') {
         if(!inBattle())return;
         closing=true;
         field.result={
-            veterans:victory&&FORD_VETERANS.every(id=>field.rallied.has(id)&&docked(find(id))),
-            cutoff:victory&&FORD_VANGUARD.every(id=>field.dead.has(id)),
-            titusAtDock:victory&&[...field.dock].some(t=>hexDistance(t,find('titus').tile)<=1)
+            // Snapshot actual HP before any epilogue or state transition.
+            // A general who healed back to half health qualifies.
+            healthyLeaders:victory&&FORD_LEADERS.every(id=>fordLeaderAboveHalf(find(id))),
+            cutoff:victory&&FORD_VANGUARD.every(id=>field.dead.has(id))
         };
         if(victory)status('escort','completed');else status('escort','failed');
         clearselection();
         stopBattleBGM();
         sequence.run(async()=>{
-            await delay(victory?560:2380,signal);
             if(signal.aborted||state.gameOver)return;
             if(!victory){api.fail(reason);return;}
+            await delay(CAMPAIGN_RESULT_BOARD_HOLD_MS,signal);
+            if(signal.aborted||state.gameOver)return;
             const curtain=createTheatreCurtain(signal);
             try {
                 await playTheatre({...fordDeparture(field.result),signal,sharedCurtain:curtain});
-                if(!signal.aborted) {api.win(); await curtain.fade(0);}
+                if(!signal.aborted) {api.win('',{boardHeld:true}); await curtain.fade(0);}
             } finally {curtain.uncover();}
         });
     }
@@ -352,7 +363,10 @@ export function createFordFlow(state,api,objectives) {
         },
         onTurnEnded({camp}) {
             if(inBattle()&&camp===crown()&&fordExpired(field.round))
-                end(false,'妮娅已经撤离。阿德里安与马库斯未能及时抵达货运码头。');
+                end(false,'妮娅已经撤离。三位将领未能及时抵达货运码头。');
+        },
+        onCityCaptured({cityTile}) {
+            if (inBattle() && cityTile===site(FORD_SITES.hospital)) sync();
         },
         onUnitMoved:onRelocate,
         onCombatResolved({attackerId}) {onRelocate({unit:find(attackerId)});},
@@ -360,7 +374,7 @@ export function createFordFlow(state,api,objectives) {
             if(!inBattle())return;
             field.dead.add(unitId);
             if(FORD_LEADERS.includes(unitId))return end(false,names[unitId]+'阵亡，撤离失败。');
-            if(FORD_VETERANS.includes(unitId)||FORD_VANGUARD.includes(unitId))sync();
+            if(FORD_VANGUARD.includes(unitId))sync();
         },
         dispose() {
             started=false;

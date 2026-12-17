@@ -21,6 +21,7 @@ import { readProgress } from '../../progress.js';
 import { IRIS_BLOOD_STORAGE_KEY } from './chronicle.js';
 import { enableRoyal } from './royal.js';
 import { animate, createSequence, delay } from './sequence.js';
+import { CAMPAIGN_RESULT_BOARD_HOLD_MS } from '../../runtime/resultTiming.js';
 import { createGriffinGarrison, createNorthRaidTactics, nextGuardStep, nextPetraStep, nextTowerEscortStep } from './griffinGarrison.js';
 import { executeGriffinGuardAir, launchGriffinReprisal, planGriffinGuardAir } from './griffinAir.js';
 import {
@@ -602,8 +603,8 @@ export function createGriffinGateFlow(state,api) {
             const approach=focus?animate(520,t=>camera.pan(from,{
                 x:death.tile.x,y:death.tile.y-12,zoom:Math.max(from.zoom,1.65)
             },t/520),s):Promise.resolve();
-            await Promise.all([approach,delay(waitForHit+2500,s)]);
-            if(active&&!s.aborted&&!state.gameOver)api.fail(reason);
+            await Promise.all([approach,delay(waitForHit+CAMPAIGN_RESULT_BOARD_HOLD_MS,s)]);
+            if(active&&!s.aborted&&!state.gameOver)api.fail(reason,{boardHeld:true});
         });
     }
     function boostGateMorale() {
@@ -642,6 +643,8 @@ export function createGriffinGateFlow(state,api) {
             if(state.objectiveStates.relief==='active')status('relief','failed');
             sequence.run(async()=>{
                 stopBattleBGM();
+                await delay(CAMPAIGN_RESULT_BOARD_HOLD_MS,signal);
+                if(signal.aborted)return;
                 await playGriffinEnding(signal, route=>{
                     if(!live() || !isGriffinRoute(route))return;
                     stage.route=route;
@@ -651,7 +654,7 @@ export function createGriffinGateFlow(state,api) {
                         state.campaignVariables[GRIFFIN_ROUTE_VARIABLE]=persistedGriffinRoute(
                             previous||state.campaignVariables[GRIFFIN_ROUTE_VARIABLE],route);
                     }
-                    api.win(route==='north'?'狮鹫门已接管。下关从内城岗哨入城。':'狮鹫门已接管。下关从海关码头的破口入城。',{saveProgress});
+                    api.win(route==='north'?'狮鹫门已接管。下关从内城岗哨入城。':'狮鹫门已接管。下关从海关码头的破口入城。',{saveProgress,boardHeld:true});
                 });
             });
         });

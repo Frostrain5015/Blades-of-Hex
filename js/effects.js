@@ -1201,13 +1201,13 @@ export function spawnNecromancerRaiseEffect(x, y) {
 }
 
 // E5 补员特效：金币弹起 → 绿色治疗粒子
-export function spawnReinforceEffect(x, y, healAmt) {
-    spawnCoinRain(x, y, 0.8);
+export function spawnReinforceEffect(x, y, healAmt, { paid = true } = {}) {
+    if (paid) spawnCoinRain(x, y, 0.8);
     triggerHealFlash(x, y);
     spawnHealParticles(x, y);
     if (healAmt > 0) {
         spawnExplosionParticles(x, y, '#44ff44', 10);
-        spawnExplosionParticles(x, y, '#ffd700', 6);
+        if (paid) spawnExplosionParticles(x, y, '#ffd700', 6);
     }
 }
 

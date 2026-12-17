@@ -1,9 +1,19 @@
 import { isBloodMoonHealSuppressed } from './noctis.js';
 import { isPortOperationalFor } from './naval.js';
+import { isMechanicEnabled } from './mechanics.js';
+import { campToKey } from './camps.js';
+
+export function isFreeReinforcementAtTile(unit, state) {
+    const tile=unit?.tile;
+    return Boolean(state?.campaignMode && tile?.isCity && tile.camp===unit.camp
+        && tile._campaignFreeReinforcementCamp && tile._campaignFreeReinforcementCamp===campToKey(unit.camp));
+}
 
 export function canReinforceAtTile(unit, state) {
     const tile = unit?.tile;
     if (!tile) return false;
+    if (isFreeReinforcementAtTile(unit,state)) return true;
+    if (state?.campaignMode && !isMechanicEnabled(state,'reinforcement')) return false;
     if (tile.isPort) return unit.type === 'us_marine' && isPortOperationalFor(tile, unit.camp, state);
     return tile.isCity ? tile.camp === unit.camp : !!tile.isVillage;
 }

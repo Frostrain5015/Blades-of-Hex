@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { createServer } from 'vite';
 import { chromium } from 'playwright';
 import { AI_ACTION_DELAY_MS } from '../ai/presentationTiming.js';
+import { FORD_BINDING_HP_FRACTION } from '../campaign/content/irisBlood/fordMap.js';
+import { FORD_HP_FRACTION } from '../campaign/content/irisBlood/fordRules.js';
 
 const external=process.env.IRIS_FORD_URL;
 const vite=external?null:await createServer({mode:'iris14-review',cacheDir:'.tmp-iris/vite-ford',server:{port:0,host:'127.0.0.1',hmr:false},logLevel:'error'});
@@ -139,7 +141,7 @@ try {
         aligned:s.tiles.filter(t=>t.r>=4&&t.fieldFortification?.type==='trench').map(t=>t.unit?.id||null),
         noBorrow:s._irisMedals.length===0, fleet:u('nia')?.camp.id, watcher:s._royalWatcher.unit.id,
         alive:['adrian','marcus','titus','nia','rufus'].every(id=>u(id)?.hp>0),
-        district:[[-5,-1],[-2,-4],[3,-3],[4,-4],[8,-1],[8,-2],[7,-3]].map(key=>{const t=gate(key);return [t.camp.id,t.districtId];}),
+        district:[[-5,-1],[3,-3],[4,-4],[8,-1],[8,-2],[7,-3]].map(key=>{const t=gate(key);return [t.camp.id,t.districtId];}),
         wharf:s.tiles.filter(tile=>tile.districtId===4&&tile.isCity).map(tile=>[tile.q,tile.r,tile.isUrban]),
         purple:s.tiles.filter(tile=>tile.districtId===6).every(tile=>tile.currentColor===s.factions.guard.color),
         fires:s._ford.fire.length, span:s._ford.brokenBridge.map(t=>[t.q,t.r,t.surface])
@@ -150,15 +152,17 @@ try {
     assert.equal(board.noBorrow,true);
     assert.equal(board.aligned.length,4);
     assert.ok(board.aligned.every(id=>id?.startsWith('ford-mortar-')));
-    assert.deepEqual(board.district,[['crown',2],['crown',3],['guard',6],['guard',6],['fleet',4],['guard',6],['guard',6]]);
+    assert.deepEqual(board.district,[['crown',2],['guard',6],['guard',6],['fleet',4],['guard',6],['guard',6]]);
     assert.deepEqual(board.wharf.map(([q,r])=>[q,r]),[[8,-1]]);
     assert.equal(board.purple,true);
     assert.deepEqual(board.clock,['crown','guard']);
     assert.deepEqual(await page.evaluate(()=>{
-        const west=u('ford-veteran-west'),budget=oath.getIrisOathBudget(u('marcus'),s);
-        return [west.camp.flagUrl,relation('crown','veterans'),s.factionRuleMode,
-            oath.hasAureliaOathPassive(u('marcus'),s),budget.remaining,budget.commanders.map(a=>a.id).sort()];
-    }),['img/flags/aurelia-unrallied.svg','ally','synergy',true,3,['adrian','marcus','nia','titus']]);
+        const budget=oath.getIrisOathBudget(u('marcus'),s);
+        return [s.factions.veterans===undefined,!s.tiles.some(t=>t.unit?.id.startsWith('ford-veteran')),
+            relation('crown','fleet'),s.factionRuleMode,oath.hasAureliaOathPassive(u('marcus'),s),
+            budget.remaining,budget.commanders.map(a=>a.id).sort(),
+            !('healthyLeaders' in s.objectiveStates)&&!('veterans' in s.objectiveStates)];
+    }),[true,true,'ally','synergy',true,3,['adrian','marcus','nia','titus'],true]);
     if(process.env.IRIS_FORD_SHOTS) {
         await page.screenshot({path:'.tmp-iris/ford-aligned-wide.png'});
         await page.evaluate(()=>{
@@ -196,8 +200,25 @@ try {
         const foe=u('ford-west-front-b');return [s._royalWatcher.currentTarget()?.id,foe.hp,foe.getEffectiveSpeed(),
             effectsFor(foe.id).find(e=>e.key==='campaign:watcher-mark')?.icon];
     }),['ford-west-front-b',...markProbe,'🎯']);
+    const watcherBeam=()=>page.evaluate(async()=>{
+        const {renderGame}=await actual('/js/renderer.js');
+        const ctx=document.querySelector('#gameCanvas').getContext('2d');
+        const nativeStroke=ctx.stroke;
+        let red=false, core=false;
+        ctx.stroke=function(...args){
+            red ||= this.strokeStyle==='#ff702c' && Math.abs(this.lineWidth-2.53)<.001;
+            core ||= this.strokeStyle==='#fff8d6' && Math.abs(this.lineWidth-1.27)<.001;
+            return nativeStroke.apply(this,args);
+        };
+        try {renderGame();} finally {ctx.stroke=nativeStroke;}
+        return [red,core];
+    });
+    assert.deepEqual(await watcherBeam(),[true,true],'Titus projects the live red Watcher beam, not only a target marker');
+    if(process.env.IRIS_FORD_SHOTS)await page.screenshot({path:'.tmp-iris/ford-titus-watcher.png'});
     await page.evaluate(()=>{pose('ford-west-front-b',[-7,0]);paint();});
     assert.equal(await page.evaluate(()=>s._royalWatcher.currentTarget()),null);
+    await page.waitForTimeout(260); // normal motion can first retract the released light
+    assert.deepEqual(await watcherBeam(),[false,false],'leaving ordinary attack range also clears the beam');
     if(process.env.IRIS_FORD_SHOTS)await page.screenshot({path:'.tmp-iris/ford-overview.png'});
     const positions=await page.evaluate(()=>['nia','ford-ship','ford-harbor-watch'].map(id=>[u(id).tile.q,u(id).tile.r]));
     const end=async()=>{
@@ -247,11 +268,10 @@ try {
         if(gate([-2,-3]).unit)pose(gate([-2,-3]).unit.id,[-4,-4]);
         if(gate([-1,-3]).unit)pose(gate([-1,-3]).unit.id,[-3,0]);
         pose('ford-shield',[-2,-3]);
-        pose('ford-veteran-west',[1,-3]);
         paint();
     });
     assert.equal(await page.evaluate(()=>isMove('ford-shield',[0,-3])),true);
-    const beforeRune=await page.evaluate(()=>u('ford-shield').hp);
+    const beforeRune=await page.evaluate(()=>[u('ford-shield').hp,u('ford-shield').maxHp]);
     await tap('ford-shield');
     if(process.env.IRIS_FORD_TRACE)console.log('Rune setup',await page.evaluate(()=>{
         const a=u('ford-shield');return [s.selectedTile?.q,s.selectedTile?.r,s.currentCamp.id,s.aiActing,s._campaignInputLock,
@@ -260,7 +280,7 @@ try {
     assert.equal(await page.evaluate(()=>s.selectedUnit?.id),'ford-shield','rally fixture allows native Selection');
     await tap([0,-3]);
     await page.waitForFunction(()=>u('ford-shield').tile===gate([0,-3]));
-    if(process.env.IRIS_FORD_SHOTS)await page.screenshot({path:'.tmp-iris/ford-bind-net.png'});
+    if(process.env.IRIS_FORD_SHOTS)await page.screenshot({path:'.tmp-iris/ford-bind-flame.png'});
     assert.deepEqual(await page.evaluate(()=>{
         const unit=u('ford-shield');
         const speed=unit.getEffectiveSpeed(),effects=unit._campaignEffects;
@@ -268,28 +288,45 @@ try {
         const reduction=unit.getEffectiveSpeed()-speed;
         unit._campaignEffects=effects;
         return [unit.hp,reduction,s._ford.runes.has('-1,-3'),effects.some(e=>e.id==='ford-binding')];
-    }),[beforeRune,2,false,true]);
-    assert.deepEqual(await page.evaluate(()=>{
-        const ally=u('ford-veteran-west');return [ally.camp.id,ally.camp.flagUrl,s._ford.rallied.has(ally.id),
-            bindSpawned];
-    }),['crown','img/flags/aurelia-kingdom.svg',true,true]);
+    }),[beforeRune[0]-Math.round(beforeRune[1]*FORD_BINDING_HP_FRACTION),2,false,true]);
+    assert.equal(await page.evaluate(()=>bindSpawned),true,'the rune trap still springs');
     await idle();
-    await page.evaluate(()=>{
+    const blood=await page.evaluate(()=>{
         s._ford.round=10;
-        pose('adrian',[7,-1]);pose('marcus',[6,-2]);
+        for(const [target,spare] of [[[6,-2],[-1,-6]],[[6,-3],[0,-6]]]){
+            if(gate(target).unit)pose(gate(target).unit.id,spare);
+        }
+        pose('adrian',[7,-1]);pose('marcus',[6,-2]);pose('titus',[6,-3]);
+        for (const id of ['adrian','marcus','titus']) {const hero=u(id);hero.hp=hero.displayHp=hero.maxHp;}
+        const titus=u('titus'),half=titus.maxHp/2;
+        titus.applyDamage(half+1,{source:'effect',skipIrisBloodline:true,skipAura:true,ignoreShield:true});
+        const low=titus.hp;
+        titus.heal(1);
         const dock=gate([7,-2]);cam().pan(cam().home,{x:dock.x,y:dock.y,zoom:cam().home.zoom+.28},1);
         paint();
+        return [low,titus.hp,titus.maxHp];
     });
+    assert.deepEqual(blood,[blood[2]/2-1,blood[2]/2,blood[2]],'actual HP recovers to exactly half');
     assert.equal(await page.evaluate(()=>isMove('marcus',[7,-2])),true);
-    await tap('marcus');await tap([7,-2]);
+    await tap('marcus');await tap([7,-2]);await idle();
+    assert.equal(await page.evaluate(()=>s._ford.result),null,'two generals at the quay do not win');
+    assert.equal(await page.locator('.iris-theatre[data-scene="iris-ford-departure"]').count(),0);
+    assert.equal(await page.evaluate(()=>isMove('titus',[7,-3])),true);
+    await tap('titus');
+    const boardedAt=Date.now();
+    await tap([7,-3]);
+    assert.equal(await page.locator('#campaignResultOverlay.show,.iris-theatre-curtain').count(),0);
     let sawStory=false;
     await advance(page,()=>page.locator('#campaignResultOverlay.show').isVisible(),{inspect:async()=>{
         if(sawStory)return;
         sawStory=true;
+        assert.ok(Date.now()-boardedAt>=2400,'the boat departure waits for the closing battlefield shot');
         assert.equal(await page.locator('#campaignResultOverlay.show').count(),0);
         if(process.env.IRIS_FORD_SHOTS)await page.screenshot({path:'.tmp-iris/ford-departure-check.png'});
     }});
-    assert.equal(await page.locator('#campaignResultStars').textContent(),'★☆☆');
+    assert.equal(await page.locator('#campaignResultStars').textContent(),'★★☆');
+    assert.equal(await page.evaluate(()=>s._ford.result.healthyLeaders),true,
+        'the hidden star uses HP at the end, not the historical low');
     assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('bladesOfHex.campaign.irisBlood')||'{}').scenarioStars?.['iris-10']),undefined);
     await page.locator('#campaignRetryBtn').click();
     await idle();
@@ -298,7 +335,12 @@ try {
     await page.locator('#endTurnBtn').click();
     const confirm=page.getByRole('button',{name:'确认',exact:true}).first();
     if(await confirm.isVisible())await confirm.click({timeout:1200}).catch(()=>{});
+    await page.waitForFunction(()=>s.gameOver);
+    const timeoutAt=Date.now();
+    assert.ok(await page.locator('#endTurnBtn').isDisabled(),'no extra action while the battlefield holds');
+    assert.equal(await page.locator('.iris-theatre-curtain,#campaignResultOverlay.show').count(),0);
     await page.locator('#campaignResultOverlay.show').waitFor();
+    assert.ok(Date.now()-timeoutAt>=2200,'the timeout must not immediately cover the board');
     assert.match(await page.locator('#campaignResultText').textContent(),/未能及时抵达/);
     assert.equal(await page.evaluate(()=>s._ford.lastBarrageRound),0);
     await page.locator('#campaignRetryBtn').click();
@@ -338,7 +380,9 @@ try {
             const unit=u(id), apply=unit.applyDamage;
             unit.hp=unit.displayHp=unit.maxHp;
             unit.applyDamage=function(amount,options) {
-                if(options?.effect==='fordBarrage')fordTransportDamage.push([id,amount,this.maxHp]);
+                if(options?.effect==='fordBarrage')fordTransportDamage.push({
+                    id,amount,maxHp:this.maxHp,q:this.tile.q,r:this.tile.r,at:performance.now()
+                });
                 return apply.call(this,amount,options);
             };
             moveUnit(unit,gate([q,1]));
@@ -347,6 +391,7 @@ try {
         paint();
         return {escaped,afloat:afloat.map(([id])=>id)};
     });
+    await idle(); // Native embark may cross the immediate ambush trigger.
     await end();
     const afloatSalvo=await page.evaluate(async()=>{
         const {isPlayableBoardTile}=await actual('/rules/boardLayout.js');
@@ -363,8 +408,15 @@ try {
     assert.ok(targets.every(shot=>shot.water&&evacuation.afloat.includes(shot.unit)&&shot.unit!==evacuation.escaped));
     assert.ok(pursuit.every(shot=>shot.playable)&&pursuit.some(shot=>!shot.unit&&shot.water));
     assert.ok(afloatSalvo.plan.filter(shot=>shot.sector==='quay').every(shot=>shot.gun==='ford-mortar-4'));
-    assert.ok(afloatSalvo.damage.length>0&&afloatSalvo.damage.every(([id,amount,maxHp])=>
-        targets.some(shot=>shot.unit===id)&&amount<=Math.round(maxHp*.22)));
+    const blastDamage=afloatSalvo.damage;
+    assert.ok(blastDamage.some(hit=>blastDamage.some(center=>center.id!==hit.id&&Math.abs(center.at-hit.at)<20
+        &&areaDistance(center,[hit.q,hit.r])===1&&targets.some(shot=>shot.unit===center.id))),
+    'a real shell damages both its primary and an adjacent transport');
+    for(const hit of blastDamage) {
+        assert.ok(evacuation.afloat.includes(hit.id)&&pursuit.some(shot=>areaDistance(shot,[hit.q,hit.r])<=1));
+        const charged=blastDamage.filter(other=>other.id===hit.id).reduce((sum,other)=>sum+other.amount,0);
+        assert.ok(charged<=Math.round(hit.maxHp*FORD_HP_FRACTION),'overlapping blasts still respect the per-volley cap');
+    }
     assert.deepEqual(failures,[]);
     console.log('Native pointer route: allied fleet, two opening salvos, crossed rune, inclusive R10 escape, no-save retry, R10 expiry and bombardment of transports.');
 

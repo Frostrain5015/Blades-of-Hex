@@ -73,7 +73,7 @@ import { COMMANDER_CONFIG as COMMANDER_BALANCE_CONFIG } from '../rules/commander
 import { emit, on } from './eventBus.js';
 import { canAttack, getRelation, isFriendly, setRelation } from '../rules/diplomacy.js';
 import { getKmtLinkDamageBonus, getKmtLinkDefenseBonus, getKmtReinforceDeficit } from '../rules/kmtStronghold.js';
-import { canReinforceAtTile, computeHealGoldCost } from '../rules/healing.js';
+import { canReinforceAtTile, computeHealGoldCost, isFreeReinforcementAtTile } from '../rules/healing.js';
 import { campFromKey, getFactionKeys, getRoleCamp } from '../rules/diplomacy.js';
 import { isMechanicEnabled } from '../rules/mechanics.js';
 import { AIRDROP_LANDING_MS, AIRSTRIKE_FLIGHT, AIRSTRIKE_TARGET_PROGRESS, ATTACK_PRESENTATION, CARRIER_STRAFE_IMPACT_MS, classifyAttackPresentation, createAirdropPass, getDiveStrafeMuzzlePosition, isRangedCombatAttack } from '../rules/attackPresentation.js';
@@ -2192,8 +2192,9 @@ export function reinforceUnit(unit) {
 }
 
 function _reinforceUnit(unit) {
-    if (gameState.campaignMode && !isMechanicEnabled(gameState, 'reinforcement')) { notifyRule('本关尚未开放补员', 'info'); return; }
     if (!unit || !unit.tile) return;
+    const free=isFreeReinforcementAtTile(unit,gameState);
+    if (!free && gameState.campaignMode && !isMechanicEnabled(gameState, 'reinforcement')) { notifyRule('本关尚未开放补员', 'info'); return; }
     const tile = unit.tile;
     if (unit.camp !== gameState.currentCamp) { notifyRule('只能为己方单位补员', 'error'); return; }
     if (!canReinforceAtTile(unit, gameState)) {
@@ -2207,17 +2208,17 @@ function _reinforceUnit(unit) {
     const healAmt = Math.min(Math.floor(unit.maxHp * 0.50), getKmtReinforceDeficit(unit, gameState));
     if (healAmt <= 0) return;
     const costScale = getCulturalReinforceCostScale(gameState, tile, gameState.currentCamp);
-    const cost = getHistoricalCost(computeHealGoldCost(unit.config.cost, healAmt, unit.maxHp, costScale), gameState, unit.camp);
+    const cost = free ? 0 : getHistoricalCost(computeHealGoldCost(unit.config.cost, healAmt, unit.maxHp, costScale), gameState, unit.camp);
     const currentPlayerKey = _campKey(gameState.currentCamp);
     if (gameState.playerGold[currentPlayerKey] < cost) { notifyRule('资金不足', 'error'); return; }
 
     const actualHeal = unit.heal(healAmt, { allowReinforce: true });
-    if (actualHeal > 0 && costScale < 1) presentHistoricalPassive(tile.isVillage ? 'cpc' : 'kmt', tile);
+    if (!free && actualHeal > 0 && costScale < 1) presentHistoricalPassive(tile.isVillage ? 'cpc' : 'kmt', tile);
     if (actualHeal <= 0) { notifyRule('该单位当前无法通过补员恢复生命', 'error'); return; }
     gameState.playerGold[currentPlayerKey] -= cost;
     tile._reinforcedThisTurn = true;
-    spawnReinforceEffect(tile.x, tile.y, actualHeal);
-    logMessage(`补充兵员：${unit.config.name} +${actualHeal}HP，-$${cost}`);
+    spawnReinforceEffect(tile.x, tile.y, actualHeal, {paid:!free});
+    logMessage(`补充兵员：${unit.config.name} +${actualHeal}HP${free ? '' : '，-$'+cost}`);
     recalcAllFlankingMorale();
     updateUI();
     broadcastAction('reinforce', { unitId: unit.id, healAmt: actualHeal, cost, x: tile.x, y: tile.y });

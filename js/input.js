@@ -44,7 +44,7 @@ import { isPlayableBoardTile, isPointInBoardHex } from '../rules/boardLayout.js'
 import { RECRUITMENT_OPTIONS, getUniqueRecruitmentOption } from './recruitmentUi.js';
 import { areCommanderMechanicsSuppressed, getTransportBaseDefense } from '../rules/movement.js';
 import { isCoastalLandTile, canRepairShipAtPort } from '../rules/naval.js';
-import { canReinforceAtTile, computeHealGoldCost } from '../rules/healing.js';
+import { canReinforceAtTile, computeHealGoldCost, isFreeReinforcementAtTile } from '../rules/healing.js';
 import { canSwitchRiverGate, getRiverGate, getRiverGateOpenLane } from '../rules/riverGate.js';
 import { getSpecialization, getSpecializationOptions, getUnitBaseType, getUnitDisplayName, getAttackRangeCap, getMinimumAttackRange, resolveUnitRankProfile, UNBRANCHED_UNIT_REWARDS } from '../rules/units.js';
 import { getAntiAirReduction, getFieldFortification } from '../rules/antiAir.js';
@@ -331,6 +331,7 @@ function _canReinforceUnit(unit) {
 
 function _getReinforcementAction(unit) {
     if (!unit || !_isLocalActionCamp(unit.camp) || !canReinforceAtTile(unit, gameState)) return null;
+    const free=isFreeReinforcementAtTile(unit,gameState);
 
     if (unit.tile._reinforcedThisTurn) {
         return {
@@ -342,6 +343,7 @@ function _getReinforcementAction(unit) {
             label: '本回合已补员',
             canUse: false,
             reason: '该地块本回合已补员',
+            free,
             theme: 'reinforce'
         };
     }
@@ -356,12 +358,13 @@ function _getReinforcementAction(unit) {
             label: '无需补员',
             canUse: false,
             reason: '生命值已满',
+            free,
             theme: 'reinforce'
         };
     }
 
     const healAmt = Math.min(Math.floor(unit.maxHp * 0.50), deficit);
-    const cost = getHistoricalCost(computeHealGoldCost(unit.config.cost, healAmt, unit.maxHp, getCulturalReinforceCostScale(gameState, unit.tile, unit.camp)), gameState, unit.camp);
+    const cost = free ? 0 : getHistoricalCost(computeHealGoldCost(unit.config.cost, healAmt, unit.maxHp, getCulturalReinforceCostScale(gameState, unit.tile, unit.camp)), gameState, unit.camp);
     const campKey = _campKeyInput(unit.camp);
     const hasGold = !!campKey && (gameState.playerGold[campKey] || 0) >= cost;
     return {
@@ -371,7 +374,8 @@ function _getReinforcementAction(unit) {
         unitId: unit.id,
         icon: '📯',
         goldCost: cost,
-        label: `🪙 补充兵员 $${cost}`,
+        free,
+        label: free ? '免费补充兵员' : `🪙 补充兵员 $${cost}`,
         canUse: _canReinforceUnit(unit) && hasGold,
         reason: hasGold ? '' : '金币不足',
         theme: 'reinforce'
@@ -2200,7 +2204,7 @@ function _describeBoardAction(action) {
         desc = '选择3格内的敌方单位后自爆，对目标造成伤害。';
     } else if (action.kind === 'reinforce') {
         kicker = '单位操作';
-        desc = '在城市或村庄消耗金币补充兵员，最多恢复至满生命。';
+        desc = action.free ? '战地医院每回合可免费补员一次，恢复至多 50% 最大生命。' : '在城市或村庄消耗金币补充兵员，最多恢复至满生命。';
     } else if (action.kind === 'chooseSpecialization') {
         kicker = '兵种专精';
         desc = '打开专精选择，比较分支面板与独特被动。选择后不可逆。';
