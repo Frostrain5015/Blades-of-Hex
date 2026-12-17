@@ -135,7 +135,9 @@ export function createDrillFlow(state, api, objectives) {
         stopBattleBGM();
         status('center','completed');
         if (!field.westLost) status('west','completed');
-        await delay(CAMPAIGN_RESULT_BOARD_HOLD_MS,signal);
+        api.showFinalObjectiveCompletion?.();
+        try { await delay(CAMPAIGN_RESULT_BOARD_HOLD_MS,signal); }
+        finally { if (!signal.aborted) api.hideFinalObjectiveCompletion?.(); }
         if (signal.aborted) return;
         const curtain = typeof document === 'undefined' ? null : createTheatreCurtain(signal);
         try {

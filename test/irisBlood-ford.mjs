@@ -16,7 +16,12 @@ async function advance(page,ready,{touch=false,inspect}={}) {
     while(!await ready()) {
         if(Date.now()>timeout)throw Error('Campaign interaction did not settle');
         const stage=page.locator('.iris-theatre');
-        if(await stage.count())await inspect?.(stage.first());
+        if(inspect&&await stage.count()) {
+            // A full-screen frame may mount under black before it has a beat.
+            // Let the ordering probe see that beat before the skip button can fire.
+            if(!await stage.first().getAttribute('data-cut')) { await page.waitForTimeout(140); continue; }
+            await inspect(stage.first());
+        }
         const skip=stage.locator('.skip').first(),next=stage.locator('.next').first();
         const button=await skip.isVisible()?skip:await next.isVisible()?next:null;
         if(button)await (touch?button.tap({timeout:1300}):button.click({timeout:1300})).catch(()=>{});
@@ -316,14 +321,37 @@ try {
     const boardedAt=Date.now();
     await tap([7,-3]);
     assert.equal(await page.locator('#campaignResultOverlay.show,.iris-theatre-curtain').count(),0);
-    let sawStory=false;
-    await advance(page,()=>page.locator('#campaignResultOverlay.show').isVisible(),{inspect:async()=>{
-        if(sawStory)return;
-        sawStory=true;
-        assert.ok(Date.now()-boardedAt>=2400,'the boat departure waits for the closing battlefield shot');
+    const epilogueCuts=new Set();
+    const beforeEpilogue=await page.evaluate(()=>['adrian','marcus','titus','nia'].map(id=>{
+        const a=u(id);return [id,a.tile.q,a.tile.r,a.hp,a.camp.id];
+    }));
+    await advance(page,()=>page.locator('#campaignResultOverlay.show').isVisible(),{inspect:async stage=>{
+        const cut=await stage.getAttribute('data-cut');
+        if(!cut||epilogueCuts.has(cut))return;
+        epilogueCuts.add(cut);
         assert.equal(await page.locator('#campaignResultOverlay.show').count(),0);
-        if(process.env.IRIS_FORD_SHOTS)await page.screenshot({path:'.tmp-iris/ford-departure-check.png'});
+        if(cut==='ford-quay-arrival') {
+            assert.ok(Date.now()-boardedAt>=2400,'the victory objective stays on the board before the farewell');
+            assert.equal(await stage.getAttribute('data-scene'),'battle');
+            assert.equal(await stage.locator('.stage-art').count(),0);
+            assert.ok(await page.locator('#gameCanvas').isVisible());
+            if(process.env.IRIS_FORD_SHOTS)await page.screenshot({path:'.tmp-iris/ford-quay-check.png'});
+        }
+        if(cut==='ford-quay-cut-rope') {
+            assert.ok(epilogueCuts.has('ford-quay-oath-medal'));
+            assert.equal(await stage.getAttribute('data-scene'),'battle');
+            assert.ok(await stage.locator('.dialogue').isHidden(), 'the board shows the break without a duplicate text beat');
+        }
+        if(cut==='ford-river-silence') {
+            assert.ok(epilogueCuts.has('ford-quay-cut-rope')&&epilogueCuts.has('ford-quay-stairs'));
+            assert.equal(await stage.getAttribute('data-scene'),'iris-ford-departure');
+            assert.deepEqual(await page.evaluate(()=>['adrian','marcus','titus','nia'].map(id=>{
+                const a=u(id);return [id,a.tile.q,a.tile.r,a.hp,a.camp.id];
+            })),beforeEpilogue,'the cinematic does not alter combatants, their faction or the health snapshot');
+            if(process.env.IRIS_FORD_SHOTS)await page.screenshot({path:'.tmp-iris/ford-departure-check.png'});
+        }
     }});
+    assert.ok(epilogueCuts.has('ford-quay-arrival')&&epilogueCuts.has('ford-river-silence'));
     assert.equal(await page.locator('#campaignResultStars').textContent(),'★★☆');
     assert.equal(await page.evaluate(()=>s._ford.result.healthyLeaders),true,
         'the hidden star uses HP at the end, not the historical low');

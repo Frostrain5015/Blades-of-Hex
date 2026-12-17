@@ -251,6 +251,7 @@ export function createFinaleFlow(state,api) {
                 const dawn=stageDawn(camera,reduced,closingSignal);
                 // The combat death is authoritative even though its epilogue
                 // keeps a presentation-only emblem on the defeated tile.
+                api.showFinalObjectiveCompletion?.();
                 const boardBegan=performance.now();
                 const surrendering=surrenderPalace();
                 stopBattleBGM();
@@ -258,6 +259,9 @@ export function createFinaleFlow(state,api) {
                 void dawn(.18,2400);
                 if (!reduced) await animate(550,t=>camera.pan(from,camera.home,t/550),closingSignal);
                 if (!closing()) return;
+                await delay(Math.max(0,CAMPAIGN_RESULT_BOARD_HOLD_MS-(performance.now()-boardBegan)),closingSignal);
+                if (!closing()) return;
+                api.hideFinalObjectiveCompletion?.();
                 camera.reset();
                 const beats=palaceSurrender.beats.map(beat => beat.cut==='palace-surrender' && !surrendering
                     ? {...beat,text:'王室各处哨岗都已放下武器，向阿德里安投降。'} : beat);
@@ -287,7 +291,7 @@ export function createFinaleFlow(state,api) {
                 }},closingSignal);
                 if (!closing()) return;
                 // Let the last line land over the full board before fading out.
-                await delay(Math.max(950,CAMPAIGN_RESULT_BOARD_HOLD_MS-(performance.now()-boardBegan)),closingSignal);
+                await delay(950,closingSignal);
                 if (!closing()) return;
                 const sharedCurtain = createTheatreCurtain(closingSignal);
                 try {

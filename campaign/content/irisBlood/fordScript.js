@@ -51,32 +51,36 @@ export const fordLines = {
     ]
 };
 
-export function fordDeparture({ cutoff }) {
-    const goodbye = [
-        { name: '马库斯', direction: '（反手攥住提图斯的胳膊往船上拽）', text: '你先上！抓紧舷板，我垫后！' },
-        { name: '提图斯', direction: '（抵住石阶，反手把马库斯推上船帮）', text: '百夫长，缆绳缠在桩上，船上砍不断——得有人留在岸上拦住石阶！' },
-        { name: '马库斯', text: '提图斯！你连左手都使不上劲，拿什么拦骑兵？！给我上来！' },
-        { name: '提图斯', direction: '（笑了一下，像在操场那回一样）', text: '传令用腿，百夫长……可这一回，我不想再跑了。', quiet: true },
-        { text: '（他把一枚沾着血和江水的【鸢尾花誓章】死死按进马库斯掌心。第二枚朱印早已被水泡淡，只剩半圈残痕。）' },
-        { name: '提图斯', direction: '（退后半步，举刀劈断最后一根缆绳）', text: '当初出王都那夜，您让我走在前头。……这回，换我替您守着后头。', quiet: true },
-        { name: '提图斯', text: '把陛下带去佩特拉！——「奥雷利亚亦不负于我」，这半句，您替我们讨回来！' },
-        { name: '马库斯', direction: '（船身骤然离岸，被妮娅死死拉住）', text: '提图斯——！！' },
-        { text: '岸上的紫骑潮水般合围过来。提图斯没有回头，握紧残剑，迎着马队踏上了石阶。', departed: ['提图斯'] },
-        { wide: true, text: '撤离船滑过河弯，江水被两岸火光映得通红。马库斯低头看着掌心那枚冰凉的誓章，很久没有松开手。' }
-    ];
+export function fordQuayFarewell({ cutoff }) {
     return {
-        scene: 'iris-ford-departure', title: '离岸', subtitle: '伊瑟渡 · 货运码头',
-        beats: [
-            {
-                name: '妮娅', portrait: '妮娅',
-                text: '陛下已经进舱了！水太浅，船随时要搁浅——马库斯，最后一根缆绳在这儿，快上来！'
-            },
-            {
-                text: (cutoff
-                    ? '前锋虽已击退，西岸的紫骑仍像潮水般漫过坡顶。'
-                    : '西岸的紫骑已经漫过坡顶，马蹄声震得码头木桩直颤。') + '船身被激流撞得连磕了两下石阶。'
-            },
-            ...goodbye
+        title:'货运码头', scene:'battle', beats:[
+            {cut:'ford-quay-arrival',name:'妮娅',portrait:'妮娅',
+                text:'陛下已经进舱了！水太浅，船随时要搁浅——马库斯，最后一根缆绳在这儿，快上来！'},
+            {cut:'ford-quay-pressure',text:cutoff
+                ? '前锋虽已击退，西岸的紫骑仍像潮水般漫过坡顶。'
+                : '西岸的紫骑已经漫过坡顶，马蹄声震得码头木桩直颤。'},
+            {cut:'ford-quay-reach',name:'马库斯',text:'你先上！抓紧舷板，我垫后！'},
+            {cut:'ford-quay-refusal',name:'提图斯',text:'百夫长，缆绳缠在桩上，船上砍不断——得有人留在岸上拦住石阶！'},
+            {cut:'ford-quay-pull',name:'马库斯',text:'提图斯！你连左手都使不上劲，拿什么拦骑兵？！给我上来！'},
+            {cut:'ford-quay-stay',name:'提图斯',direction:'（笑了一下，像在操场那回一样）',
+                text:'传令用腿，百夫长……可这一回，我不想再跑了。',quiet:true},
+            {cut:'ford-quay-oath-medal',text:'（他把沾着血和江水的【鸢尾花誓章】按进马库斯掌心。第二枚朱印早已被水泡淡，只剩半圈残痕。）'},
+            {cut:'ford-quay-goodbye',name:'提图斯',
+                text:'当初出王都那夜，您让我走在前头。……这回，换我替您守着后头。',quiet:true},
+            {cut:'ford-quay-cut-rope',silent:true},
+            {cut:'ford-quay-oath',name:'提图斯',text:'把陛下带去佩特拉！——「奥雷利亚亦不负于我」，这半句，您替我们讨回来！'},
+            {cut:'ford-quay-call',name:'马库斯',text:'提图斯——！！'},
+            {cut:'ford-quay-stairs',text:'提图斯没有回头，握紧残剑，迎着马队踏上了石阶。',departed:['提图斯']}
+        ]
+    };
+}
+
+export function fordDeparture() {
+    return {
+        scene:'iris-ford-departure', title:'离岸', subtitle:'伊瑟渡 · 货运码头',
+        beats:[
+            {cut:'ford-river-silence',wide:true,
+                text:'撤离船滑过河弯，江水被两岸火光映得通红。马库斯低头看着掌心那枚冰凉的誓章，很久没有松开手。'}
         ]
     };
 }

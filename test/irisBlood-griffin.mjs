@@ -392,6 +392,11 @@ try {
         [false,0,false,false,false],'a dead Varo must not recall or enter recharge on the last turn');
     assert.equal(await page.evaluate(()=>g.s.gameOver),false);
     await page.evaluate(()=>g.gl.updateDistrictColor(g.gate.sites.outwork,g.s.factions.crown));
+    // Varo spoke on falling earlier. On recapture, continue with the litter
+    // rather than replaying his lines or going directly to the illustration.
+    await scene('battle').waitFor();
+    assert.equal(await scene('battle').getAttribute('data-cut'),'steps');
+    await next();
     await scene('griffin-steps').locator('.skip').click();
     await scene('griffin-crossing').locator('[data-route="south"]').click();
     await page.locator('#campaignResultOverlay.show').waitFor();

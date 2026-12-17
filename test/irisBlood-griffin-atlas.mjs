@@ -219,6 +219,8 @@ try {
         boss.applyDamage(boss.hp+boss.activeShield+1,{source:'true',attacker:marcus});
         return [sites.outwork.camp.id,sites.barracks.camp.id];
     }),['crown','guard']);
+    for(const cut of ['varo-fallen-1','varo-fallen-2','steps'])
+        await released.locator('.iris-theatre[data-scene="battle"][data-cut="'+cut+'"] .next').click();
     await released.locator('.iris-theatre[data-scene="griffin-steps"] .skip').click();
     await released.locator('.iris-theatre[data-scene="griffin-crossing"] [data-route="south"]').click();
     await released.locator('#campaignResultOverlay.show').waitFor();

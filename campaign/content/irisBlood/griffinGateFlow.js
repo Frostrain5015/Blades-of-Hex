@@ -68,7 +68,7 @@ function recallVaro(state,boss,destination) {
 export function createGriffinGateFlow(state,api) {
     const sequence=createSequence(state), {signal}=sequence;
     let stage,clock,camera,fx,stopRoyal,unbind,active=false,failed=false,closing=false,visible=false;
-    let bossDefeated=false,queuedCheck=false,reprisalRound=null,defeatScene;
+    let bossDefeated=false,varoHeard=false,queuedCheck=false,reprisalRound=null,defeatScene;
     const fallenLeaders=new Map();
     const anchors=new Map();
     const wardCaptives=new Set();
@@ -631,7 +631,9 @@ export function createGriffinGateFlow(state,api) {
                     const speak=sayOnce('varoFallen');
                     if(speak)sequence.run(async s=>{
                         if(!quiet())await delay(240,s);
+                        if(!fighting())return;
                         await speak(s);
+                        varoHeard=true;
                     });
                 }
                 return;
@@ -643,8 +645,11 @@ export function createGriffinGateFlow(state,api) {
             if(state.objectiveStates.relief==='active')status('relief','failed');
             sequence.run(async()=>{
                 stopBattleBGM();
+                api.showFinalObjectiveCompletion?.();
                 await delay(CAMPAIGN_RESULT_BOARD_HOLD_MS,signal);
                 if(signal.aborted)return;
+                api.hideFinalObjectiveCompletion?.();
+                clearselection();
                 await playGriffinEnding(signal, route=>{
                     if(!live() || !isGriffinRoute(route))return;
                     stage.route=route;
@@ -655,7 +660,8 @@ export function createGriffinGateFlow(state,api) {
                             previous||state.campaignVariables[GRIFFIN_ROUTE_VARIABLE],route);
                     }
                     api.win(route==='north'?'狮鹫门已接管。下关从内城岗哨入城。':'狮鹫门已接管。下关从海关码头的破口入城。',{saveProgress,boardHeld:true});
-                });
+                },{camera,sites:stage.sites,bridge:stage.bridge,fallen:stage.boss.tile,
+                    marcus:troops(crown()).find(u=>u.id==='marcus')?.tile,varoHeard,reduced:quiet()});
             });
         });
     }

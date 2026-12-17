@@ -48,10 +48,15 @@ export const griffinScenes = {
             { cut:'stand', name:'瓦罗', text:'我还在一步，狮鹫门便不算开。要去王宫，你只能从这儿过去。' }
         ]
     },
+    boardClosing: {
+        scene: 'battle', title: '狮鹫门 · 破晓',
+        beats: [
+            { cut:'steps', wide:true, text:'天亮了。主闸缓缓升起，几名卸甲的近卫抬着担架走出兵营，停在石阶前。' },
+        ]
+    },
     closing: {
         scene: 'griffin-steps', title: '门楼下', subtitle: '狮鹫门 · 破晓',
         beats: [
-            { cut:'steps', wide:true, text:'天亮了。主闸缓缓升起，几名卸甲的近卫抬着担架走出兵营，停在石阶前。' },
             { cut:'glance', text:'（马库斯走过去，在他身旁跪下。瓦罗胸甲碎裂，目光仍停在洞开的城门上。）' },
             { cut:'street', name:'瓦罗', text:'外头……怎么这么安静？', quiet:true },
             { cut:'order-kept', name:'马库斯', text:'城里没起火。我说话算话。', quiet:true },

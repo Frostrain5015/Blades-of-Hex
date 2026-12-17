@@ -402,12 +402,31 @@ export function createCampaignObjectives(state) {
 
     function finish() {
         endOpening();
-        close(true);
         pending = null;
         finished = true;
+        clearTimeout(timer);
+        timer = null;
+        changes.clear();
+        notices.length = 0;
+        close(true);
+        delete pill.dataset.notice;
+        seal.querySelector('.mission-mark')?.remove();
+        pill.hidden = true;
+        pill.classList.remove('show');
         pill.classList.add('is-result');
-        render();
     }
 
-    return { start, stop, finish, change, refresh };
+    // The victory shot takes precedence over the normal five-second notice
+    // queue. Recreate the native glyph so its stroke actually draws now.
+    function showFinalCompletion() {
+        if (!scenario) return;
+        const last = [...history.values()].reverse().find(({ task, status }) =>
+            task.main !== false && status === 'completed');
+        finish();
+        if (!last) return;
+        notices.push([last.id, 'completed']);
+        renderPill();
+    }
+
+    return { start, stop, finish, showFinalCompletion, change, refresh };
 }

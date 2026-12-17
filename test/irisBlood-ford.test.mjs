@@ -5,6 +5,7 @@ import { fordTimeLeft, fordExpired, fordStars, fordCappedDamage, fordBarrageDela
 import { getPlayableBoardCoordinates } from '../rules/boardLayout.js';
 import { FORD_INTERCEPT, FORD_VANGUARD } from '../campaign/content/irisBlood/fordMap.js';
 import { TERRAIN_CONFIG } from '../rules/terrain.js';
+import { fordDeparture, fordQuayFarewell } from '../campaign/content/irisBlood/fordScript.js';
 import { hexDistance, HEX_NEIGHBORS } from '../rules/hex.js';
 
 const k=({q,r})=>q+','+r;
@@ -167,4 +168,14 @@ test('nearby scene shells prefer empty blast rings over extra hits on packed tro
     assert.equal(plan.filter(shot=>shot.unit===target).length,1);
     assert.ok(plan.filter(shot=>!shot.unit).every(shot=>hexDistance(shot.tile,tile)===2),
         'all scenic shots remain near the fight without accidentally splashing it');
+});
+
+test('Titus makes his last choice on the board; the illustration is only the river coda',()=>{
+    const board=fordQuayFarewell({cutoff:true}),departure=fordDeparture();
+    assert.equal(board.scene,'battle');
+    assert.equal(board.beats.find(beat=>beat.cut==='ford-quay-cut-rope').silent,true);
+    assert.equal(board.beats.filter(beat=>beat.text?.includes('誓章')).length,1);
+    assert.deepEqual(board.beats.at(-1).departed,['提图斯']);
+    assert.deepEqual(departure.beats.map(beat=>beat.cut),['ford-river-silence']);
+    assert.equal(departure.scene,'iris-ford-departure');
 });

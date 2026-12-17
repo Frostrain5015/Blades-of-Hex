@@ -20,6 +20,7 @@ import { enableRoyal } from './royal.js';
 import { petraSplashTiles } from './griffinPetraSalvo.js';
 import { playFordBattery, preloadFordBattery } from './griffinPetraSalvoFx.js';
 import { fordDawn, fordDeparture, fordLines } from './fordScript.js';
+import { playFordQuayFarewell } from './fordDepartureFx.js';
 import { FORD_SITES, FORD_INTERCEPT, FORD_INTERCEPT_APPROACH, FORD_BINDING_HP_FRACTION, FORD_VANGUARD, FORD_REQUIRED, FORD_LEADERS,
     FORD_MORTARS, FORD_WEST_WAVES, FORD_WIN_ROUND } from './fordMap.js';
 import { fordCappedDamage, fordExpired, fordTimeLeft, fordBarrageDelay, FORD_SHELL_POWER, FORD_SPLASH_POWER, fordLeaderAboveHalf, planFordSalvo } from './fordRules.js';
@@ -328,11 +329,22 @@ export function createFordFlow(state,api,objectives) {
         sequence.run(async()=>{
             if(signal.aborted||state.gameOver)return;
             if(!victory){api.fail(reason);return;}
-            await delay(CAMPAIGN_RESULT_BOARD_HOLD_MS,signal);
+            api.showFinalObjectiveCompletion?.();
+            try { await delay(CAMPAIGN_RESULT_BOARD_HOLD_MS,signal); }
+            finally { api.hideFinalObjectiveCompletion?.(); }
             if(signal.aborted||state.gameOver)return;
+            if(typeof document==='undefined') { api.win('',{boardHeld:true}); return; }
+            // The final move can leave a hover inspection open after its
+            // onUnitMoved callback. Do not carry it into the quay close-up.
+            state.hoveredTile=null;
+            clearselection();updateUI();
             const curtain=createTheatreCurtain(signal);
             try {
-                await playTheatre({...fordDeparture(field.result),signal,sharedCurtain:curtain});
+                await playFordQuayFarewell({camera,signal,reduced:quiet(),cutoff:field.result.cutoff,
+                    dock:site(FORD_SITES.dock),harbor:site(FORD_SITES.harbor),
+                    titus:find('titus')?.tile,marcus:find('marcus')?.tile,curtain});
+                if(signal.aborted||state.gameOver)return;
+                await playTheatre({...fordDeparture(),signal,sharedCurtain:curtain});
                 if(!signal.aborted) {api.win('',{boardHeld:true}); await curtain.fade(0);}
             } finally {curtain.uncover();}
         });

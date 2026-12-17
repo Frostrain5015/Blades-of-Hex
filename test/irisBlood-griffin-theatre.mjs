@@ -178,8 +178,42 @@ try {
             people.map(node=>[node.dataset.name,node.dataset.slot])),[['瓦罗','right'],['马库斯','left']]);
         await read('breach');
         await ready();
+        await page.evaluate(()=>{
+            window.openingMoves.length=0;
+            window.finalMarks=[];
+            const pill=document.getElementById('campaignObjectiveHud');
+            const observe=new MutationObserver(()=>{
+                const done=pill.classList.contains('is-result') && !!pill.querySelector('.mission-mark');
+                if(done!==Boolean(finalMarks.length%2))finalMarks.push(performance.now());
+            });
+            observe.observe(pill,{childList:true,subtree:true,attributes:true});
+        });
         await advance();
+        const tick=page.locator('#campaignObjectiveHud.is-result[data-notice="completed"] .mission-mark');
+        await tick.waitFor();
+        assert.equal(await theatre.count(),0);
+        assert.equal(await page.locator('#campaignObjectiveTitle').textContent(),'击败瓦罗的近卫军');
+        for(const cut of ['varo-fallen-1','varo-fallen-2','steps']) {
+            const line=page.locator('.iris-theatre[data-scene="battle"][data-cut="'+cut+'"]');
+            await line.waitFor();
+            assert.equal(await tick.count(),0);
+            assert.equal(await line.locator('.stage-art').count(),0);
+            assert.equal(await page.locator('#campaignResultOverlay.show').count(),0);
+            assert.ok(await page.evaluate(()=>state._campaignInputLock && !state._griffinGate.route));
+            await line.locator('.next').click();
+        }
         await scene('griffin-steps');
+        assert.equal(await theatre.getAttribute('data-cut'),'glance','steps narration is not repeated over the artwork');
+        const timing=await page.evaluate(()=>{
+            const {sites,boss}=state._griffinGate;
+            return {
+                hold:finalMarks[1]-finalMarks[0], moves:openingMoves.map(m=>m.to.x),
+                places:[boss.tile.x,sites.barracks.x,sites.outwork.x]
+            };
+        });
+        assert.ok(timing.hold>=2490,JSON.stringify(timing));
+        assert.deepEqual(reduced?timing.moves:[timing.moves[0],...timing.moves.slice(-2)],
+            reduced?[]:timing.places,'the wounded Varo, barracks and gate are real board locations');
 
         await page.evaluate(()=>{
             window.flashes=[];

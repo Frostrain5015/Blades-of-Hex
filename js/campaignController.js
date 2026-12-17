@@ -320,7 +320,6 @@ export function createCampaignController({ onRetry, onReturn }) {
         gameState.gameOver = true;
         gameState.tutorialMode = false;
         hideGuidance();
-        objectives.finish();
         const res = activeScenario.calculateResult(victory, api);
         finalizeMatchRecording(gameState, {
             winnerCampKey: victory ? (gameState.localPlayerCampKey || 'player1') : null,
@@ -336,10 +335,15 @@ export function createCampaignController({ onRetry, onReturn }) {
         updateUI();
         const present = () => {
             resultTimer = null;
+            objectives.finish();
             presentResult(victory, reason, res, { returnToLobby, reducedMotion });
         };
         if (boardHeld) present();
-        else resultTimer = setTimeout(present, CAMPAIGN_RESULT_BOARD_HOLD_MS);
+        else {
+            if (victory) objectives.showFinalCompletion();
+            else objectives.finish();
+            resultTimer = setTimeout(present, CAMPAIGN_RESULT_BOARD_HOLD_MS);
+        }
     }
 
     function presentResult(victory, reason, res, { returnToLobby, reducedMotion }) {
@@ -386,6 +390,8 @@ export function createCampaignController({ onRetry, onReturn }) {
             } else showStep(action, opts);
         },
         refreshObjectives: objectives.refresh,
+        showFinalObjectiveCompletion: objectives.showFinalCompletion,
+        hideFinalObjectiveCompletion: objectives.finish,
         setObjectiveStatus,
         hideGuidance,
         showHint,
