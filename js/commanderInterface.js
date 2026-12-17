@@ -112,7 +112,7 @@ function _helpers(cmdId) {
 
 // ---- 回合钩子 ----
 
-export function triggerCommanderTurnStart(gameState, camp) {
+export function triggerCommanderTurnStart(gameState, camp, soulRites) {
   const campKey = campToKey(camp);
   const seen = new Set();
   for (const tile of gameState.tiles) {
@@ -125,6 +125,7 @@ export function triggerCommanderTurnStart(gameState, camp) {
     if (cmd && cmd.onTurnStart) {
       const h = _helpers(cid);
       h.campKey = campKey;
+      h.soulRites = soulRites;
       h.addGold = (amount) => { gameState.playerGold[campKey] += amount; };
       h.triggerCommanderOnKill = triggerCommanderOnKill;
       cmd.onTurnStart(gameState, camp, h);

@@ -37,7 +37,8 @@ try {
             const {hexDistance}=await import('/rules/hex.js');
             const at=(q,r)=>s.tileMap.get(q+','+r), find=id=>s.tiles.find(t=>t.unit?.id===id)?.unit;
             const boss=find('severus'), marcus=find('marcus');
-            const starts=[],hits=[];
+            const starts=[],hits=[],raidWindups=[];
+            on('fx:commanderImpact',cue=>{if(cue.kind==='regent')raidWindups.push({...cue,hidden:!!boss._campaignHidden});});
             on('match:regentRaid',e=>starts.push({...e,time:performance.now()}));
             on('match:unitHpChanged',e=>{if(e.effect==='regentRupture')hits.push([e.unit.id,performance.now(),e.oldHp-e.newHp]);});
             setPhase(boss,phase);
@@ -79,7 +80,7 @@ try {
                         broken:!isBoardWallBetween(s,first.a,first.b),intact:isBoardWallBetween(s,latter.a,latter.b),
                         initial,now:[pixel(first),pixel(latter)]}};
             }
-            window.R={s,find,boss,marcus,starts,hits,at,prepare,report,
+            window.R={s,find,boss,marcus,starts,hits,raidWindups,at,prepare,report,
                 hit:n=>boss.applyDamage(n,{source:'true',attacker:marcus})};
         },phase);
     };
@@ -110,6 +111,10 @@ try {
             await p.screenshot({path:'.tmp-iris/regent-rupture-live.png'});
         }
         await settle();
+        const raidTiming=await p.evaluate(()=>({arrival:R.starts.at(-1),charge:R.raidWindups.at(-1),count:R.raidWindups.length,hits:R.report().hits}));
+        assert.equal(raidTiming.count,i+1);
+        assert.ok(!raidTiming.charge.hidden && raidTiming.charge.at>=raidTiming.arrival.time);
+        assert.ok(raidTiming.hits[0][1]>=raidTiming.charge.releaseAt-8);
         const result=await p.evaluate(()=>R.report());
         assert.deepEqual([result.camp,result.at,result.occupant,result.outside],['guard',point,0,200]);
         assert.ok([result.friendly,result.enemy].every(hp=>hp>110 && hp<142),JSON.stringify(result));
@@ -154,8 +159,7 @@ try {
     assert.ok(await p.evaluate(()=>R.regular.every(u=>u.camp.id==='guard' && u.hp>=164 && u.hp<179)));
     assert.equal(await p.evaluate(()=>R.regularHits.filter(id=>id==='regular-overlap').length),1);
 
-    // P2 -> P3: the real phase change, not a direct phase fixture, lands the
-    // area hit before the established interlude, without a second local shock.
+    // P2 -> P3: the board must remain untouched until the interlude closes.
     await p.emulateMedia({reducedMotion:'no-preference'});
     await open(2);
     const {delayMs,removed,loaded}=await p.evaluate(async()=>{
@@ -176,8 +180,11 @@ try {
         }
         const outside=R.s.tiles.find(t=>!t.unit && !area.includes(t) && hexDistance(t,throne)===3);
         fixture.push(new Unit('infantry',guard,outside,false,'entry-outside'));
-        R.entry={fixture,events:[],throne,wallCount:R.s._palacePartitions.walls.length,
+        R.entry={fixture,events:[],windup:[],throne,wallCount:R.s._palacePartitions.walls.length,
             wallChange:palaceWallsInArea(R.s._palacePartitions,area).length,outsideHp:fixture.at(-1).hp};
+        on('fx:commanderImpact',e=>{if(e.kind==='regent')R.entry.windup.push({...e,
+            hidden:!!R.boss._campaignHidden,atThrone:R.boss.tile===throne,
+            theatre:!!document.querySelector('.iris-theatre[data-scene="throne"]')});});
         // The event runs on the strike callback, while the board is still
         // visible. The caster time and delayed theatre are separately tested.
         on('match:unitHpChanged',e=>{
@@ -195,15 +202,28 @@ try {
     });
     assert.ok(removed>0);
     assert.deepEqual(loaded,[1,false]);
+    const interlude=p.locator('.iris-theatre[data-scene="throne"]');
+    await interlude.waitFor();
+    await p.waitForTimeout(800);
+    assert.deepEqual(await p.evaluate(()=>[
+        R.entry.events.length,R.entry.windup.length,R.entry.fixture.slice(0,4).map(u=>u.hp),
+        R.entry.fixture[2].activeShield,R.entry.wallCount-R.s._palacePartitions.walls.length
+    ]),[0,0,[230,230,230,230],140,0],'no hits, shield loss or wall break during the interlude');
+    await interlude.locator('.skip').click();
     await p.waitForFunction(()=>R.entry.events.some(e=>e.id==='entry-hit-0'));
     if(process.env.IRIS_REGENT_RUPTURE_SHOT)await p.screenshot({path:'.tmp-iris/regent-phase-three-entry.png'});
-    await p.locator('.iris-theatre[data-scene="throne"]').waitFor();
+    await settle();
     const entry=await p.evaluate(()=>({
-        hp:R.entry.fixture.map(u=>u.hp), shield:R.entry.fixture[2].activeShield, events:R.entry.events,
+        hp:R.entry.fixture.map(u=>u.hp), shield:R.entry.fixture[2].activeShield, events:R.entry.events, windup:R.entry.windup,
         walls:R.entry.wallCount-R.s._palacePartitions.walls.length, before:R.boss._deferImpactFxUntil,
         outsideHp:R.entry.outsideHp, transferStarted:R.entry.transferStarted
     }));
     assert.ok(delayMs>0 && entry.transferStarted>=entry.before && entry.events.length>=3,JSON.stringify(entry));
+    assert.equal(entry.windup.length,1);
+    const [charge]=entry.windup;
+    assert.ok(charge.atThrone && !charge.hidden && !charge.theatre);
+    assert.equal(charge.releaseAt-charge.readyAt,130);
+    assert.ok(entry.events[0].time>=charge.releaseAt-8);
     for(const event of entry.events)assert.ok(event.throne && !event.theatre && event.time>=entry.before);
     assert.ok(entry.events.find(e=>e.id==='entry-hit-1').time-entry.events.find(e=>e.id==='entry-hit-0').time>=350);
     assert.ok(entry.hp[0]<230 && entry.hp[1]<230 && entry.hp[3]<230);
@@ -211,8 +231,6 @@ try {
     assert.ok(entry.shield>0 && entry.shield<140);
     assert.equal(entry.hp[4],entry.outsideHp);
     assert.equal(entry.walls,removed);
-    await p.locator('.iris-theatre[data-scene="throne"] .skip').click();
-    await settle();
     assert.deepEqual(await p.evaluate(()=>[R.boss.hp,R.boss.tile===R.entry.throne,R.boss.godMode]),[600,true,false]);
     const cast=await p.evaluate(()=>[R.s.tiles.filter(t=>t.unit?._irisRegencyCamp).length,
         R.entry.events.filter(e=>e.kind==='regentPillarBurst').length,R.starts.length]);

@@ -10,7 +10,7 @@ import {
     spawnMoraleEffect,
     triggerFactionMoraleFlash,
     spawnRankUpEffect,
-    spawnSoulRecallEffect,
+    spawnSoulRecallEffect, soulCurseEffects,
     spawnCoinRain,
     spawnCelestineOracleBeam,
     spawnShieldBlockEffect,
@@ -277,6 +277,16 @@ on('fx:hpDeltaTexts', ({ damage, healing }) => {
         }, { broadcast: false });
     }
 });
-on('fx:soulRecall', ({ fromX, fromY, toX, toY, unit }) => {
-    unit._soulRecallLandAt = spawnSoulRecallEffect(fromX, fromY, toX, toY);
+on('fx:soulRite', rite => {
+    if (!rite || !Number.isFinite(rite.q) || !Number.isFinite(rite.r)) return;
+    const dest = gameState.tileMap?.get(rite.q + ',' + rite.r);
+    if (!dest) return;
+    if (rite.kind === 'curse') {
+        soulCurseEffects.push({ tile: dest, startTime: performance.now(), duration: 650, killed: rite.killed });
+    } else if (rite.kind === 'recall') {
+        const src = gameState.tileMap.get(rite.fromQ + ',' + rite.fromR);
+        const unit = dest.unit;
+        if (!src || !unit?._isSoulMinion || unit.id !== rite.unitId) return;
+        unit._soulRecallLandAt = spawnSoulRecallEffect(src.x, src.y, dest.x, dest.y, src, dest);
+    }
 });

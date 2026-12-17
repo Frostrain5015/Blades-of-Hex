@@ -3759,6 +3759,8 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
             }
             playSound('turnEnd');
             triggerTurnFlash(gameState.currentCamp.color);
+            // 只重播亡魂演出，伤害跳字沿用 floatTexts，魂卒已经存在于快照中。
+            if (Array.isArray(e?.soulRites)) for (const rite of e.soulRites) emit('fx:soulRite', rite);
             // 重放回合将领特效（铁卫治疗、尚书屯田等）
             if (e && e.cmdFxList) {
                 for (const fx of e.cmdFxList) {
@@ -4208,7 +4210,11 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
 
                 const _execAttackFx = () => {
                 if (e?.ambushFx) emit('fx:guerrillaAmbush', e.ambushFx);
-                if (!_rmSmite && _rmPresentation !== ATTACK_PRESENTATION.FIRE_TORPEDO
+                const pursuitAudio = e?.pursuitContactMs != null && !e.dodged;
+                if (pursuitAudio) {
+                    if (_rmPresentation === ATTACK_PRESENTATION.ASSAULT && pursuitRelease) _rmDeferImpact(() => playSound('crit'));
+                    else playSound('crit');
+                } else if (!_rmSmite && _rmPresentation !== ATTACK_PRESENTATION.FIRE_TORPEDO
                     && e?.attackerType !== 'fr_heavy_cannon' && e?.attackerType !== 'ru_katyusha'
                     && e?.attackerType !== 'cpc_guerrilla') {
                     playSound(_rmPresentation === ATTACK_PRESENTATION.FIRE_AIR_STRAFE
@@ -4240,7 +4246,7 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
                         (e.attackerType === 'cpc_guerrilla' ? spawnGuerrillaBullet : spawnDroneProjectile)(_rmFromX, _rmFromY, e.x, e.y, e.isCrit, e.dodged ? null : () => {
                             triggerAttackFlash(e.x, e.y, e.isCrit);
                             spawnDirectionalParticles(_rmFromX, _rmFromY, e.x, e.y, '#ff8844', e.isCrit ? 4 : 2);
-                        });
+                        }, { muteFire: pursuitAudio });
                     } else if (_rmPresentation === ATTACK_PRESENTATION.FIRE_CANNON) {
                         if (e.attackerType === 'ru_katyusha') {
                             spawnKatyushaBarrage(_rmFromX, _rmFromY, e.x, e.y, e.isCrit, e.dodged ? null : () => {
@@ -4248,10 +4254,10 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
                                 triggerRecoil(_rmFromX, _rmFromY, e.x, e.y);
                                 spawnDirectionalParticles(_rmFromX, _rmFromY, e.x, e.y, '#ff8844', e.isCrit ? 8 : 4);
                                 triggerScreenShake(e.isCrit ? 6 : 3, e.isCrit ? 200 : 120);
-                            }, { startedAt: katyushaStartedAt, splash: e.specializationSplashResults, dodged: e.dodged });
+                            }, { startedAt: katyushaStartedAt, splash: e.specializationSplashResults, dodged: e.dodged, muteFire: pursuitAudio });
                         } else if (e.attackerType === 'fr_heavy_cannon') {
                             spawnHeavyCannonShell(_rmFromX, _rmFromY, e.x, e.y, e.isCrit, null, {
-                                dodged: e.dodged, splash: e.specializationSplashResults
+                                dodged: e.dodged, splash: e.specializationSplashResults, muteFire: pursuitAudio
                             });
                         } else {
                             spawnProjectile(_rmFromX, _rmFromY, e.x, e.y, e.isCrit);

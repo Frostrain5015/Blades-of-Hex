@@ -607,3 +607,55 @@ test('轰炸具防空火力的中立城市或中立防空部队时，无论是�
     assert.ok(airstrikeEffects.at(-1)?.aaSources?.some(s => s.q === 5 && s.r === 0),
         '即使中立防空部队被当场击杀，动画仍应播放防空子弹流');
 });
+
+test('carrier, airfield and colonel strafe share the same five-percent attack step', async () => {
+    const { getStrafeMissingHpAttack, STRAFE_MISSING_HP_TEXT } = await import('../rules/strafe.js');
+    const { COLONEL_CARDS } = await import('../rules/cards.js');
+    const sea = waterTile(0, 0);
+    const pad = new HexTile(1, 0);
+    pad.camp = P1;
+    const target = new HexTile(2, 0);
+    target.camp = P2;
+    setupMatch([sea, pad, target]);
+    const carrier = new Unit('carrier', P1, sea);
+    const colonel = new Unit('infantry', P1, pad, false, null, 'colonel');
+    const defender = new Unit('infantry', P2, target);
+    sea.unit = carrier;
+    pad.unit = colonel;
+    target.unit = defender;
+
+    let carrierPower, airfieldPower;
+    const cardBonuses = [];
+    carrier._resolveDamage = (...args) => {
+        carrierPower = args[12]?.attackPower;
+        return { dmg: 1 };
+    };
+    defender._resolveDamage = (...args) => {
+        airfieldPower = args[12]?.attackPower;
+        return { dmg: airfieldPower };
+    };
+    colonel._resolveDamage = (...args) => {
+        cardBonuses.push(args[8]);
+        return { dmg: 1 };
+    };
+    for (const [maxHp, hp, bonus] of [[200,200,0],[200,191,0],[200,190,1],[200,90,11],[200,50,15],[200,10,15],[400,380,1]]) {
+        defender.maxHp = maxHp;
+        defender.hp = hp;
+        assert.equal(getStrafeMissingHpAttack(defender), bonus);
+        carrier.calculateDamage(defender);
+        assert.equal(carrierPower, carrier.config.attack + bonus);
+        gl.estimateAirCommandDamage('strafe', {...pad, unit:null}, defender);
+        assert.equal(airfieldPower, AIRFIELD_BASE_POWER + bonus);
+        assert.equal(getStrafeMissingHpAttack(undefined), 0);
+        cardBonuses.length = 0;
+        gameState.playerHands = { player1: ['diveStrafe'], player2: [] };
+        gameState.playerUsesThisTurn = { player1: 0, player2: 0 };
+        gameState._colonelDeployed = { player1: true };
+        gameState._colonelAirStacks = { player1: 0 };
+        gameState.cardTargeting = null;
+        gl.executeTacticalCard('diveStrafe', target);
+        assert.deepEqual(cardBonuses, [bonus, bonus], 'card draft and final damage resolve the same bonus');
+    }
+    assert.ok(AIR_COMMAND_CONFIG.strafe.desc.includes(STRAFE_MISSING_HP_TEXT));
+    assert.ok(COLONEL_CARDS.diveStrafe.desc.includes(STRAFE_MISSING_HP_TEXT));
+});

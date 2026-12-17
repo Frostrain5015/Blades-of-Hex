@@ -783,13 +783,13 @@ const DRONE_SHOT_INTERVAL_MS = 90;
 const DRONE_SHOT_FLIGHT_MS = 100;
 export const DRONE_PROJECTILE_IMPACT_MS = (DRONE_SHOT_COUNT - 1) * DRONE_SHOT_INTERVAL_MS + DRONE_SHOT_FLIGHT_MS;
 
-export function spawnGuerrillaBullet(fromX, fromY, toX, toY, isCrit, onImpact) {
+export function spawnGuerrillaBullet(fromX, fromY, toX, toY, isCrit, onImpact, { muteFire = false } = {}) {
     droneProjectiles.push({
         fromX, fromY, toX, toY, startTime: performance.now(), duration: CULTURE_STRIKE_TIMING.normalBullet,
         isCrit, onImpact, isGuerrillaBullet: true
     });
     spawnDroneMuzzleFlash(fromX, fromY, toX, toY, isCrit);
-    playSound('guerrillaShot');
+    if (!muteFire) playSound('guerrillaShot');
 }
 
 export function spawnDroneProjectile(fromX, fromY, toX, toY, isCrit, onImpact) {
@@ -1812,14 +1812,17 @@ export function spawnHealingChain(fromX, fromY, toX, toY) {
     });
 }
 
-// ===== 亡灵法师——魂卒召回黑烟特效 =====
+// ===== 亡灵法师：咒印与回魂（绘制由按需载入的 commander/fx/necromancer 接管） =====
 export const soulRecallEffects = [];
+export const soulCurseEffects = [];
 
-export function spawnSoulRecallEffect(fromX, fromY, toX, toY) {
+export function spawnSoulRecallEffect(fromX, fromY, toX, toY, origin, destination) {
     const startTime = performance.now();
-    const dur = 900;
-    soulRecallEffects.push({ fromX, fromY, toX, toY, startTime, duration: dur, landFrac: 0.92 });
-    return startTime + dur * 0.92;
+    const landMs = settings.reducedMotion ? 190 : 560;
+    const afterCurse = soulCurseEffects.some(fx => fx.tile === destination && fx.killed && startTime - fx.startTime < 220);
+    soulRecallEffects.push({ fromX, fromY, toX, toY, origin, destination, afterCurse,
+        startTime, landMs, duration: landMs + 460 });
+    return startTime + landMs;
 }
 
 // ===== 空袭特效 =====
@@ -2026,6 +2029,7 @@ export function spawnHeavyCannonShell(fromX, fromY, toX, toY, isCrit = false, on
         startTime, isCrit,
         impactDelay: opts.flightMs > 0 ? HEAVY_CANNON_CHARGE_MS + opts.flightMs : HEAVY_CANNON_IMPACT_MS,
         audio: opts.audio,
+        muteFire: opts.muteFire === true,
         dodged: opts.dodged === true,
         areaImpact: opts.areaImpact !== false,
         still: opts.still === true,
@@ -2140,7 +2144,7 @@ export function updateHeavyCannonShells(now) {
         if (!s.fired && elapsed >= HEAVY_CANNON_CHARGE_MS) {
             s.fired = true;
             if(s.audio?.fire) playSound(s.audio.fire,{requireReady:true});
-            else if(!s.audio) fireSound = true;
+            else if(!s.audio && !s.muteFire) fireSound = true;
             spawnHeavyCannonMuzzleBlast(s, now);
         }
         if (elapsed >= s.impactDelay) {
@@ -2381,7 +2385,7 @@ export function spawnKatyushaBarrage(fromX, fromY, toX, toY, isCrit = false, onI
                 duration: KATYUSHA_IMPACT_TIMES[0] - Math.min(i, 3) * 11,
                 isCrit,
                 dodged: opts.dodged === true,
-                muzzle: i === 0 ? { fromX, fromY, toX, toY } : null,
+                muzzle: i === 0 ? { fromX, fromY, toX, toY, muteFire: opts.muteFire === true } : null,
                 onImpact: i === 0 && impactAt === KATYUSHA_IMPACT_MS ? onImpact : null
             });
         }
@@ -2396,7 +2400,7 @@ export function updateKatyushaRockets(now) {
         if (r.muzzle) {
             const { fromX, fromY, toX, toY } = r.muzzle;
             spawnMuzzleFlash(fromX, fromY, toX, toY, r.isCrit);
-            playSound('cannon');
+            if (!r.muzzle.muteFire) playSound('cannon');
             triggerRecoil(fromX, fromY, toX, toY);
             r.muzzle = null;
         }
@@ -2805,6 +2809,7 @@ export function clearTransientEffects() {
     paladinOrbitBeams.length = 0;
     healingChains.length = 0;
     soulRecallEffects.length = 0;
+    soulCurseEffects.length = 0;
     airstrikeEffects.length = 0;
     airliftEffects.length = 0;
     celestineOracleBeams.length = 0;

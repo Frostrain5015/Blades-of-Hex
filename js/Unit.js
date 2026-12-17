@@ -1,3 +1,4 @@
+import { getStrafeMissingHpAttack } from '../rules/strafe.js';
 import { applyWatcherDefense, WATCHER_MOVEMENT_REDUCTION, campaignDodgesAttack, campaignProtected } from '../rules/campaignCombat.js';
 import { presentCombatDodge } from './dodgePresentation.js';
 import { hasIrisBloodline, rollIrisBloodlineDamage } from '../rules/irisBloodline.js';
@@ -875,7 +876,7 @@ export class Unit {
             const colonelBonus = colonelActive
                 ? COLONEL_AIR_DAMAGE_BONUS + stacks * COLONEL_AIR_STACK_BONUS
                 : 0;
-            const missingHpPower = Math.min(15, Math.floor(((targetUnit.maxHp - targetUnit.hp) / targetUnit.maxHp) * 20));
+            const missingHpPower = getStrafeMissingHpAttack(targetUnit);
             // 舰载机读取所挂将领自身的攻击修正，但不读取宿主舰体的其他单位属性修正。
             const commanderAttackBonus = getMountedCommanderAirAttackBonus(this, this.config.attack);
             const power = this.config.attack + (this._rankPanelAttackBonus || 0) + commanderAttackBonus + missingHpPower;

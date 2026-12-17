@@ -1,3 +1,4 @@
+import { STRAFE_MISSING_HP_TEXT } from '../rules/strafe.js';
 import { getUndergroundIntelligenceStatus } from '../rules/undergroundIntelligence.js';
 import { CULTURE_STRIKES, cultureStrikeCooldown, cultureStrikeUnavailable, hasCultureStrikeTarget } from '../rules/cultureStrike.js';
 import { HEX_SIZE, canvas, cardCanvas, invalidateBoard, settings, saveSettings, MORALE_CONFIG, TERRAIN_CONFIG, FORTIFICATION_CONFIG, LOGICAL_W, LOGICAL_H, WEATHER_CONFIG, TACTICAL_CARD_CONFIG, CARD_SYSTEM_CONFIG, UNIT_CONFIG, COLONEL_CARDS, COLONEL_CARD_GOLD, getCardMeta, getRoundIndex, getFactionCount, getFlagColors, hexDistance } from './config.js';
@@ -1807,7 +1808,7 @@ function _buildPassiveItems(unit) {
             label: isSubmarine ? '潜航' : '舰载航空',
             desc: isSubmarine
                 ? `脱离暴露后潜航，下一次攻击伤害提高${Math.round((unbranchedReward.nextAttackDamage || 0) * 100)}%。`
-                : `舰载机攻击伤害提高${Math.round((unbranchedReward.damageBonus || 0) * 100)}%；目标生命每损失5%，攻击力提高1点（至多15点）。`,
+                : `舰载机攻击伤害提高${Math.round((unbranchedReward.damageBonus || 0) * 100)}%；${STRAFE_MISSING_HP_TEXT}。`,
             color: '#88ccff',
             status: '当前生效',
             kicker: '兵种被动',

@@ -1,3 +1,4 @@
+import { getStrafeMissingHpAttack } from '../rules/strafe.js';
 import { COMMANDER_WINDUP_MS, COMMANDER_PURSUIT_RELEASE_MS, COMMANDER_CONTACT_HOLD_MS, presentCommanderWindup, presentCommanderContact } from './commanderImpactFx.js';
 import { hasIrisBloodline } from '../rules/irisBloodline.js';
 import { applyWatcherDefense, campaignDodgesAttack, campaignProtected, canTargetCampaignStructure, damageCampaignStructure, withCampaignCombatAction } from '../rules/campaignCombat.js';
@@ -1180,7 +1181,7 @@ function _expireTimedEffects() {
 }
 
 // 回合开始收入结算（城市产出 + 村庄产出 + 将领回合开始效果）
-export function grantTurnStartIncome(camp) {
+export function grantTurnStartIncome(camp, soulRites) {
     const key = _campKey(camp);
     // 被打到 0 HP 的城市仍产出；关卡无产出的目标另由地图显式配置。
     const cities = gameState.tiles.filter(t => t.isCity && t.camp === camp && !t._campaignNoIncome);
@@ -1289,7 +1290,7 @@ export function grantTurnStartIncome(camp) {
     }
 
     // 将领回合开始效果
-    triggerCommanderTurnStart(gameState, camp);
+    triggerCommanderTurnStart(gameState, camp, soulRites);
     // 尚书屯田特效
     const ministerUnit = gameState.tiles.reduce((f, t) => f || (t.unit && t.unit.commander === 'minister' && t.unit.camp === camp ? t.unit : null), null);
     if (ministerUnit && ministerUnit.tile.isCity) {
@@ -1612,7 +1613,8 @@ function resolveEndTurnPhase() {
     // 火海与毒素先于收入与所有回合开始治疗结算。
     fireSeaTicks = _resolveFireSeaAtTurnStart(gameState.currentCamp);
     resolvePoisonAtTurnStart(gameState.currentCamp);
-    grantTurnStartIncome(gameState.currentCamp);
+    const soulRites = [];
+    grantTurnStartIncome(gameState.currentCamp, soulRites);
     // 轨道补给：回合初结算天鹰阵营累计战功，自动拨付等效补给金费
     const supplyAmt = processEagleSupplyAtTurnStart(gameState, _campKey(gameState.currentCamp));
     if (supplyAmt > 0) {
@@ -1810,6 +1812,7 @@ function resolveEndTurnPhase() {
     clearselection({ preserveInspection: true });
     if (gameState.inspectionTarget) emit('client:inspectionRestored', gameState.selectedTile);
     broadcastAction('endTurn', {
+        ...(soulRites.length ? { soulRites } : {}),
         cmdFxList: _endTurnCmdFxList.length > 0 ? _endTurnCmdFxList : null,
         healingChains: _healingChainDatas.length > 0 ? _healingChainDatas : null,
         rainLightning: _rainLightningFx,
@@ -3024,6 +3027,7 @@ function _attackUnit(attackerUnit, targetUnit, options) {
         );
     }
     const attackSound = () => {
+        if (pursuitRelease) { playSound('crit'); return; }
         const soundPresentation = classifyAttackPresentation(attackerUnit);
         // 鱼雷发射阶段保持安静，explosion 只在弹体抵达目标时播放。
         if (soundPresentation !== ATTACK_PRESENTATION.FIRE_TORPEDO && attackerUnit.type !== 'fr_heavy_cannon'
@@ -3254,11 +3258,12 @@ function _attackUnit(attackerUnit, targetUnit, options) {
             };
             if (attackerUnit.type === 'ru_katyusha') {
                 spawnKatyushaBarrage(fromX, fromY, toX, toY, isCrit, impact, {
-                    startedAt: barrageStartedAt + attackRelease, splash: specializationSplashResults, dodged: attackDodged
+                    startedAt: barrageStartedAt + attackRelease, splash: specializationSplashResults,
+                    dodged: attackDodged, muteFire: Boolean(pursuitRelease)
                 });
             } else if (attackerUnit.type === 'fr_heavy_cannon') {
                 spawnHeavyCannonShell(fromX, fromY, toX, toY, isCrit, null, {
-                    dodged: attackDodged, splash: specializationSplashResults
+                    dodged: attackDodged, splash: specializationSplashResults, muteFire: Boolean(pursuitRelease)
                 });
             } else {
                 // 巡洋舰平时单发单响；制海型追加齐射 / 支援型溅射触发时，
@@ -3266,12 +3271,12 @@ function _attackUnit(attackerUnit, targetUnit, options) {
                 spawnProjectile(fromX, fromY, toX, toY, isCrit, impact);
             }
         } else if (attackPresentation === ATTACK_PRESENTATION.FIRE_TRACER) {
-            if (attackerUnit.type === 'cpc_guerrilla' && attackerUnit.isEmbarked) playSound('guerrillaShot');
+            if (attackerUnit.type === 'cpc_guerrilla' && attackerUnit.isEmbarked && !pursuitRelease) playSound('guerrillaShot');
             (attackerUnit.type === 'cpc_guerrilla' && !attackerUnit.isEmbarked ? spawnGuerrillaBullet : spawnDroneProjectile)(fromX, fromY, toX, toY, isCrit, attackDodged ? null : () => {
                 triggerAttackFlash(toX, toY, isCrit);
                 spawnDirectionalParticles(fromX, fromY, toX, toY, '#ff8844', isCrit ? 4 : 2);
                 // 无人机普攻不震屏，更贴合枪弹手感
-            });
+            }, { muteFire: Boolean(pursuitRelease) });
         } else if (!attackDodged && !ambush && !qixueActive && !_hasSmite) {
             const slash=()=>{
                 triggerAttackFlash(toX, toY, isCrit);
@@ -4491,7 +4496,7 @@ function _resolveAirCommandDamage(basePower, multiplier, target, launcherTile, {
     const airBonus = colonel ? COLONEL_AIR_DAMAGE_BONUS + stacks * COLONEL_AIR_STACK_BONUS : 0;
     const neverSurrenderAtk = getNeverSurrenderAttackBonus(gameState, launcherTile.camp);
     const missingBonus = missingHpBonus
-        ? Math.min(15, Math.floor(((target.maxHp - target.hp) / target.maxHp) * 20))
+        ? getStrafeMissingHpAttack(target)
         : 0;
     const power = basePower + commanderAttackBonus + missingBonus;
     const airAttacker = launcherTile.unit || _getAirfieldStatsAttacker(launcherTile, campKey, null);
@@ -5745,14 +5750,12 @@ function _executeTacticalCard(cardId, targetTile, _fromX = 0, _fromY = 0) {
             const _stacks = gameState._colonelAirStacks?.[campKey] || 0;
             const airBonus = COLONEL_CARD_DATA.airDamagePerStack * Math.min(_stacks, COLONEL_CARD_DATA.maxAirDamageStacks);
             if (cardId === 'diveStrafe' && targetTile && targetTile.unit && !result.wardDodge) {
-                // 扫射·弱点打击：目标已损生命值的10%转化为攻击力，封顶+15，并在后续乘区前计入。
-                const balance = COLONEL_CARD_DATA.diveStrafe.balance;
-                const _missingHpBonus = Math.min(balance.maxMissingHpAttack, Math.floor((targetTile.unit.maxHp - targetTile.unit.hp) * balance.missingHpToAttackPct));
+                const _missingHpBonus = getStrafeMissingHpAttack(targetTile.unit);
                 const _calc = _colUnit._resolveDamage(_colUnit, targetTile.unit, 1.0, airBonus, false, false, true, 0, _missingHpBonus);
                 result.dmg = Math.round(_calc.dmg);
                 result.isCrit = _calc.isCrit;
                 result.antiAir = Math.min(COMBAT_BALANCE.defense.maximumReduction, _calc.antiAir || 0);
-                if (_missingHpBonus > 0) logMessage(`目标已损生命转化为+${_missingHpBonus}攻击力，触发弱点打击！`);
+                if (_missingHpBonus > 0) logMessage(`残血加攻：攻击力+${_missingHpBonus}`);
             } else if (cardId === 'carpetBomb' && result.results) {
                 let maxAntiAir = getAALayers(targetTile, myCamp, gameState.tileMap);
                 for (const _r of result.results) {

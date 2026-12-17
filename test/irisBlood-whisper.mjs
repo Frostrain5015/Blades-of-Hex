@@ -25,12 +25,16 @@ try {
         const {on}=await import('/js/eventBus.js');
         const find=id=>s.tiles.find(t=>t.unit?.id===id)?.unit;
         const unit=find('crown-north-gun'),boss=find('severus');
-        window.whisperProbe={s,unit,boss,find,end:()=>{void endTurn({skipConfirmation:true});},casts:[], hits:[],
+        window.whisperProbe={s,unit,boss,find,end:()=>{void endTurn({skipConfirmation:true});},casts:[], hits:[], windups:[], timing:[],
             check:()=>({base:getBaseMorale(unit),visible:unit.morale,penalty:unit.moralePenaltyUntil,
                 whisper:!!unit._irisWhisperUntil,act:unit.canAct,mp:unit.remainingMP,
                 moves:getMovableTiles(unit).length,attacks:getAttackableTiles(unit).length,
                 timed:unit.getTimedEffects(s).map(e=>e.label)})};
+        on('fx:commanderImpact',e=>{
+            if(e.kind==='regent')whisperProbe.windups.push({...e,phase:boss._regentPhase,hidden:!!boss._campaignHidden});
+        });
         on('match:unitHpChanged',({unit,oldHp,newHp,effect,sourceUnit})=>{
+            if(effect?.startsWith('regent'))whisperProbe.timing.push({effect,time:performance.now(),charge:whisperProbe.windups.at(-1)});
             if(effect?.startsWith('regent')) whisperProbe.hits.push(
                 [unit.id,oldHp-newHp,effect,sourceUnit?.id]);
         });
@@ -121,6 +125,14 @@ try {
         return {hits:hits.filter(([, ,effect])=>effect.startsWith('regentEdict')),
             locks:ids.map(id=>Boolean(find(id)?._irisLock))};
     },edict.map(([id])=>id));
+    const timing=await page.evaluate(()=>({windups:whisperProbe.windups,timing:whisperProbe.timing}));
+    assert.equal(timing.windups.filter(e=>e.phase===1).length,5);
+    assert.equal(timing.windups.filter(e=>e.phase===2).length,1);
+    for(const {effect,time,charge} of timing.timing){
+        assert.ok(charge && !charge.hidden && time>=charge.releaseAt-8,effect);
+        assert.equal(charge.releaseAt-charge.readyAt,130);
+        assert.equal(charge.phase,effect==='regentWhisper'?1:2);
+    }
     const fixtureHits=impact.hits.filter(([id])=>edict.some(([candidate])=>candidate===id));
     assert.deepEqual(fixtureHits.map(row=>row[0]).sort(),edict.slice(0,3).map(([id])=>id).sort());
     for(const [i,[id,hp]] of edict.slice(0,3).entries()) assert.deepEqual(
@@ -165,7 +177,7 @@ try {
     });
     assert.equal(punished.lock,3);
     assert.deepEqual(punished.hit,['adrian',beforeFallback.expected,'regentEdict','severus']);
-    assert.equal(punished.tooltip,'王庭禁令：无法移动，剩余 3 回合。');
+    assert.equal(punished.tooltip,'受到塞维鲁强大的王庭禁令压制，无法移动');
     console.log('Edict fallback: live Guard turn can strike and lock Adrian once; cleansing restores standard priority');
     assert.deepEqual(errors,[]);
     console.log('✓ live P1: random 3, morale stacks across a miss while active, expires normally; phase break clears it but keeps genuine flank and spent action');

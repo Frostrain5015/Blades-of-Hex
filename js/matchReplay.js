@@ -90,6 +90,7 @@ function createReplayUnit(u, tile, state, UnitClass) {
     unit.activeSkillDur = Number(u.activeSkillDur || 0);
     unit._berserkerQixue = u.berserkerQixue === true;
     unit._faith = Number(u.faith || 0);
+    if (u.isSoulMinion) unit._isSoulMinion = true;
     unit._smiteReady = u.smiteReady === true;
     unit._smiteCharged = u.smiteCharged === true;
     unit._healingAura = Number(u.healingAura || 0);

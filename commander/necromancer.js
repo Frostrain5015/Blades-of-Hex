@@ -14,6 +14,12 @@ const { definition: DEFINITION, balance: BALANCE } = COMMANDER_CONFIG.necromance
 //   · 亡魂诅咒：标记被敌方单位占据时，每回合对其施加真实伤害
 // 被动【回魂】：己方回合开始牵引最近的空地亡魂标记唤起魂卒（无距离限制）
 
+// 只广播格坐标和棋子身份；接收端使用自己的棋盘、能见度和帧时钟。
+function presentRite(helpers, rite) {
+    helpers.soulRites?.push(rite);
+    emit('fx:soulRite', rite);
+}
+
 function _getCurseDamage(victim) {
     const maxHp = victim && typeof victim.maxHp === 'number' ? victim.maxHp : 0;
     const hp = victim && typeof victim.hp === 'number' ? victim.hp : maxHp;
@@ -64,9 +70,8 @@ export default {
                 x: mt.x, y: mt.y, q: mt.q, r: mt.r,
                 value: curse, timeLeft: 900
             }, { gs: gameState });
-            helpers.spawnFx(mt.x, mt.y, '👻');
-            helpers.spawnExplosion(mt.x, mt.y, '#4a2060', 12);
             const killed = victim.applyDamage(curse, { source: 'true', attacker: unit });
+            presentRite(helpers, { kind: 'curse', q: mt.q, r: mt.r, killed: !!killed });
             if (killed) {
                 _grantCurseKillCredit(unit, victim, gameState, helpers);
                 if (typeof helpers.triggerCommanderOnKill === 'function') {
@@ -126,8 +131,8 @@ export default {
         soulUnit._atkBonus = soulAtk - baseAtk; // 调整至70%原攻击
         soulUnit.canAct = true;
         soulUnit.remainingMP = soulUnit.config.speed;
-        // 黑烟飞抵后才现身
-        emit('fx:soulRecall', { fromX: necroTile.x, fromY: necroTile.y, toX: targetTile.x, toY: targetTile.y, unit: soulUnit });
+        presentRite(helpers, { kind: 'recall', fromQ: necroTile.q, fromR: necroTile.r,
+            q: targetTile.q, r: targetTile.r, unitId: soulUnit.id });
 
         helpers.logMessage(`亡灵法师【回魂】：亡魂→魂卒（${soulHp}HP/${soulAtk}ATK）`);
     }

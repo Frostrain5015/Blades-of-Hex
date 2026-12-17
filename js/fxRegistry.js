@@ -8,14 +8,14 @@ import { on, off } from './eventBus.js';
 // 图层点位（与 renderGame 内的调用顺序一一对应，严格对齐重构前的绘制次序）：
 //   palaceFloor    — 战役棋盘地面之上（普通地形或王宫地砖）、城标和操作提示之前
 //   ground         — 地块覆盖层之后、单位六边形辉光之前（缚足色层/灵光/力场/魂印）
-//   underUnits     — 立绘之后、单位徽章之前（圣骑士剑环后半圈）
+//   underUnits     — 立绘之后、单位徽章之前（圣骑士剑环后半圈、亡魂印记和引魂轨迹）
 //   badgeLight     — 棋子表面光照，位于前景、旗帜、姓名及状态行之下
 //   aboveUnits     — 单位与旗帜之后（星移光柱）
 //   overSkillFx    — 将领技能触发特效之后（圣骑士剑环前半圈）
 //   weatherOverlay — 天气粒子之后（占星者星光力场覆绘）
 //   projectiles    — 通用弹道之后、近战斩击之前（至圣斩弹射飞剑）
 //   preFog         — 雷击之后、战争迷雾遮罩之前（血流/金光/圣链/攻心波纹/统御环）
-//   top            — 烧牌/空袭/空运之后的最高图层（魂卒召回黑烟）
+//   top            — 烧牌/空袭/空运之后的最高图层
 //
 // 同一图层内多个钩子按 order 升序绘制（对齐原 renderer 内的先后顺序）。
 const _layers = new Map();   // layerName → [{fn, order}]（按 order 升序）

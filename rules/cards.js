@@ -1,3 +1,4 @@
+import { getStrafeMissingHpAttack, STRAFE_MISSING_HP_TEXT } from './strafe.js';
 import { campaignDodgesAttack, campaignProtected, canTargetCampaignStructure } from './campaignCombat.js';
 // rules/cards.js — 对策卡与空军上校专属卡：文字、图标、目标类型、平衡数值与执行逻辑。
 // 卡牌的数值说明由 balance 派生，禁止在描述里重复写伤害、回合或金币数字。
@@ -51,7 +52,7 @@ export const COLONEL_CARD_DATA = (() => {
         maxAirDamageStacks: 8,
         diveStrafe: {
             id: 'diveStrafe', name: '扫射', icon: EMOJI.cards.diveStrafe, targeting: 'enemyGlobal',
-            balance: { attackMultiplier: 1.5, missingHpToAttackPct: 0.10, maxMissingHpAttack: 15 }
+            balance: { attackMultiplier: 1.5 }
         },
         carpetBomb: {
             id: 'carpetBomb', name: '轰炸', icon: EMOJI.cards.carpetBomb, targeting: 'enemyGlobal',
@@ -59,7 +60,7 @@ export const COLONEL_CARD_DATA = (() => {
         },
         airlift: { id: 'airlift', name: '空运', icon: EMOJI.cards.airlift, targeting: 'friendlyAny' }
     };
-    data.diveStrafe.desc = `【扫射】$${data.goldCost.diveStrafe}\n对指定敌方单位发动空军打击，并将目标已损失生命值的${percent(data.diveStrafe.balance.missingHpToAttackPct)}转化为额外攻击力（最多+${data.diveStrafe.balance.maxMissingHpAttack}）`;
+    data.diveStrafe.desc = `【扫射】$${data.goldCost.diveStrafe}\n对指定敌方单位发动空军打击；${STRAFE_MISSING_HP_TEXT}。`;
     data.carpetBomb.desc = `【轰炸】$${data.goldCost.carpetBomb}\n对目标及其相邻地块造成范围空军伤害（中心${percent(data.carpetBomb.balance.centerMultiplier)}/溅射${percent(data.carpetBomb.balance.splashMultiplier)}）；中心命中要塞单位时，无视其${percent(data.carpetBomb.balance.ignoreDefense)}防御力`;
     data.airlift.desc = `【空运】$${data.goldCost.airlift}\n运送一名自己以外的友军单位至已探索空地`;
     return deepFreeze(data);
@@ -357,8 +358,9 @@ export const COLONEL_CARDS = deepFreeze({
             const target = targetTile.unit;
             if (!colonel || !target) return { dmg: 0, antiAir: 0, diveStrafe: true, targetTile };
             if (campaignDodgesAttack(gameState,targetTile,target)) return { targetTile, wardDodge: true, diveStrafe: true, dmg: 0, antiAir: 1 };
-            // 预演值：最终伤害由 gameLogic.executeTacticalCard 按通用空军增伤与已损生命攻击加成重算覆盖
-            const r = colonel._resolveDamage(colonel, target, COLONEL_CARD_DATA.diveStrafe.balance.attackMultiplier, 0, false, false, true);
+            // 初算与最终结算共用残血加攻；gameLogic 会再计入对局的空军加成。
+            const r = colonel._resolveDamage(colonel, target, COLONEL_CARD_DATA.diveStrafe.balance.attackMultiplier, 0, false, false, true,
+                0, getStrafeMissingHpAttack(target));
             return {
                 dmg: Math.round(r.dmg),
                 isCrit: r.isCrit,

@@ -11,7 +11,8 @@ const marks = [];
 const palettes = {
     smite: { gold: '255,197,62', core: '255,248,198', edge: '255,146,36' },
     pursuit: { gold: '255,171,81', core: '255,237,190', edge: '255,112,58' },
-    qixue: { gold: '223,49,75', core: '255,170,154', edge: '198,31,66' }
+    qixue: { gold: '223,49,75', core: '255,170,154', edge: '198,31,66' },
+    regent: { gold: '195,94,255', core: '243,206,255', edge: '144,37,255' }
 };
 const cap = x => Math.max(0, Math.min(1, x));
 const slow = x => 1 - (1 - cap(x)) ** 3;
@@ -22,7 +23,8 @@ const col = (v, a) => 'rgba(' + v + ',' + cap(a) + ')';
 const intake = {
     smite: { reach: 87, curve: .82, wave: .39, y: .77, ring: .6 },
     pursuit: { reach: 75, curve: -.62, wave: .32, y: .72, ring: .52 },
-    qixue: { reach: 81, curve: 1.19, wave: .43, y: .67, ring: .50 }
+    qixue: { reach: 81, curve: 1.19, wave: .43, y: .67, ring: .50 },
+    regent: { reach: 94, curve: 1.11, wave: .40, y: .72, ring: .63 }
 };
 const tau = Math.PI * 2;
 const motes = Array.from({length: 27}, (_, i) => ({
@@ -58,25 +60,11 @@ export const presentCommanderWindup = (kind, spec) => add(kind,'windup',spec);
 export const presentCommanderContact = (kind, spec) => add(kind,'contact',spec);
 export function clearCommanderImpact() { marks.length = 0; }
 
-function posePower(t, duration) {
-    if (t <= 0 || t >= duration) return 0;
-    return slow(t / 102) * (.65 + .35 * Math.sin(Math.PI * t / duration)) * fade(duration - 91, duration, t);
-}
-
 export function getCommanderBadgeScale(unitId, now, still) {
     if (still || unitId == null) return null;
     for (let i = marks.length - 1; i >= 0; i--) {
         const m = marks[i], elapsed = now - m.at;
         if (elapsed < 0 || elapsed > m.duration) continue;
-        if ((m.phase === 'windup' || m.kind === 'pursuit') && m.sourceId === unitId && elapsed < m.windupMs) {
-            // The pose settles into the held beat instead of scaling back
-            // to neutral or starting the strike as soon as the motes arrive.
-            const t = Math.min(elapsed, m.gatherMs);
-            const p = m.holdMs ? slow(t / 102) * (.82 + .18*Math.sin(Math.PI*t/m.gatherMs))
-                : posePower(t, m.windupMs);
-            const recoil = m.holdMs ? slow(t/m.gatherMs)*.82 : Math.sin(t/m.windupMs*Math.PI);
-            return { x: 1 + .085 * p, y: 1 - .105 * p, rise: -.7 * recoil };
-        }
         if (m.phase === 'contact' && m.targetId === unitId && elapsed <= COMMANDER_CONTACT_HOLD_MS) {
             const p = fade(25, COMMANDER_CONTACT_HOLD_MS, elapsed);
             return { x: 1.055 + (1 - p) * -.055, y: 1 - .076 * p, rise: 0 };
@@ -239,10 +227,10 @@ export function drawCommanderImpacts(ctx,now,still=false,sourcePosition) {
         m.sourceX=live?.x ?? m.fromX;
         m.sourceY=live?.y ?? m.fromY;
     }
-    focus(ctx,drawingIntake,now,still);
+    focus(ctx,drawingIntake,now,still || drawingIntake.every(m=>m.still));
     for(const m of active) {
         const t=now-m.at;ctx.save();
-        if(m.windupMs && t<m.windupMs+24)drawIntake(ctx,m,t,still);
+        if(m.windupMs && t<m.windupMs+24)drawIntake(ctx,m,t,still || m.still);
         if(m.phase==='contact' && m.kind==='smite')drawSmite(ctx,m,t,still);
         else if(m.phase==='contact' && m.kind==='pursuit')drawPursuit(ctx,m,t,still);
         ctx.restore();

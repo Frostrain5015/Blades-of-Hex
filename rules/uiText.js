@@ -1,3 +1,4 @@
+import { STRAFE_MISSING_HP_TEXT } from './strafe.js';
 // rules/uiText.js — 兵种被动、效果栏文案与图标映射。
 // 这里改动会同时影响选择面板和悬浮详情；数值全部引用规则键派生，没有第二份数字。
 
@@ -25,7 +26,7 @@ export const FRONTEND_TEXT = deepFreeze({
             desc: `对仍有生命值的城市（含城内驻军与城郭）伤害提高${percent(CITY_SIEGE_CONFIG.cannonSiegeDamageBonus)}`
         },
         mgNest: { name: '机枪', desc: `对步兵/骑兵造成的伤害提高${percent(MG_NEST_MACHINE_GUN_DAMAGE_BONUS)}` },
-        carrier: { name: '舰载机', desc: '目标生命每损失5%，攻击力提高1点（至多15点）' },
+        carrier: { name: '舰载机', desc: STRAFE_MISSING_HP_TEXT },
         us_marine: { name: '两栖登陆', desc: CULTURE_CONFIG.us.tier1.summary },
         gb_battleship: { name: '天佑女王', desc: CULTURE_CONFIG.gb.tier1.summary },
         fr_heavy_cannon: { name: '远程重炮', desc: CULTURE_CONFIG.fr.tier1.summary },

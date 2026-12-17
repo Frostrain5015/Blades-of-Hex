@@ -1090,7 +1090,8 @@ export function restoreMatchState(match, data, deps) {
             unit._isImmobile = td.unit.isImmobile || false;
             unit._followsCity = td.unit.followsCity ? { ...td.unit.followsCity } : null;
             unit._airdropWaiting = td.unit.airdropWaiting || false;
-            unit._soulRecallLandAt = td.unit.soulRecallLandAt || 0;
+            // performance.now() 只在发送端有意义；接收端由回合事件重新定时，重连直接呈现。
+            unit._soulRecallLandAt = 0;
             unit._airliftLandAt = td.unit.airliftLandAt || 0;
             unit._martyrPrimed = td.unit.martyrPrimed || false;
             unit._elegyBonus = td.unit.elegyBonus || 0;

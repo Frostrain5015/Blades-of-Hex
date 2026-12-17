@@ -8,6 +8,7 @@ import { getMovableTiles, getAttackableTiles, moveUnit, attackUnit, attackCityTi
     recalcAllFlankingMorale, updateDistrictColor } from '../../../js/gameLogic.js';
 import { hexDistance, invalidateBoard } from '../../../js/config.js';
 import { enqueueFloatText } from '../../../js/floatTexts.js';
+import { COMMANDER_WINDUP_MS, presentCommanderWindup } from '../../../js/commanderImpactFx.js';
 import { spawnRecruitEffect } from '../../../js/effects.js';
 import { playSound, stopBattleBGM } from '../../../js/audio.js';
 import { getRound } from '../../../rules/turns.js';
@@ -191,7 +192,16 @@ export function createFinaleFlow(state,api) {
         });
     }
 
-    async function passive({announceBetrayal=false,raid=false}={}) {
+    async function chargeRegent(target=boss.tile) {
+        if(!valid() || defeated || !boss.tile || boss._campaignHidden)return false;
+        const source=boss.tile;
+        presentCommanderWindup('regent',{sourceUnit:boss,sourceId:boss.id,
+            fromX:source.x,fromY:source.y,x:target.x,y:target.y,q:target.q,r:target.r,still:quietSky()});
+        await delay(COMMANDER_WINDUP_MS,signal);
+        return valid() && !defeated && boss.tile===source && !boss._campaignHidden;
+    }
+
+    async function passive({announceBetrayal=false,raid=false,charged=false}={}) {
         if (!valid()) return;
         const phase=boss._regentPhase;
         const targets=selectTargets(state,boss);
@@ -199,6 +209,7 @@ export function createFinaleFlow(state,api) {
             if (announceBetrayal) await talk(battleLines.betrayal);
             return;
         }
+        if(!charged && !await chargeRegent(targets[0].tile))return;
         logMessage('塞维鲁【'+PHASES[phase].ability+'】 · '+targets.map(u=>u.commanderName||u.config.name).join('、'));
         if (phase===1) {
             await fx.whisper(targets,()=>{
@@ -381,28 +392,26 @@ export function createFinaleFlow(state,api) {
     async function shiftPhase() {
         const phase=boss._regentPhase+1;
         const camera=state._campaignCamera, originalView=phase===3 ? {...camera.view} : null;
-        let landingWave;
         clearPhaseControls();
         const restoreView=await fx.transfer(throne,()=>{
             relocate(state,boss,throne);
             setPhase(boss,phase,{refill:false});
-            if(phase===3)landingWave=startRegentRupture(throne);
             refreshPhaseBoard();
             invalidateBoard();
         });
         try {
             if(!valid())return;
-            if(landingWave) {
-                // Keep the board visible for the first outward rings and all
-                // mechanical strikes. The remaining echo can die out behind
-                // the existing interlude, with no extra cast after it.
-                const view={...camera.view};
-                const reveal=quietSky() ? delay(880,signal) : animate(880,t=>camera.pan(view,camera.home,t/880),signal);
-                await Promise.all([landingWave,reveal]);
-                if(!valid())return;
-            }
             await theatre(phase===2?scenes.edict:scenes.letter);
             if (!valid()) return;
+            if(phase===3) {
+                // Do not ignite the board under the interlude. Keep control
+                // locked until the returning camera and actual hits finish.
+                if(!await chargeRegent(throne))return;
+                const view={...camera.view};
+                const reveal=quietSky() ? delay(880,signal) : animate(880,t=>camera.pan(view,camera.home,t/880),signal);
+                await Promise.all([startRegentRupture(throne),reveal]);
+                if(!valid())return;
+            }
             boss._campaignRefilling=true;
             boss.hp=boss.maxHp;
             // Reinforcements are the first board beat after the interlude,
@@ -429,7 +438,7 @@ export function createFinaleFlow(state,api) {
         fx.showFocus([]);
         boss.godMode=false; boss._campaignTargetable=true; boss._campaignNoCounter=false;
         refreshPhaseBoard();
-        const target=await passive({announceBetrayal:phase===3});
+        const target=await passive({announceBetrayal:phase===3,charged:phase===3});
         if(!valid())return;
         if (phase===2) {
             const [reaction,reply]=battleLines.chains;
@@ -447,7 +456,7 @@ export function createFinaleFlow(state,api) {
             await passive();
             return;
         }
-        let mechanical=Promise.resolve(), landed=false;
+        let landed=false;
         clearselection();
         const restoreView=await fx.transfer(site,()=>{
             if(!valid() || defeated)return;
@@ -462,14 +471,14 @@ export function createFinaleFlow(state,api) {
             relocate(state,boss,site);
             updateDistrictColor(site,guard(),boss);
             landed=true;
-            mechanical=startRegentRupture(site);
             logMessage('塞维鲁【紫旌夺心】 · 夺走据点，震裂宫墙。');
             emit('match:regentRaid',{part,q:site.q,r:site.r,districtId:site.districtId});
             refreshPhaseBoard();
             invalidateBoard();updateUI();
         });
         try {
-            if(valid() && landed) await Promise.all([passive({raid:true}),mechanical]);
+            if(landed && await chargeRegent(site))
+                await Promise.all([startRegentRupture(site),passive({raid:true,charged:true})]);
         } finally { restoreView(); }
     }
 
@@ -675,6 +684,7 @@ export function createFinaleFlow(state,api) {
                 if(!unit.canAct || unit.hp<=0)continue;
                 const tile=target();
                 if(!tile)continue;
+                if(unit===boss && (!await chargeRegent(tile) || !unit.canAct || !getAttackableTiles(unit,{forAiAction:true}).includes(tile)))continue;
                 const opts={forAiAction:true,holdPosition:hold || unit===boss};
                 issuedOrder=true; if(tile.unit)attackUnit(unit,tile.unit,opts);else attackCityTile(unit,tile,opts);
                 await waitForGuardMovement(unit);

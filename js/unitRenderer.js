@@ -246,7 +246,7 @@ export function drawUnit(unit, gameState, { deathGhost = false } = {}) {
             if (frameInfo.now < unit._airliftLandAt) return;
             unit._airliftLandAt = 0;
         }
-        if (unit._soulRecallLandAt) {      // E2 魂卒召回：黑烟飞抵后才现身
+        if (unit._soulRecallLandAt) {      // 魂卒召回：引魂抵达、印记开启才现身
             if (frameInfo.now < unit._soulRecallLandAt) return;
             unit._soulRecallLandAt = 0;
         }

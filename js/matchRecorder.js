@@ -109,6 +109,7 @@ function compactUnit(unit, tile) {
         fireSea: Number(unit.fireSea || 0),
         poisonTurns: Number(unit._poison?.turns || 0),
         isNewRecruit: unit.isNewRecruit === true,
+        ...(unit._isSoulMinion ? { isSoulMinion: true } : {}),
         displaySpeed: Number(unit.displaySpeed ?? unit.config?.speed ?? 0),
         followsCity: unit._followsCity ? { q: unit._followsCity.q, r: unit._followsCity.r } : null,
         guerrillaHiddenThroughRound: unit._guerrillaHiddenThroughRound ?? null,

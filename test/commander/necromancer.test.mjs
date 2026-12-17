@@ -10,6 +10,7 @@ export async function run(browser) {
         const assert = (cond, msg) => { if (cond) R.passed++; else R.failed++; R.logs.push((cond ? "✓" : "✗") + " " + msg); };
         class TestUnit {
             constructor(type, camp, tile) {
+                this.id = 100 * tile.q + tile.r;
                 this.type = type;
                 this.camp = camp;
                 this.tile = tile;
@@ -151,6 +152,53 @@ export async function run(browser) {
             }
             
         } catch(e) { assert(false, '第 3 项异常: ' + e.message); }
+
+        // 真实事件、图层与本地时间轴。诅咒致死后，原格可在同一回合立刻回魂。
+        try {
+            const { gameState: gs } = await import('/js/state.js');
+            const { emit } = await import('/js/eventBus.js');
+            const { settings } = await import('/js/settingsRuntime.js');
+            const { drawFxLayer, updateFxFns, clearFxLayers } = await import('/js/fxRegistry.js');
+            const { soulCurseEffects: curses, soulRecallEffects: recalls, clearTransientEffects } = await import('/js/effects.js');
+            await import('/js/visualEventBridge.js');
+            clearFxLayers();
+            (await import('/commander/fx/necromancer.js')).register();
+            const from = {q:0, r:0, x:48, y:74};
+            const to = {q:2, r:0, x:170, y:74};
+            const mage = new TestUnit('infantry', CAMP.player1, from);
+            const foe = new TestUnit('infantry', CAMP.player2, to);
+            foe.hp = 10;
+            foe.applyDamage = amount => { foe.hp -= amount; to.unit = null; return true; };
+            gs.skirmishFog = false;
+            gs.tiles = [from, to];
+            gs.tileMap = new Map([['0,0', from], ['2,0', to]]);
+            gs._soulMarks = [{q:2, r:0, campKey:'player1', origType:'infantry', origMaxHp:200}];
+            const soulRites = [];
+            settings.reducedMotion = false;
+            cmdr.onTurnStart(gs, CAMP.player1, {
+                findCommanderUnit: () => mage, campKey:'player1', soulRites, logMessage() {}
+            });
+            assert(soulRites.map(rite => rite.kind).join() === 'curse,recall' && soulRites[0].killed, '同格先咒杀后回魂');
+            assert(curses.length === 1 && recalls.length === 1 && recalls[0].afterCurse, '同格抽魂、唤魂错开');
+            assert(to.unit?._soulRecallLandAt === recalls[0].startTime + recalls[0].landMs, '棋子显形对齐印记开启');
+            const c = new OffscreenCanvas(228,128).getContext('2d', {willReadFrequently:true});
+            const anyInk = () => c.getImageData(0,0,228,128).data.some(n => n);
+            for (const [layer,ms] of [['badgeLight',10], ['underUnits',290], ['badgeLight',recalls[0].landMs + 42]]) {
+                c.clearRect(0,0,228,128);
+                drawFxLayer(layer, c, recalls[0].startTime + ms);
+                assert(anyInk(), '亡魂特效 ' + layer + ' 可见 @' + ms + 'ms');
+            }
+            const recallsStart = recalls[0].startTime;
+            updateFxFns(0, recallsStart + 1800);
+            assert(!curses.length && !recalls.length, '演出结束释放临时效果');
+            const hp = to.unit.hp;
+            const normalDuration = to.unit._soulRecallLandAt - recallsStart;
+            settings.reducedMotion = true;
+            for (const rite of JSON.parse(JSON.stringify(soulRites))) emit('fx:soulRite', rite);
+            assert(recalls.length === 1 && recalls[0].landMs < normalDuration && to.unit.hp === hp, '回放走本地低动效计时，不重复结算');
+            clearTransientEffects();
+            assert(!curses.length && !recalls.length, '换局清空亡魂特效');
+        } catch(e) { assert(false, '亡魂演出异常: ' + e.message); }
 
         return R;
     });
