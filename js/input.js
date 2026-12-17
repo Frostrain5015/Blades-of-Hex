@@ -543,7 +543,7 @@ function _collectBoardActions(unit, tile = null) {
     if(watcher?.stance && watcher.unit===unit) {
         const active=watcher.watching();
         actions.push({kind:'watcherStance',key:'campaign:watcher-stance',buttonId:'boardRoyalStance',unitId:unit.id,
-            icon:'🎯',label:active?'切回突击':'守望者',theme:'specialization',active,canUse:watcher.canToggle()});
+            icon:'🎯',label:active?'切换到普通武器':'切换到守望者',theme:'specialization',active,canUse:watcher.canToggle()});
     }
     const isControllable = _isLocalActionCamp(unit.camp);
     const unavailableReason = _sameCampInput(unit.camp, _getMyCampInput())
@@ -2344,7 +2344,9 @@ function _syncSelectionHud(tile) {
     const selectionKey = unit ? 'unit:' + unit.id : 'tile:' + tile.q + ':' + tile.r;
     const sharedHealth = getKmtSharedHealth(getKmtLinkedUnits(unit, gameState));
     const minRange = getMinimumAttackRange(unit?.type);
-    const maxRange = unit ? unit.getEffectiveRange?.() ?? unit.config.range : 0;
+    const watcher = gameState._royalWatcher;
+    const watcherRange = watcher?.stance && watcher.unit === unit && watcher.watching() ? watcher.range : null;
+    const maxRange = watcherRange ?? (unit ? unit.getEffectiveRange?.() ?? unit.config.range : 0);
     const rangeLabel = minRange > 1 ? `${minRange}-${Math.min(getAttackRangeCap(unit.type), maxRange)}` : maxRange;
     const now = performance.now();
     const oathHp = unit ? getAureliaOathPresentedHealth(unit,now) : null;

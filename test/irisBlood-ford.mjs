@@ -190,15 +190,18 @@ try {
     await tap('titus');
     const toggle=page.locator('#boardRoyalStance');
     const watcherIcon=toggle.locator('.canvas-action-icon');
+    assert.equal(await toggle.getAttribute('aria-label'),'切换到守望者');
     assert.equal(await watcherIcon.textContent(),'🎯');
     await toggle.click();
+    assert.equal(await toggle.getAttribute('aria-label'),'切换到普通武器');
     assert.equal(await watcherIcon.textContent(),'🎯');
     assert.equal(await page.evaluate(()=>s._royalWatcher.watching()&&!u('titus')._campaignCanAttack&&u('adrian')._royalBadge==='king'),true);
-    // Put a test unit just inside ordinary infantry range. Clicking it from
+    assert.match(await page.locator('#selectionHudStats').textContent(),/📡\s*3/);
+    // Put a test unit exactly three hexes away. Clicking it from
     // the Watcher stance is a mark, not an attack or a movement curse.
     const markProbe=await page.evaluate(()=>{
         const foe=u('ford-west-front-b');const prior=[foe.hp,foe.getEffectiveSpeed()];
-        pose(foe.id,[-3,-1]);paint();return prior;
+        pose(foe.id,[-1,0]);paint();return prior;
     });
     await tap('titus');await tap('ford-west-front-b');
     assert.deepEqual(await page.evaluate(()=>{
@@ -220,10 +223,11 @@ try {
     });
     assert.deepEqual(await watcherBeam(),[true,true],'Titus projects the live red Watcher beam, not only a target marker');
     if(process.env.IRIS_FORD_SHOTS)await page.screenshot({path:'.tmp-iris/ford-titus-watcher.png'});
-    await page.evaluate(()=>{pose('ford-west-front-b',[-7,0]);paint();});
+    await page.evaluate(()=>{pose('ford-west-front-b',[-7,-1]);paint();});
     assert.equal(await page.evaluate(()=>s._royalWatcher.currentTarget()),null);
     await page.waitForTimeout(260); // normal motion can first retract the released light
-    assert.deepEqual(await watcherBeam(),[false,false],'leaving ordinary attack range also clears the beam');
+    assert.deepEqual(await watcherBeam(),[false,false],'leaving the three-hex Watcher range also clears the beam');
+    await page.evaluate(()=>{pose('ford-west-front-b',[-7,0]);paint();});
     if(process.env.IRIS_FORD_SHOTS)await page.screenshot({path:'.tmp-iris/ford-overview.png'});
     const positions=await page.evaluate(()=>['nia','ford-ship','ford-harbor-watch'].map(id=>[u(id).tile.q,u(id).tile.r]));
     const end=async()=>{

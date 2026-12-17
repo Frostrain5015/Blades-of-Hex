@@ -26,6 +26,26 @@ function exercise() {
     return {state,watcher,adrian,defender,other,ally,crown,guard,petra,begin,relocate};
 }
 
+test('Titus watches up to three hexes without changing his ordinary weapon range',()=>{
+    const {state,adrian,defender,other,relocate,begin}=exercise();
+    adrian.getEffectiveRange=()=>1;
+    const watcher=state._royalWatcher=createRoyalWatcherRules(state,adrian,()=>true,{stance:true});
+    relocate(other,4);
+    assert.equal(watcher.canMark(defender),false);
+    assert.equal(watcher.toggle(),true);
+    assert.equal(watcher.range,3);
+    assert.equal(watcher.canMark(other),false);
+    assert.equal(watcher.mark(defender),true);
+    assert.equal(adrian.getEffectiveRange(),1);
+    assert.equal(watcher.currentTarget(),defender);
+    relocate(defender,5);
+    assert.equal(watcher.currentTarget(),null);
+    begin();
+    assert.equal(watcher.toggle(),true);
+    assert.equal(watcher.canMark(other),false);
+    assert.equal(adrian.getEffectiveRange(),1);
+});
+
 test('one independent mark per Crown turn, with no action or movement cost and flat defense',()=>{
     const {state,watcher,adrian,defender,other,ally,guard,petra,begin}=exercise();
     assert.equal(watcher.mark(ally),false);

@@ -21,7 +21,7 @@ export function createRoyalWatcherRules(state,adrian,enabled=()=>true,{stance=fa
         && !unit._constructionScaffold && !unit._engineerScaffold && onBoard(state,unit)
         && isHostile(state,crown,unit.camp)
         && !(unit._irisRegencyCamp && isFriendly(state,crown,unit._irisRegencyCamp))
-        && hexDistance(adrian.tile,unit.tile)<=(stance ? adrian.getEffectiveRange() : WATCHER_RANGE)
+        && hexDistance(adrian.tile,unit.tile)<=WATCHER_RANGE
         && isTileVisible(unit.tile,crown,state) && isUnitVisibleToCamp(unit,crown,state));
     // The watch is independent of Edict and movement, but still only a Crown-turn skill.
     const actionOpen=()=>validSource() && state.currentCamp===crown && !adrian.isNewRecruit
@@ -43,7 +43,7 @@ export function createRoyalWatcherRules(state,adrian,enabled=()=>true,{stance=fa
         return target;
     }
     return {
-        unit:adrian, currentTarget, canAim, canMark, stance, watching:()=>watching, canToggle,
+        unit:adrian, range:WATCHER_RANGE, currentTarget, canAim, canMark, stance, watching:()=>watching, canToggle,
         noteAttack(){if(stance)usedTurn=state.turnCounter;},
         toggle(){
             if(!canToggle())return false;
