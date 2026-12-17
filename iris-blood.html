@@ -1,5 +1,11 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>染血的鸢尾花 · 奥雷利亚军用舆图</title>
+<style>html.pc-only body > :not(#pcOnlyNotice){display:none!important}html:not(.pc-only) #pcOnlyNotice{display:none!important}html.pc-only body{margin:8px!important;display:block!important;background:#fff!important;color:#000!important;font:16px system-ui!important}html.pc-only #pcOnlyNotice{display:block!important}</style>
+<script>
+    // Desktop-mode iPad Safari identifies as Macintosh in the HTTP headers.
+    if (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
+        document.documentElement.classList.add('pc-only');
+</script>
 <link rel="stylesheet" href="./campaign/atlas/atlas.css">
 <link rel="stylesheet" href="./campaign/atlas/briefing.css">
 <style>
@@ -18,7 +24,7 @@ if (location.hash === '#epilogue-return' || location.hash === '#epilogue-still')
     setTimeout(() => root.classList.remove('iris-return'), 8000);
 }
 </script></head>
-<body>
+<body><div id="pcOnlyNotice">请使用PC端游玩</div>
 <svg width="0" height="0" style="position:absolute" xmlns="http://www.w3.org/2000/svg"><defs>
 <symbol id="book" viewBox="0 0 24 24"><path d="M12 6Q8 3 2 4V19Q8 18 12 21Q16 18 22 19V4Q16 3 12 6V21M6 9L9 10M6 13L9 14M15 10L18 9M15 14L18 13"/></symbol>
 <symbol id="pin" viewBox="0 0 24 24"><path d="M12 22S4 14 4 9A8 8 0 1 1 20 9Q20 14 12 22Z"/><circle cx="12" cy="9" r="3"/></symbol>

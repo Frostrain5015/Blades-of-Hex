@@ -96,15 +96,31 @@ try {
     assert.deepEqual(errors, [], 'no uncaught page JS errors');
     assert.deepEqual(responses.filter(s => !s.includes('/api/') && !s.includes('/auth/')), [], 'no failed static resources');
 
-    const mobile = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, deviceScaleFactor: 2 });
-    await mobile.goto(base + '/iris-blood');
-    await mobile.locator('#enter').waitFor();
-    const mobileWidth = await mobile.evaluate(() => ({
-        document: document.documentElement.scrollWidth,
-        viewport: window.innerWidth
-    }));
-    assert.ok(mobileWidth.document <= mobileWidth.viewport + 1, 'mobile atlas has no horizontal page overflow');
-    console.log('Iris atlas route, isolation, direct battle and lock, and mobile entry verified.');
+    const phoneAgents = [
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 18_3 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1',
+        'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36'
+    ];
+    for (const userAgent of phoneAgents) {
+        const mobile = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, userAgent });
+        for (const path of ['/', '/index.html', '/iris-blood', '/iris-blood?stage=iris-14', '/irisblood/?stage=iris-10', '/iris-blood.html', '/campaign/terrain-preview-air.html']) {
+            const res = await mobile.goto(base + path);
+            assert.equal(res.status(), 200, path);
+            assert.match(res.headers()['content-type'], /^text\/plain/, path);
+            assert.equal(await res.text(), '请使用PC端游玩', path);
+            assert.equal(await mobile.locator('#gameCanvas,#enter').count(), 0, path);
+        }
+        await mobile.close();
+    }
+    const ipadDesktop = await browser.newPage({
+        userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15) AppleWebKit/605.1.15 Safari/605.1.15'
+    });
+    await ipadDesktop.addInitScript(() => Object.defineProperty(navigator, 'maxTouchPoints', { get: () => 5 }));
+    for (const path of ['/', '/iris-blood']) {
+        await ipadDesktop.goto(base + path);
+        assert.equal(await ipadDesktop.locator('body').innerText(), '请使用PC端游玩', path);
+    }
+    await ipadDesktop.close();
+    console.log('Iris atlas route, isolation, direct battle and lock, and PC-only access verified.');
 } finally {
     await browser?.close();
     stop();

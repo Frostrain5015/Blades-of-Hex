@@ -83,7 +83,8 @@ try {
             attackUnit(unit, center.unit);
             const event = events.at(-1);
             if (!event || events.length !== results.length + 1) throw Error('no strike: ' + unit.id);
-            const now = event.received + event.qixueImpactMs;
+            assert.ok(event.qixueImpactAt > event.received + 150, 'strike announces the future contact frame');
+            const now = event.qixueImpactAt;
             const arc = c.arc.bind(c), heads = [];
             c.arc = (...args) => { heads.push(args[4]); arc(...args); };
             const paint = delay => {
@@ -120,7 +121,7 @@ try {
         assert.deepEqual(o.hits, expected.map(([id]) => id));
         assert.deepEqual(o.labels, [], 'preview never draws numeric damage multipliers');
         assert.equal(o.previewCount, expected.length, 'preview keeps a hex outline for all affected units');
-        assert.equal(o.delayed, !!i);
+        assert.equal(o.delayed, true, 'both front-line and ranged attacks use the short visible windup');
         assert.ok(o.actualHits);
         assert.deepEqual(o.flecks, [false, !i], 'outward particles start only as the blade reaches this enemy, never in reduced motion');
         const [a, b, c, d] = o.sweep;

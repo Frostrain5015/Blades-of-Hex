@@ -4,6 +4,12 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <title>Blades of Hex</title>
+<style>html.pc-only body > :not(#pcOnlyNotice){display:none!important}html:not(.pc-only) #pcOnlyNotice{display:none!important}html.pc-only body{margin:8px!important;display:block!important;background:#fff!important;color:#000!important;font:16px system-ui!important}html.pc-only #pcOnlyNotice{display:block!important}</style>
+<script>
+    // Desktop-mode iPad Safari identifies as Macintosh in the HTTP headers.
+    if (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
+        document.documentElement.classList.add('pc-only');
+</script>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>⚔️</text></svg>">
     <link rel="stylesheet" href="css/style.css">
     <link rel="stylesheet" href="css/campaignObjectives.css">
@@ -13,7 +19,7 @@
     { "imports": { "pixi.js": "/vendor/pixi.mjs" } }
     </script>
 </head>
-<body>
+<body><div id="pcOnlyNotice">请使用PC端游玩</div>
 
 <!-- 竖屏提示 -->
 <div id="portraitWarning">

@@ -36,7 +36,7 @@ try {
         .map(button => button.title));
     assert.deepEqual(inaccessible, []);
 
-    async function assertDrillPortraitLayout(label) {
+    async function assertPortraitLayout(label) {
         const collisions = await page.locator('.general .bust').evaluateAll(nodes => {
             const boxes = nodes.map(bust => ({id:bust.parentElement.dataset.idol,rect:bust.getBoundingClientRect()}));
             return boxes.flatMap(({id,rect:a},i)=>boxes.slice(i+1).filter(({rect:b})=>
@@ -47,13 +47,29 @@ try {
     }
     for (const [width,height] of [[1440,900],[844,390],[390,844]]) {
         await page.setViewportSize({width,height});
-        await assertDrillPortraitLayout('world '+width+'x'+height);
+        await assertPortraitLayout('world '+width+'x'+height);
         await page.click('#enter');
         await page.waitForFunction(()=>document.querySelector('#geo').dataset.base==='ak');
-        await assertDrillPortraitLayout('Akros '+width+'x'+height);
+        await assertPortraitLayout('Akros '+width+'x'+height);
         await page.click('#backBtn');
     }
+    for (const [width,height] of [[1440,900],[844,390],[390,844]]) {
+        await page.setViewportSize({width,height});
+        await page.goto(base + '/iris-blood#14');
+        await page.reload();
+        for (const view of ['ak','chart']) {
+            await page.waitForFunction(key=>document.querySelector('#geo').dataset.base===key,view);
+            const agrius=page.locator('.general[data-idol="G"]');
+            assert.equal(await agrius.count(),1);
+            assert.equal(await agrius.getAttribute('data-name'),'阿格利乌斯');
+            await agrius.locator('img').evaluate(img=>img.decode());
+            await assertPortraitLayout('Griffin Gate '+view+' '+width+'x'+height);
+            if(view==='ak')await page.click('#backBtn');
+        }
+    }
     await page.setViewportSize({width:1440,height:900});
+    await page.goto(base + '/iris-blood');
+    await page.reload();
 
     await page.click('#booklet');
     assert.match(await page.locator('#bookSpread').innerText(), /00 \/ 16/);

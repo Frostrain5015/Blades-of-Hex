@@ -1,3 +1,4 @@
+import { clearCommanderImpact } from './commanderImpactFx.js';
 import { HEX_SIZE, LOGICAL_W, settings, TACTICAL_CARD_CONFIG, COLONEL_CARDS, MORALE_CONFIG } from './config.js';
 import { playSound } from './audio.js';
 import { AIRSTRIKE_FLIGHT, getStukaFlightPosition, HEAVY_CANNON_CHARGE_MS, HEAVY_CANNON_IMPACT_MS } from '../rules/attackPresentation.js';
@@ -1135,7 +1136,7 @@ export function getRecoilOffset(x, y, now) {
 // ===== 近战突进特效（徽章撞向目标后弹回） =====================
 export const charges = [];
 
-export function triggerCharge(unitId, unitX, unitY, targetX, targetY) {
+export function triggerCharge(unitId, unitX, unitY, targetX, targetY, { delayMs = 0, startAt = performance.now() } = {}) {
     const dx = targetX - unitX;
     const dy = targetY - unitY;
     const dist = Math.sqrt(dx * dx + dy * dy) || 1;
@@ -1144,17 +1145,30 @@ export function triggerCharge(unitId, unitX, unitY, targetX, targetY) {
         unitId,
         ox: (dx / dist) * maxDist,
         oy: (dy / dist) * maxDist,
-        startTime: performance.now(),
-        duration: 160
+        startTime: startAt + delayMs,
+        duration: 160,
+        hitstop: 0
     });
+}
+
+export function holdChargeAtPeak(unitId, holdMs) {
+    for (let i = charges.length - 1; i >= 0; i--) {
+        const charge = charges[i];
+        if (charge.unitId !== unitId || performance.now() >= charge.startTime + charge.duration) continue;
+        charge.hitstop = Math.max(charge.hitstop, holdMs);
+        return;
+    }
 }
 
 export function getChargeOffset(unitId, now) {
     for (let i = charges.length - 1; i >= 0; i--) {
         const c = charges[i];
         if (c.unitId !== unitId) continue;
-        const elapsed = now - c.startTime;
-        if (elapsed >= c.duration) { charges.splice(i, 1); return null; }
+        let elapsed = now - c.startTime;
+        if (elapsed < 0) return null;
+        if (elapsed >= c.duration + c.hitstop) { charges.splice(i, 1); return null; }
+        const apex = .22 * c.duration;
+        if (elapsed > apex) elapsed = Math.max(apex, elapsed - c.hitstop);
         const p = elapsed / c.duration;
         // 快出 → 微过冲 → 急回
         let force;
@@ -2752,6 +2766,7 @@ export function drawGuerrillaAmbushes(ctx2d, now) {
 
 // ===== 清除所有瞬时效果（用于联机重连状态恢复） =====================
 export function clearTransientEffects() {
+    clearCommanderImpact();
     particles.length = 0;
     iconEffects.length = 0;
     meleeSlashes.length = 0;

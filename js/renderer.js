@@ -1,3 +1,4 @@
+import { drawCommanderImpacts } from './commanderImpactFx.js';
 import { HEX_SIZE, LOGICAL_W, LOGICAL_H, ctx, cardCanvas, cardCtx, hexPath, drawHexagonOutline, roundRectPath, COUNTER_RELATION, frameInfo, MORALE_CONFIG, TACTICAL_CARD_CONFIG, CARD_SYSTEM_CONFIG, HEX_NEIGHBORS, pulseSine, COLONEL_CARDS, COLONEL_CARD_GOLD, settings } from './config.js';
 import { getCommander, allCommanders as COMMANDER_CONFIG } from '../commander/index.js';
 import { getPortrait, getTransparentPortrait } from './portraitLoader.js';
@@ -1133,6 +1134,8 @@ function _renderGame() {
     }
     // ── 将领特效图层：weatherOverlay（天气粒子之后；占星者星光力场覆绘）──
     drawFxLayer('weatherOverlay', ctx, now);
+
+    drawCommanderImpacts(ctx, now, settings.reducedMotion === true);
 
     // 攻击闪光
     drawAttackFlashes(ctx, now);

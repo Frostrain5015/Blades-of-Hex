@@ -2,6 +2,7 @@ import { defineConfig } from 'vite';
 import { fileURLToPath, URL } from 'node:url';
 import { dirname, join } from 'node:path';
 import { cp, copyFile, mkdir } from 'node:fs/promises';
+import pcOnly from './server/pcOnly.cjs';
 
 const entry = relativePath => fileURLToPath(new URL(relativePath, import.meta.url));
 
@@ -10,6 +11,7 @@ function irisRoutes() {
     function configure(server) {
         server.middlewares.use((req, res, next) => {
             const url = new URL(req.url, 'http://localhost');
+            if (pcOnly.handlePcOnly(req, res, url.pathname)) return;
             if (['/iris-blood/', '/irisblood', '/irisblood/'].includes(url.pathname)) {
                 res.writeHead(308, { Location: '/iris-blood' + url.search });
                 res.end();

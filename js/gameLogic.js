@@ -1,3 +1,4 @@
+import { COMMANDER_WINDUP_MS, COMMANDER_CONTACT_HOLD_MS, presentCommanderWindup, presentCommanderContact } from './commanderImpactFx.js';
 import { hasIrisBloodline } from '../rules/irisBloodline.js';
 import { applyWatcherDefense, campaignDodgesAttack, campaignProtected, canTargetCampaignStructure, damageCampaignStructure, withCampaignCombatAction } from '../rules/campaignCombat.js';
 import { UNIT_CONFIG, hexDistance, invalidateBoard, HEX_NEIGHBORS, TERRAIN_CONFIG, calcIncome, WEATHER_CYCLE, TACTICAL_CARD_CONFIG, CARD_SYSTEM_CONFIG, DECK_COMPOSITION, SKIRMISH_EXTRAS, VILLAGE_GOLD, applyNeutralEconomyRate, VILLAGE_MIN_DIST, HEX_SIZE, COLONEL_CARDS, COLONEL_CARD_GOLD, COMMANDER_REROLL_COST, getRound, getRoundIndex, getFactionCount } from './config.js';
@@ -42,7 +43,7 @@ import {
     spawnMoraleEffect, spawnCommanderSkillEffect,
     triggerFactionMoraleFlash,
     spawnGuerrillaBullet, spawnProjectile, getProjectileFlightMs, spawnTorpedo, getTorpedoFlightMs, spawnDroneProjectile, DRONE_PROJECTILE_IMPACT_MS,
-    spawnStrafeTracer, spawnDroneSuicideFlak, spawnDroneDive, triggerRecoil, triggerCharge,
+    spawnStrafeTracer, spawnDroneSuicideFlak, spawnDroneDive, triggerRecoil, triggerCharge, holdChargeAtPeak,
     spawnLightningStrike, spawnOrbitalBeam,
     spawnGoldenFlame, spawnVictoryRipple,
     spawnCoinRain, spawnMinisterDominionRing,
@@ -2890,6 +2891,9 @@ function _attackUnit(attackerUnit, targetUnit, options) {
     const _smiteLabel = _hasSmite ? (attackerUnit._smiteCharged ? '至圣斩·誓约' : '至圣斩') : '';
     const qixueActive = isQixueArmed(attackerUnit);
     const qixueAttackCamp = attackerUnit.camp;
+    const impactSpec = { fromX, fromY, x: toX, y: toY, q: primaryTargetTile.q, r: primaryTargetTile.r,
+        sourceId: attackerUnit.id, targetId: targetUnit.id, charged: !!attackerUnit._smiteCharged };
+    const attackBoard = gameState.tiles;
 
     // 战役模式才允许攻击触发外交变更（标准对局外交关系固定）
     if (gameState.campaignMode) {
@@ -2944,9 +2948,25 @@ function _attackUnit(attackerUnit, targetUnit, options) {
         ? CARRIER_STRAFE_IMPACT_MS : 0;
     const culturalImpactMs = attackerUnit.type === 'fr_heavy_cannon' ? HEAVY_CANNON_IMPACT_MS
         : attackerUnit.type === 'ru_katyusha' ? KATYUSHA_IMPACT_MS : 0;
-    const _impactVisualMs = _torpedoMs || _airStrafeMs || culturalImpactMs
+    const nativeImpactMs = _torpedoMs || _airStrafeMs || culturalImpactMs
         || (attackerUnit.type === 'cpc_guerrilla' && !attackerUnit.isEmbarked ? CULTURE_STRIKE_TIMING.normalBullet
             : attackerUnit.type === 'us_marine' ? DRONE_PROJECTILE_IMPACT_MS : 0);
+    const nativeContact = _wardDodgeImpactDelay(attackerUnit, primaryTargetTile, attackPresentation);
+    const qixueRelease = qixueActive ? (attackPresentation === ATTACK_PRESENTATION.ASSAULT ? COMMANDER_WINDUP_MS - nativeContact : COMMANDER_WINDUP_MS) : 0;
+    const pursuitCandidate = !isCarrierStrafe && attackerUnit.commander === 'centurion' && !attackerUnit._centurionTriggered;
+    const _impactVisualMs = qixueActive ? qixueRelease + nativeContact : pursuitCandidate ? nativeContact : nativeImpactMs;
+    let pursuitContactMs = null;
+    const presentPursuit = () => {
+        if (pursuitContactMs !== null || !pursuitCandidate) return;
+        pursuitContactMs = nativeContact;
+        const at = barrageStartedAt + nativeContact;
+        presentCommanderContact('pursuit', { ...impactSpec, at });
+        if (attackPresentation === ATTACK_PRESENTATION.ASSAULT)
+            holdChargeAtPeak(attackerUnit.id, COMMANDER_CONTACT_HOLD_MS);
+        const ghost = gameState.unitDeathGhosts?.find(g => g.unit === targetUnit);
+        if (ghost) ghost.until = Math.max(ghost.until, at + COMMANDER_CONTACT_HOLD_MS);
+    };
+    const onCurrentBoard = fn => () => { if (gameState.tiles === attackBoard) fn(); };
     // 飞行类攻击的击杀伴随特效（士气上升/斩将全军鼓舞等）统一延迟到弹着爆炸时刻
     const _deferImpactFx = (fn) => _impactVisualMs > 0 ? setTimeout(fn, _impactVisualMs) : fn();
     const ambush = isStealthGuerrilla(attackerUnit);
@@ -2978,9 +2998,7 @@ function _attackUnit(attackerUnit, targetUnit, options) {
             (gameState._colonelAirStacks[carrierCampKey] || 0) + 1
         );
     }
-    if (attackerUnit._smiteReady) {
-        setTimeout(() => playSound('lightning'), 500);
-    } else {
+    const attackSound = () => {
         const soundPresentation = classifyAttackPresentation(attackerUnit);
         // 鱼雷发射阶段保持安静，explosion 只在弹体抵达目标时播放。
         if (soundPresentation !== ATTACK_PRESENTATION.FIRE_TORPEDO && attackerUnit.type !== 'fr_heavy_cannon'
@@ -2993,6 +3011,10 @@ function _attackUnit(attackerUnit, targetUnit, options) {
                     ? 'cannon'
                     : (attackResult.isCrit ? 'crit' : 'attack'));
         }
+    };
+    if (!_hasSmite) {
+        if (qixueRelease) setTimeout(onCurrentBoard(attackSound), attackPresentation === ATTACK_PRESENTATION.ASSAULT ? _impactVisualMs : qixueRelease);
+        else attackSound();
     }
     const isCrit = attackResult.isCrit;
 
@@ -3016,13 +3038,17 @@ function _attackUnit(attackerUnit, targetUnit, options) {
     let katyushaCounterDodged = false;
     let ambushFx = null;
 
+    if (qixueActive) {
+        presentCommanderWindup('qixue', { ...impactSpec, at: barrageStartedAt });
+        if (!attackDodged) presentCommanderContact('qixue', { ...impactSpec, at: barrageStartedAt + _impactVisualMs });
+    }
     if (!attackDodged) {
         const hpBeforeDmg = targetUnit.hp;
         const strongholdImpactMs = _impactVisualMs || (attackPresentation === ATTACK_PRESENTATION.FIRE_CANNON
             ? getProjectileFlightMs(fromX, fromY, toX, toY)
             : attackPresentation === ATTACK_PRESENTATION.FIRE_TRACER ? DRONE_PROJECTILE_IMPACT_MS : 0);
         if (isKatyusha) {
-            const barrage = applyKatyushaBarrageDamage(attackerUnit, targetUnit, attackResult.dmg, barrageStartedAt, isCrit);
+            const barrage = applyKatyushaBarrageDamage(attackerUnit, targetUnit, attackResult.dmg, barrageStartedAt + qixueRelease, isCrit);
             isTargetDead = barrage.killed;
             katyushaHpShares = barrage.hpShares;
         } else {
@@ -3157,6 +3183,7 @@ function _attackUnit(attackerUnit, targetUnit, options) {
 
     let atkCmdResult = null, ctrCmdResult = null;
     try {
+        const attackFx = () => {
         if (attackPresentation === ATTACK_PRESENTATION.FIRE_TORPEDO) {
             spawnTorpedo(fromX, fromY, toX, toY, isCrit);
         } else if (attackPresentation === ATTACK_PRESENTATION.FIRE_AIR_STRAFE) {
@@ -3185,7 +3212,7 @@ function _attackUnit(attackerUnit, targetUnit, options) {
             };
             if (attackerUnit.type === 'ru_katyusha') {
                 spawnKatyushaBarrage(fromX, fromY, toX, toY, isCrit, impact, {
-                    startedAt: barrageStartedAt, splash: specializationSplashResults, dodged: attackDodged
+                    startedAt: barrageStartedAt + qixueRelease, splash: specializationSplashResults, dodged: attackDodged
                 });
             } else if (attackerUnit.type === 'fr_heavy_cannon') {
                 spawnHeavyCannonShell(fromX, fromY, toX, toY, isCrit, null, {
@@ -3203,13 +3230,14 @@ function _attackUnit(attackerUnit, targetUnit, options) {
                 spawnDirectionalParticles(fromX, fromY, toX, toY, '#ff8844', isCrit ? 4 : 2);
                 // 无人机普攻不震屏，更贴合枪弹手感
             });
-        } else if (!attackDodged && !ambush) {
+        } else if (!attackDodged && !ambush && !qixueActive && !_hasSmite) {
             triggerAttackFlash(toX, toY, isCrit);
-            if (!qixueActive) {
-                spawnMeleeSlash(toX, toY, fromX, fromY, isCrit);
-                triggerScreenShake(isCrit ? 6 : 3, isCrit ? 200 : 120);
-            }
+            spawnMeleeSlash(toX, toY, fromX, fromY, isCrit);
+            triggerScreenShake(isCrit ? 6 : 3, isCrit ? 200 : 120);
         }
+        };
+        if (qixueRelease) setTimeout(onCurrentBoard(attackFx), qixueRelease);
+        else attackFx();
         if (!attackDodged && extraSalvoResult) {
             setTimeout(() => {
                 playSound('cannon');
@@ -3233,12 +3261,14 @@ function _attackUnit(attackerUnit, targetUnit, options) {
             emit('fx:qixueSlash', {
                 fromX, fromY, fromQ: attackerStartTile.q, fromR: attackerStartTile.r,
                 x: toX, y: toY, q: primaryTargetTile.q, r: primaryTargetTile.r,
-                isCrit, berserkerSplash: qixueSplashResults, qixueImpactMs, qixueHpDamage: hpDamageDealt
+                isCrit, berserkerSplash: qixueSplashResults, qixueImpactMs,
+                qixueImpactAt: barrageStartedAt + qixueImpactMs, qixueHpDamage: hpDamageDealt
             });
         }
-        // 近战突进特效（击杀时由 movePath 处理位移，不重复触发；碉堡/无人机不可移动，无突进）
-        if (!ambush && attackPresentation === ATTACK_PRESENTATION.ASSAULT && !isTargetDead) {
-            triggerCharge(attackerUnit.id, fromX, fromY, toX, toY);
+        // A lethal Qixue still shows its native lunge before its capture path.
+        if (!ambush && attackPresentation === ATTACK_PRESENTATION.ASSAULT && (!_hasSmite && (!isTargetDead || (qixueActive && !attackDodged)))) {
+            triggerCharge(attackerUnit.id, fromX, fromY, toX, toY, { delayMs: qixueRelease, startAt: barrageStartedAt });
+            if (qixueActive && !attackDodged) holdChargeAtPeak(attackerUnit.id, COMMANDER_CONTACT_HOLD_MS);
         }
         if (!ambush && attackDodged) {
             logMessage(`${targetUnit.camp.name}的${targetUnit.config.name}闪避了${attackerUnit.camp.name}${attackerUnit.config.name}的攻击`);
@@ -3253,6 +3283,7 @@ function _attackUnit(attackerUnit, targetUnit, options) {
             ? null
             : triggerCommanderOnAttackEx(attackerUnit, targetUnit, attackResult.dmg, attackResult.isCrit, isTargetDead)))(attackDodged);
         if (atkCmdResult) {
+            if (atkCmdResult.canActAgain) presentPursuit();
             if (atkCmdResult.healAmt) {
                 _healAmtRemote = atkCmdResult.healAmt; _healX = attackerUnit.tile.x; _healY = attackerUnit.tile.y;
             }
@@ -3261,32 +3292,20 @@ function _attackUnit(attackerUnit, targetUnit, options) {
                 _moraleFxUnitId = targetUnit.id;
             }
             if (atkCmdResult.smiteDmg) {
-                // 至圣斩：三段递进动画
-                // Phase 2: 飞剑命中后金色光束降临（由 paladin/FX 的 drawBeamProjectiles 在 hit 时自动完成）
-                // Phase 3: 真伤数字 + 强震
-                const smiteDelay = 220;
-                const smiteLabel = _smiteLabel || '至圣斩';
-                setTimeout(() => {
-                    // 金色光束从目标上方降落
-                    spawnGoldenBeam(toX, toY);
-                    playSound('lightning');
-                }, smiteDelay);
-                // 真实伤害必须同步执行，否则 isTargetDead 无法正确阻止反击
+                // Ordinary and true damage commit here, on the same frame as the bolt.
                 const smiteKilled = targetUnit.applyDamage(atkCmdResult.smiteDmg, { source: 'true', attacker: attackerUnit });
+                targetUnit._hpBarDelayUntil = 0;
                 targetUnit.displayHp = targetUnit.hp;
                 if (smiteKilled) isTargetDead = true;
                 _smiteDmgRemote = atkCmdResult.smiteDmg;
-                // 真伤数字同步登记（含光束落地延迟），广播快照可捕获
                 enqueueFloatText({
-                    x: toX, y: toY, q: targetUnit.tile.q, r: targetUnit.tile.r,
-                    value: atkCmdResult.smiteDmg, isTrueDmg: true,
-                    timeLeft: 1200, delayMs: smiteDelay + 200
-                });
-                setTimeout(() => {
-                    triggerAttackFlash(toX, toY, true);
-                    spawnCommanderSkillEffect(toX, toY, '✝️', smiteLabel, true);
-                    triggerScreenShake(_hasSmite && smiteLabel === '至圣斩·誓约' ? 12 : 9, 400);
-                }, smiteDelay + 200);
+                    x: toX + 12, y: toY - 12, q: primaryTargetTile.q, r: primaryTargetTile.r,
+                    value: atkCmdResult.smiteDmg, isTrueDmg: true, timeLeft: 1200
+                }, { stagger: false });
+                playSound('lightning');
+                triggerAttackFlash(toX, toY, true);
+                triggerScreenShake(impactSpec.charged ? 12 : 9, 255);
+                presentCommanderContact('smite', impactSpec);
             }
         }
         _cmdFxData = _atkCmdFxCapture;
@@ -3303,12 +3322,15 @@ function _attackUnit(attackerUnit, targetUnit, options) {
 
             const counterPresentation = classifyAttackPresentation(targetUnit);
             const isKatyushaCounter = targetUnit.type === 'ru_katyusha';
-            const counterStartedAt = performance.now();
-            const counterImpactMs = counterPresentation === ATTACK_PRESENTATION.FIRE_TORPEDO
+            const counterLead = qixueActive ? _impactVisualMs + COMMANDER_CONTACT_HOLD_MS
+                : pursuitContactMs !== null ? pursuitContactMs + COMMANDER_CONTACT_HOLD_MS : 0;
+            const counterStartedAt = performance.now() + counterLead;
+            const nativeCounterMs = counterPresentation === ATTACK_PRESENTATION.FIRE_TORPEDO
                 ? getTorpedoFlightMs(targetUnit.tile.x, targetUnit.tile.y, attackerUnit.tile.x, attackerUnit.tile.y)
                 : targetUnit.type === 'fr_heavy_cannon' ? HEAVY_CANNON_IMPACT_MS
                 : isKatyushaCounter ? KATYUSHA_IMPACT_MS
                 : targetUnit.type === 'us_marine' ? DRONE_PROJECTILE_IMPACT_MS : 0;
+            const counterImpactMs = nativeCounterMs + counterLead;
             const counterResult = targetUnit.calculateCounterDamage(attackerUnit, counterImpactMs, { showDamageText: !isKatyushaCounter });
             _counterDmg = counterResult.dmg;
             _counterX = attackerUnit.tile.x; _counterY = attackerUnit.tile.y;
@@ -3328,10 +3350,10 @@ function _attackUnit(attackerUnit, targetUnit, options) {
                     attackerUnit._hpBarDelayUntil = performance.now() + counterImpactMs;
                     attackerUnit._deferImpactFxUntil = attackerUnit._hpBarDelayUntil;
                 }
-                const strongholdImpactMs = counterImpactMs || (counterPresentation === ATTACK_PRESENTATION.FIRE_CANNON
+                const strongholdImpactMs = counterLead + (nativeCounterMs || (counterPresentation === ATTACK_PRESENTATION.FIRE_CANNON
                     ? getProjectileFlightMs(toX, toY, _counterX, _counterY)
                     : counterPresentation === ATTACK_PRESENTATION.FIRE_TRACER
-                        ? (targetUnit.type === 'cpc_guerrilla' ? CULTURE_STRIKE_TIMING.normalBullet : DRONE_PROJECTILE_IMPACT_MS) : 0);
+                        ? (targetUnit.type === 'cpc_guerrilla' ? CULTURE_STRIKE_TIMING.normalBullet : DRONE_PROJECTILE_IMPACT_MS) : 0));
                 const hpBeforeCounter = attackerUnit.hp;
                 if (isKatyushaCounter) {
                     const barrage = applyKatyushaBarrageDamage(targetUnit, attackerUnit, counterResult.dmg, counterStartedAt, counterResult.isCrit);
@@ -3356,30 +3378,35 @@ function _attackUnit(attackerUnit, targetUnit, options) {
                 _counterIsRanged = counterPresentation !== ATTACK_PRESENTATION.ASSAULT;
                 if (_counterIsRanged) {
                     const _cfx = targetUnit.tile.x, _cfy = targetUnit.tile.y;
+                    const counterX = _counterX, counterY = _counterY;
+                    const showCounter = () => {
                     if (counterPresentation === ATTACK_PRESENTATION.FIRE_TORPEDO) {
-                        spawnTorpedo(_cfx, _cfy, _counterX, _counterY, counterResult.isCrit);
+                        spawnTorpedo(_cfx, _cfy, counterX, counterY, counterResult.isCrit);
                     } else if (counterPresentation === ATTACK_PRESENTATION.FIRE_TRACER) {
                         if (targetUnit.type !== 'cpc_guerrilla') playSound('machinegun');
                         else if (targetUnit.isEmbarked) playSound('guerrillaShot');
-                        (targetUnit.type === 'cpc_guerrilla' && !targetUnit.isEmbarked ? spawnGuerrillaBullet : spawnDroneProjectile)(_cfx, _cfy, _counterX, _counterY, counterResult.isCrit, () => {
-                            triggerAttackFlash(_counterX, _counterY, counterResult.isCrit);
-                            spawnDirectionalParticles(_cfx, _cfy, _counterX, _counterY, '#ff8844', counterResult.isCrit ? 8 : 4);
+                        (targetUnit.type === 'cpc_guerrilla' && !targetUnit.isEmbarked ? spawnGuerrillaBullet : spawnDroneProjectile)(_cfx, _cfy, counterX, counterY, counterResult.isCrit, () => {
+                            triggerAttackFlash(counterX, counterY, counterResult.isCrit);
+                            spawnDirectionalParticles(_cfx, _cfy, counterX, counterY, '#ff8844', counterResult.isCrit ? 8 : 4);
                             triggerScreenShake(counterResult.isCrit ? 6 : 3, counterResult.isCrit ? 200 : 120);
                         });
                     } else if (targetUnit.type === 'fr_heavy_cannon') {
-                        spawnHeavyCannonShell(_cfx, _cfy, _counterX, _counterY, counterResult.isCrit, null, { areaImpact: false });
+                        spawnHeavyCannonShell(_cfx, _cfy, counterX, counterY, counterResult.isCrit, null, { areaImpact: false });
                     } else if (isKatyushaCounter) {
-                        spawnKatyushaBarrage(_cfx, _cfy, _counterX, _counterY, counterResult.isCrit, null, { startedAt: counterStartedAt, splash: katyushaCounterSplash });
+                        spawnKatyushaBarrage(_cfx, _cfy, counterX, counterY, counterResult.isCrit, null, { startedAt: counterStartedAt, splash: katyushaCounterSplash });
                     } else {
                         playSound('cannon');
                         const counterImpact = () => {
-                            triggerAttackFlash(_counterX, _counterY, counterResult.isCrit);
-                            triggerRecoil(_cfx, _cfy, _counterX, _counterY);
-                            spawnDirectionalParticles(_cfx, _cfy, _counterX, _counterY, '#ff8844', counterResult.isCrit ? 8 : 4);
+                            triggerAttackFlash(counterX, counterY, counterResult.isCrit);
+                            triggerRecoil(_cfx, _cfy, counterX, counterY);
+                            spawnDirectionalParticles(_cfx, _cfy, counterX, counterY, '#ff8844', counterResult.isCrit ? 8 : 4);
                             triggerScreenShake(counterResult.isCrit ? 6 : 3, counterResult.isCrit ? 200 : 120);
                         };
-                        spawnProjectile(_cfx, _cfy, _counterX, _counterY, counterResult.isCrit, counterImpact);
+                        spawnProjectile(_cfx, _cfy, counterX, counterY, counterResult.isCrit, counterImpact);
                     }
+                    };
+                    if (counterLead) setTimeout(onCurrentBoard(showCounter), counterLead);
+                    else showCounter();
                 }
                 _atkCmdFxCapture = null;
                 ctrCmdResult = triggerCommanderOnCounterAttack(attackerUnit, targetUnit, counterResult.dmg);
@@ -3410,7 +3437,8 @@ function _attackUnit(attackerUnit, targetUnit, options) {
                 targetTile.unit = attackerUnit;
                 attackerUnit.moveDistance++;
                 attackerUnit.startMovePath?.([{ x: fromX, y: fromY }, { x: toX, y: toY }],
-                    attackerUnit.type === 'us_marine' ? { delayMs: DRONE_PROJECTILE_IMPACT_MS } : undefined);
+                    qixueActive || pursuitCandidate ? { delayMs: _impactVisualMs + COMMANDER_CONTACT_HOLD_MS }
+                        : attackerUnit.type === 'us_marine' ? { delayMs: DRONE_PROJECTILE_IMPACT_MS } : undefined);
                 if (targetTile.isCity) { updateDistrictColor(targetTile, attackerUnit.camp, attackerUnit); _cityCapturedInAttack = true; }
                 if (targetTile.isPort && capturePort(gameState, targetTile, attackerUnit)) {
                     logMessage(`${attackerUnit.camp.name}占领了港口(${targetTile.q},${targetTile.r})`);
@@ -3451,6 +3479,13 @@ function _attackUnit(attackerUnit, targetUnit, options) {
             }
             _atkCmdFxCapture = null;
             const killResult = isCarrierStrafe ? null : triggerCommanderOnKill(attackerUnit, targetUnit);
+            if (killResult?.canActAgain) {
+                presentPursuit();
+                if (pursuitCandidate && attackPresentation === ATTACK_PRESENTATION.ASSAULT) {
+                    triggerCharge(attackerUnit.id, fromX, fromY, toX, toY, { startAt: barrageStartedAt });
+                    holdChargeAtPeak(attackerUnit.id, COMMANDER_CONTACT_HOLD_MS);
+                }
+            }
             const specializationKillHeal = attackerUnit.getSpecializationAbility?.('killHeal') || 0;
             if (specializationKillHeal > 0) attackerUnit.heal(Math.round(attackerUnit.maxHp * specializationKillHeal));
             const canActAgain = (killResult && killResult.canActAgain) || (atkCmdResult && atkCmdResult.canActAgain);
@@ -3465,7 +3500,7 @@ function _attackUnit(attackerUnit, targetUnit, options) {
                 } else {
                     attackerUnit.canAct = false;
                 }
-            } else {
+            } else if (!pursuitCandidate) {
                 _deferImpactFx(() => {
                     spawnGoldenFlame(fromX, fromY);
                     spawnVictoryRipple(fromX, fromY);
@@ -3555,6 +3590,9 @@ function _attackUnit(attackerUnit, targetUnit, options) {
             counterUsesDroneProjectile: !!(targetUnit._isDrone || targetUnit.type === 'mgNest'),
             healAmt: _healAmtRemote, healX: _healX, healY: _healY,
             smiteDmg: _smiteDmgRemote,
+            ...(_smiteDmgRemote ? { smiteWindupMs: COMMANDER_WINDUP_MS } : {}),
+            ...(pursuitContactMs !== null ? { pursuitContactMs } : {}),
+            ...(qixueRelease ? { qixueReleaseMs: qixueRelease } : {}),
             goldenBeamDatas: _goldenBeamDatas.length ? _goldenBeamDatas : null,
             smiteLabel: _smiteLabel || null,
             cmdFxExtra: _cmdFxExtra || null,
@@ -3608,9 +3646,18 @@ function _attackUnit(attackerUnit, targetUnit, options) {
     }));
 
     if (_hasSmite) {
-        spawnCommanderSkillEffect(fromX, fromY, '✝️', _smiteLabel);
+        const start = performance.now();
+        presentCommanderWindup('smite', { ...impactSpec, at: start });
+        if (classifyAttackPresentation(attackerUnit) === ATTACK_PRESENTATION.ASSAULT) {
+            triggerCharge(attackerUnit.id, fromX, fromY, toX, toY, { startAt: start, delayMs: COMMANDER_WINDUP_MS - 35 });
+            holdChargeAtPeak(attackerUnit.id, COMMANDER_CONTACT_HOLD_MS);
+        }
         attackerUnit.canAct = false;
-        setTimeout(_executeAttack, 500);
+        setTimeout(() => {
+            if (gameState.tiles !== attackBoard || gameState.gameOver || gameState.currentCamp !== attackerUnit.camp
+                || attackerUnit.tile?.unit !== attackerUnit || targetUnit.tile?.unit !== targetUnit) return;
+            _executeAttack();
+        }, COMMANDER_WINDUP_MS);
     } else {
         _executeAttack();
     }
@@ -4699,7 +4746,8 @@ function _attackCityTile(attackerUnit, targetTile, options) {
         targetTile.unit = attackerUnit;
         attackerUnit.moveDistance++;
         attackerUnit.startMovePath?.([{ x: fromX, y: fromY }, { x: targetTile.x, y: targetTile.y }],
-            attackerUnit.type === 'us_marine' ? { delayMs: impactDelay } : undefined);
+            qixueActive ? { delayMs: impactDelay + COMMANDER_CONTACT_HOLD_MS }
+                : attackerUnit.type === 'us_marine' ? { delayMs: impactDelay } : undefined);
         // 破城跟进：进入城郭格只是巷战进驻，只有踏上城市中心格才算夺取城市（区划变色）。
         if (targetTile.isCity) {
             updateDistrictColor(targetTile, attackerUnit.camp, attackerUnit);
@@ -4734,7 +4782,7 @@ function _attackCityTile(attackerUnit, targetTile, options) {
 
 function _qixueSiegeImpactDelay(attacker,target) {
     const presentation=classifyAttackPresentation(attacker);
-    return presentation===ATTACK_PRESENTATION.ASSAULT ? 0 : _wardDodgeImpactDelay(attacker,target,presentation);
+    return presentation===ATTACK_PRESENTATION.ASSAULT ? COMMANDER_WINDUP_MS : COMMANDER_WINDUP_MS + _wardDodgeImpactDelay(attacker,target,presentation);
 }
 
 function _siegeImpactDelay(attackerUnit) {
@@ -4776,6 +4824,8 @@ function _presentSiegeAttack(attackerUnit, targetTile, {
     const { x: toX, y: toY, q, r } = targetTile;
     const attackPresentation = classifyAttackPresentation(attackerUnit);
     const isKatyusha = attackerUnit.type === 'ru_katyusha';
+    const visualBoard = gameState.tiles;
+    const showAttack = () => {
     if (attackPresentation === ATTACK_PRESENTATION.FIRE_AIR_STRAFE) {
         const siegeAaSources = aaSources ?? _collectAirStrikeAaSources([targetTile], attackerUnit.camp);
         playSound('airstrike');
@@ -4821,18 +4871,27 @@ function _presentSiegeAttack(attackerUnit, targetTile, {
         });
     } else {
         // A missed melee assault lunges and returns but never draws the strike.
-        if (!dodged) {
+        if (!dodged && !qixueSplash) {
             triggerAttackFlash(toX, toY, isCrit);
-            if (!qixueSplash) {
-                spawnMeleeSlash(toX, toY, fromX, fromY, isCrit);
-                triggerScreenShake(isCrit ? 6 : 3, isCrit ? 200 : 120);
-            }
+            spawnMeleeSlash(toX, toY, fromX, fromY, isCrit);
+            triggerScreenShake(isCrit ? 6 : 3, isCrit ? 200 : 120);
         }
-        if (dodged || structure || targetTile.hp > 0) triggerCharge(attackerUnit.id, fromX, fromY, toX, toY);
+        if (dodged || structure || targetTile.hp > 0 || qixueSplash) {
+            triggerCharge(attackerUnit.id, fromX, fromY, toX, toY);
+            if (qixueSplash) holdChargeAtPeak(attackerUnit.id, COMMANDER_CONTACT_HOLD_MS);
+        }
     }
-    if (qixueSplash) emit('fx:qixueSlash', {
+    };
+    if (!qixueSplash) { showAttack(); return; }
+    const at = performance.now();
+    const release = attackPresentation === ATTACK_PRESENTATION.ASSAULT ? COMMANDER_WINDUP_MS - 35 : COMMANDER_WINDUP_MS;
+    const spec = { fromX, fromY, x: toX, y: toY, q, r, sourceId: attackerUnit.id };
+    presentCommanderWindup('qixue', { ...spec, at });
+    presentCommanderContact('qixue', { ...spec, at: at + qixueImpactMs });
+    setTimeout(() => { if (gameState.tiles === visualBoard) showAttack(); }, release);
+    emit('fx:qixueSlash', {
         fromX, fromY, fromQ, fromR, x: toX, y: toY, q, r, isCrit,
-        isCitySiege: true, berserkerSplash: qixueSplash, qixueImpactMs
+        isCitySiege: true, berserkerSplash: qixueSplash, qixueImpactMs, qixueImpactAt: at + qixueImpactMs
     });
 }
 

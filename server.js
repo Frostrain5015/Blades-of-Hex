@@ -5,6 +5,7 @@ const path  = require('path');
 const os    = require('os');
 const crypto = require('crypto');
 const WebSocket = require('ws');
+const { handlePcOnly } = require('./server/pcOnly.cjs');
 const protocolReady = import('./protocol/messages.js');
 const flagRulesReady = import('./rules/diplomacy.js');
 const campRulesReady = import('./rules/camps.js');
@@ -237,6 +238,7 @@ function staticHandler(req, res) {
     const query = new URLSearchParams(rawQuery);
     let urlPath = req.url.split('?')[0];
     try { urlPath = decodeURIComponent(urlPath); } catch (_) {}
+    if (handlePcOnly(req, res, urlPath)) return;
     if (urlPath === '/api/player-profile') {
       handlePlayerProfileApi(req, res);
       return;

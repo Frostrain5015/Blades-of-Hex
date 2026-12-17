@@ -1,3 +1,4 @@
+import { COMMANDER_WINDUP_MS, COMMANDER_CONTACT_HOLD_MS, presentCommanderWindup, presentCommanderContact } from './commanderImpactFx.js';
 import { loadSettings, saveSettings, settings, initCanvas, canvas, LOGICAL_W, LOGICAL_H, invalidateBoard } from './config.js';
 import { getCanvasPixelRatio, resizeBoardCanvas } from './canvasRuntime.js';
 import { getBoardCamera } from './boardCamera.js';
@@ -28,7 +29,7 @@ import {
     spawnExplosionParticles, spawnDirectionalParticles, spawnGoldParticles,
     spawnRecruitEffect,
     triggerScreenShake, spawnMoraleEffect, spawnCommanderSkillEffect,
-    spawnGuerrillaBullet, spawnProjectile, spawnTorpedo, getTorpedoFlightMs, spawnDroneProjectile, DRONE_PROJECTILE_IMPACT_MS, spawnStrafeTracer, spawnDroneSuicideFlak, spawnDroneDive, triggerRecoil, triggerCharge,
+    spawnGuerrillaBullet, spawnProjectile, spawnTorpedo, getTorpedoFlightMs, spawnDroneProjectile, DRONE_PROJECTILE_IMPACT_MS, spawnStrafeTracer, spawnDroneSuicideFlak, spawnDroneDive, triggerRecoil, triggerCharge, holdChargeAtPeak,
     spawnBloodDrain, spawnGongxinRipple, spawnLightningStrike, spawnOrbitalBeam,
     spawnMinisterDominionRing,
     spawnCardUseEffect,
@@ -3453,7 +3454,10 @@ async function handleRemoteAction(msg) {
         const isKatyusha = msg.actionType === 'attack' && attackEffects?.attackerType === 'ru_katyusha';
         const katyushaCityBefore = isKatyusha && (attackEffects.isCitySiege || attackEffects.cityDamage > 0)
             ? getCityPoolTile(gameState.tileMap.get(`${attackEffects.q},${attackEffects.r}`), gameState.tileMap) : null;
-        const attackImpactDelay = msg.actionType === 'banzaiCharge' ? attackEffects?.impactDelay
+        const attackImpactDelay = msg.actionType === 'attack' && attackEffects?.smiteDmg > 0 ? COMMANDER_WINDUP_MS
+            : msg.actionType === 'attack' && (attackEffects?.qixueImpactMs || attackEffects?.pursuitContactMs)
+                ? (attackEffects.qixueImpactMs || attackEffects.pursuitContactMs)
+            : msg.actionType === 'banzaiCharge' ? attackEffects?.impactDelay
             : msg.actionType === 'attack' && attackEffects?.attackerType === 'fr_heavy_cannon' ? HEAVY_CANNON_IMPACT_MS
             : msg.actionType === 'attack' && attackEffects?.attackerType === 'ru_katyusha' ? KATYUSHA_IMPACT_MS
             : msg.actionType === 'attack' && attackEffects?.attackerType === 'us_marine' ? DRONE_PROJECTILE_IMPACT_MS
@@ -3476,7 +3480,7 @@ async function handleRemoteAction(msg) {
                 ? [{ q: attackEffects.targetQ, r: attackEffects.targetR, unitId: attackEffects.targetUnitId, killed: attackEffects.killed }]
                 : [...(attackEffects.isCitySiege ? [] : [{ q: attackEffects.q, r: attackEffects.r, killed: attackEffects.killed,
                     hpShares: attackEffects.katyushaHpShares }]),
-                    ...(attackEffects.specializationSplashResults || [])];
+                    ...(attackEffects.specializationSplashResults || []), ...(attackEffects.berserkerSplash || [])];
             for (const hit of hits) {
                 const unit = gameState.tileMap.get(`${hit.q},${hit.r}`)?.unit;
                 if (unit && (hit.unitId == null || hit.unitId === unit.id)) delayedTargets.push({ unit, hit, delayMs: attackImpactDelay });
@@ -3592,7 +3596,8 @@ async function handleRemoteAction(msg) {
             } else if (hit.killed) {
                 if (isKatyusha || katyusha) stageKatyushaHealth(unit, unit.hp, 0, volleyStartedAt, hit.hpShares);
                 if (moved) unit.tile = gameState.tileMap.get(`${hit.q},${hit.r}`) ?? unit.tile;
-                (gameState.unitDeathGhosts ||= []).push({ unit, until: impactAt });
+                const hold = attackEffects?.pursuitContactMs != null && unit.id === attackEffects.targetUnitId ? COMMANDER_CONTACT_HOLD_MS : 0;
+                (gameState.unitDeathGhosts ||= []).push({ unit, until: impactAt + hold });
             }
         }
         if (cultureStrikeStartedAt !== undefined) presentCultureStrike(gameState, attackEffects, cultureStrikeStartedAt);
@@ -3701,7 +3706,11 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
     }
     // 法式重炮回合初齐射的浮字已随快照后的弹道同时入队。
     if (e?.floatTexts && heavyVolleys.length === 0) {
-        replayFloatTexts(e.floatTexts, { startedAt: katyushaStartedAt });
+        const texts = actionType === 'attack' && e.smiteDmg > 0
+            ? e.floatTexts.map(ft => ({ ...ft, delayMs: ft.isTrueDmg ? COMMANDER_WINDUP_MS
+                : COMMANDER_WINDUP_MS + (ft.delayMs || 0) }))
+            : e.floatTexts;
+        replayFloatTexts(texts, { startedAt: katyushaStartedAt });
     }
     switch (actionType) {
         case 'move':
@@ -4074,7 +4083,22 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
                 }, 1600);
             }
             break;
-        case 'attack':
+        case 'attack': {
+            const windupAt = performance.now();
+            const spec = e && { fromX: e.fromX ?? e.x, fromY: e.fromY ?? e.y, x: e.x, y: e.y, q: e.q, r: e.r,
+                sourceId: e.attackerUnitId, targetId: e.targetUnitId, charged: e.smiteLabel === '至圣斩·誓约' };
+            const qixueRelease = e?.berserkerQixue
+                ? e.qixueReleaseMs ?? (e.qixueImpactMs >= COMMANDER_WINDUP_MS
+                    ? classifyAttackPresentation(e) === ATTACK_PRESENTATION.ASSAULT ? COMMANDER_WINDUP_MS - 35 : COMMANDER_WINDUP_MS : 0)
+                : 0;
+            if (qixueRelease && spec) {
+                presentCommanderWindup('qixue', { ...spec, at: windupAt });
+                if (!e.dodged) presentCommanderContact('qixue', { ...spec, at: windupAt + (e.qixueImpactMs || COMMANDER_WINDUP_MS) });
+            }
+            if (spec && e?.pursuitContactMs != null && !e.dodged)
+                presentCommanderContact('pursuit',{ ...spec, at: windupAt + e.pursuitContactMs });
+            const actionBoard = gameState.tiles;
+            const later = (fn, ms) => ms ? setTimeout(() => { if (gameState.tiles === actionBoard) fn(); }, ms) : fn();
             // 天鹰【鹰链红利】：同步结算路径的事件随广播 relay（含攻城分支）；
             // 金币已随快照同步，这里只负责表现层，presentationEventId 去重防双播。
             for (const eagleEvent of e?.eagleSynergyEvents || []) {
@@ -4087,6 +4111,7 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
                 const _sPres = classifyAttackPresentation(e);
                 const _sCrit = !!e.isCrit;
                 const _sFromX = e.fromX ?? e.x, _sFromY = e.fromY ?? e.y;
+                const showSiege = () => {
                 if (_sPres === ATTACK_PRESENTATION.FIRE_AIR_STRAFE) {
                     // 航母扫射空城：与主机端一致的俯冲扫射表现，伤害数字延迟到子弹流抵达
                     playSound('airstrike');
@@ -4102,7 +4127,7 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
                     }, 500);
                     setTimeout(() => triggerScreenShake(_sCrit ? 6 : 3, _sCrit ? 200 : 120), CARRIER_STRAFE_IMPACT_MS);
                     // 伤害数字由 e.floatTexts 统一重放（含子弹流抵达延迟）
-                    break;
+                    return;
                 }
                 if (_sPres !== ATTACK_PRESENTATION.FIRE_TORPEDO
                     && e.attackerType !== 'fr_heavy_cannon' && e.attackerType !== 'ru_katyusha'
@@ -4136,9 +4161,14 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
                         spawnSlashMarks(e.x, e.y, _sFromX, _sFromY, _sCrit);
                         triggerScreenShake(_sCrit ? 6 : 3, _sCrit ? 200 : 120);
                     }
-                    if ((e.cityHpAfter ?? 1) > 0) triggerCharge(e.attackerUnitId ?? 0, _sFromX, _sFromY, e.x, e.y);
+                    if ((e.cityHpAfter ?? 1) > 0 || qixueRelease) {
+                        triggerCharge(e.attackerUnitId ?? 0, _sFromX, _sFromY, e.x, e.y);
+                        if (qixueRelease) holdChargeAtPeak(e.attackerUnitId,COMMANDER_CONTACT_HOLD_MS);
+                    }
                 }
-                if(e.berserkerQixue) emit('fx:qixueSlash',e);
+                };
+                later(showSiege,qixueRelease);
+                if(e.berserkerQixue) emit('fx:qixueSlash',{ ...e, qixueImpactAt: windupAt + (e.qixueImpactMs || 0) });
                 // 伤害数字由 e.floatTexts 统一重放
                 break;
             }
@@ -4164,9 +4194,7 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
 
                 const _execAttackFx = () => {
                 if (e?.ambushFx) emit('fx:guerrillaAmbush', e.ambushFx);
-                if (_rmSmite) {
-                    setTimeout(() => playSound('lightning'), 500);
-                } else if (_rmPresentation !== ATTACK_PRESENTATION.FIRE_TORPEDO
+                if (!_rmSmite && _rmPresentation !== ATTACK_PRESENTATION.FIRE_TORPEDO
                     && e?.attackerType !== 'fr_heavy_cannon' && e?.attackerType !== 'ru_katyusha'
                     && e?.attackerType !== 'cpc_guerrilla') {
                     playSound(_rmPresentation === ATTACK_PRESENTATION.FIRE_AIR_STRAFE
@@ -4225,7 +4253,10 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
                             spawnDirectionalParticles(_rmFromX, _rmFromY, e.x, e.y, '#ff8844', e.isCrit ? 22 : 10);
                             spawnSlashMarks(e.x, e.y, _rmFromX, _rmFromY, e.isCrit);
                         }
-                        if (!e.killed && e.attackerType !== 'mgNest') triggerCharge(e.attackerUnitId ?? 0, e.fromX ?? e.x, e.fromY ?? e.y, e.x, e.y);
+                        if ((!e.killed || e.pursuitContactMs != null) && !_rmSmite && e.attackerType !== 'mgNest') {
+                            triggerCharge(e.attackerUnitId ?? 0, e.fromX ?? e.x, e.fromY ?? e.y, e.x, e.y);
+                            if (qixueRelease || e.pursuitContactMs != null) holdChargeAtPeak(e.attackerUnitId, COMMANDER_CONTACT_HOLD_MS);
+                        }
                     }
                     if (!e.dodged && !e.ambushFx && !e.berserkerQixue && !_rmCulturalImpactMs && _rmPresentation !== ATTACK_PRESENTATION.FIRE_TORPEDO
                         && _rmPresentation !== ATTACK_PRESENTATION.FIRE_AIR_STRAFE
@@ -4259,7 +4290,7 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
                         });
                     }
                     // 与本地攻击共用同一扇面演出；伤害数字仍由 e.floatTexts 统一重放。
-                    if (e.berserkerQixue && !e.dodged) emit('fx:qixueSlash', e);
+                    if (e.berserkerQixue && !e.dodged) emit('fx:qixueSlash', { ...e, qixueImpactAt: windupAt + (e.qixueImpactMs || 0) });
                     if (e.cityCaptured) {
                         spawnExplosionParticles(e.x, e.y, '#ffd700', 12);
                         // 远端强制播放行政区渐变动画
@@ -4338,8 +4369,9 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
                     // 至圣斩真伤数字由 e.floatTexts 重放；此处只放光束/特效/震屏
                     if (e.smiteDmg > 0) {
                         triggerAttackFlash(e.x, e.y, true);
-                        spawnCommanderSkillEffect(e.x, e.y, '✝️', '至圣斩', true);
-                        triggerScreenShake(_rmSmiteLabel === '至圣斩·誓约' ? 10 : 8, 350);
+                        presentCommanderContact('smite',spec);
+                        playSound('lightning');
+                        triggerScreenShake(_rmSmiteLabel === '至圣斩·誓约' ? 10 : 8, 255);
                     }
                     // 圣骑士誓言金色光束
                     if (e.goldenBeamDatas) {
@@ -4356,15 +4388,18 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
                 }; // _execAttackFx
 
                 if (_rmSmite) {
-                    spawnCommanderSkillEffect(_rmFromX, _rmFromY, '✝️', _rmSmiteLabel, true);
-                    setTimeout(_execAttackFx, 500);
-                } else {
-                    _execAttackFx();
-                }
+                    presentCommanderWindup('smite',{ ...spec, at: windupAt });
+                    if (_rmPresentation === ATTACK_PRESENTATION.ASSAULT) {
+                        triggerCharge(e.attackerUnitId, spec.fromX, spec.fromY, spec.x, spec.y, { delayMs: COMMANDER_WINDUP_MS - 35 });
+                        holdChargeAtPeak(e.attackerUnitId, COMMANDER_CONTACT_HOLD_MS);
+                    }
+                    later(_execAttackFx, COMMANDER_WINDUP_MS);
+                } else later(_execAttackFx,qixueRelease);
             } catch (err) {
                 console.warn('Remote attack effects error:', err);
             }
             break;
+        }
         case 'airCommand': {
             if (!e) break;
             const target = gameState.tileMap.get(`${e.targetQ},${e.targetR}`);

@@ -1,3 +1,4 @@
+import { COMMANDER_WINDUP_MS } from '../js/commanderImpactFx.js';
 import assert from 'node:assert/strict';
 import { createServer } from 'vite';
 import { launchBrowser, skipGriffinPrologue } from './lib/helpers.mjs';
@@ -115,7 +116,7 @@ try {
     assert.equal(out.direct,Math.round(preview.power*1.56),'the active tower takes the boosted primary hit');
     assert.ok(out.rate>=.5&&out.foe>0&&out.ally===0);
     assert.equal(out.fans.length,1);
-    assert.deepEqual([out.fans[0].q,out.fans[0].r,out.fans[0].delay],[...out.at,0]);
+    assert.deepEqual([out.fans[0].q,out.fans[0].r,out.fans[0].delay],[...out.at,COMMANDER_WINDUP_MS]);
     assert.ok(out.fans[0].hit.includes('qixue-probe-foe')&&!out.fans[0].hit.includes('qixue-probe-ally'));
     assert.ok(preview.foeOutlined&&!preview.allyOutlined,'the tower fan highlights the living enemy, not the ally');
 
@@ -129,7 +130,7 @@ try {
     assert.equal(out.direct,Math.round(preview.power*1.56),'multiple wall hexes share one primary hit, never extra splashes into that same pool');
     assert.ok(out.rate>=.5&&out.foe>0&&out.ally===0);
     assert.equal(out.fans.length,1);
-    assert.deepEqual([out.fans[0].q,out.fans[0].r,out.fans[0].delay],[...out.at,0]);
+    assert.deepEqual([out.fans[0].q,out.fans[0].r,out.fans[0].delay],[...out.at,COMMANDER_WINDUP_MS]);
     assert.ok(out.fans[0].hit.includes('qixue-probe-foe')&&!out.fans[0].hit.includes('qixue-probe-ally'));
     assert.ok(preview.foeOutlined&&!preview.allyOutlined,'the exposed wall fan highlights the living enemy, not the ally');
     assert.deepEqual(errors,[]);

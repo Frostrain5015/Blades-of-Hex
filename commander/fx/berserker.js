@@ -2,7 +2,7 @@
 import { HEX_SIZE, drawHexagonOutline, settings } from '../../js/config.js';
 import { gameState, getViewingCamp } from '../../js/state.js';
 import { registerFxLayer, registerFxListener } from '../../js/fxRegistry.js';
-import { spawnCommanderSkillEffect, triggerScreenShake } from '../../js/effects.js';
+import { triggerScreenShake } from '../../js/effects.js';
 import { playSound } from '../../js/audio.js';
 import { areCommanderMechanicsSuppressed } from '../../rules/movement.js';
 import { isTileVisible, isUnitVisibleToCamp } from '../../rules/visibility.js';
@@ -209,11 +209,10 @@ export function register() {
         const angle = facing >= 0 ? -facing * Math.PI / 3
             : Math.round(Math.atan2(e.y - e.fromY, e.x - e.fromX) * 3 / Math.PI) * Math.PI / 3;
         if (!Number.isFinite(angle + e.x + e.y)) return;
-        spawnCommanderSkillEffect(e.fromX ?? e.x, e.fromY ?? e.y, '🩸', '泣血');
         slashes.push({
             x: e.x, y: e.y, isCrit: e.isCrit, angle, ...slashContacts(e, angle),
             splash: e.berserkerSplash?.length, siege: e.isCitySiege,
-            start: performance.now() + (e.qixueImpactMs || 0), still: quiet(), struck: false
+            start: e.qixueImpactAt ?? performance.now() + (e.qixueImpactMs || 0), still: quiet(), struck: false
         });
     });
     registerFxLayer('combatFx', (c, now) => {

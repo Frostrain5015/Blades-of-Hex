@@ -1,3 +1,4 @@
+import { getCommanderBadgeScale } from './commanderImpactFx.js';
 // Unit canvas rendering and visual interpolation. This module intentionally owns all Canvas/effect imports.
 import { HEX_SIZE, ctx, drawHexagonOutline, settings, frameInfo, MORALE_CONFIG, roundRectPath } from './config.js';
 import { getCommander } from './commanderInterface.js';
@@ -134,8 +135,15 @@ export function getUnitVisualPos(unit) {
         // 近战突进偏移（撞击目标）
         const charge = getChargeOffset(unit.id, frameInfo.now);
         if (charge) {
-            vx += charge.x;
-            vy += charge.y;
+            // A capture can begin on the first frame after a held melee apex.
+            // Blend out the lunge over its remaining visual path, not past the destination.
+            const move = frameInfo.now >= unit.movePathStart ? unit.movePath : null;
+            const first = move?.length === 2 ? move[0] : null;
+            const last = first ? move[1] : null;
+            const distance = first ? Math.hypot(last.x - first.x, last.y - first.y) : 0;
+            const weight = distance > 0 ? Math.min(1, Math.hypot(last.x - vx, last.y - vy) / distance) : 1;
+            vx += charge.x * weight;
+            vy += charge.y * weight;
         }
 
         return { x: vx, y: vy };
@@ -286,6 +294,12 @@ export function drawUnit(unit, gameState, { deathGhost = false } = {}) {
             ctx.translate(0, Math.sin(time * 2.5) * 3);
         }
 
+        const squash = getCommanderBadgeScale(unit.id, now, settings.reducedMotion === true);
+        if (squash) {
+            ctx.translate(0, UNIT_BADGE_CENTER_Y + squash.rise);
+            ctx.scale(squash.x, squash.y);
+            ctx.translate(0, -UNIT_BADGE_CENTER_Y);
+        }
         const badgeR = UNIT_BADGE_RADIUS;
         const lerpFactor = 0.18;
         // 鱼雷等飞行中攻击：血条/护盾条等弹体抵达再开始缩减

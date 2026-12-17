@@ -9,12 +9,6 @@ const _syncOrbitBeams = (unit, helpers) => {
     helpers.spawnOrbitBeams(unit.id, unit.tile.x, unit.tile.y, count);
 };
 
-const _spawnFx = (helpers, x, y, glyph, label) => {
-    if (helpers && typeof helpers.spawnFx === 'function') {
-        helpers.spawnFx(x, y, glyph, label);
-    }
-};
-
 export default {
     ...DEFINITION,
     FAITH_MAX: BALANCE.faithMax,
@@ -58,7 +52,6 @@ export default {
     onAttack(attacker, target, dmg, helpers) {
         if (!attacker._smiteReady || dmg <= 0) return null;
         const charged = attacker._smiteCharged;
-        const beamCount = charged ? 2 : 1;
         attacker._smiteReady = false;
         attacker._smiteCharged = false;
         // 命中后冷却1回合（activeSkillCD 随状态序列化同步，回合开始统一递减）
@@ -66,14 +59,10 @@ export default {
         const smiteDmg = charged
             ? helpers.rng.between(BALANCE.chargedSmiteMin, BALANCE.chargedSmiteMax)
             : helpers.rng.between(BALANCE.normalSmiteMin, BALANCE.normalSmiteMax);
-        // 注意：gameLogic 的 setTimeout(smiteDelay) 内会触发 spawnGoldenBeam
-        // 此处不应再立即 spawnGoldenBeam，否则会 double
-        // 光环剑影闪 — 圣骑士自身位置爆发金色辉光
-        _spawnFx(helpers, attacker.tile.x, attacker.tile.y, '⚡', '至圣斩');
         // 剩余剑同步到当前誓言层数
         setTimeout(() => {
             _syncOrbitBeams(attacker, helpers);
-        }, 350);
+        }, 135);
         helpers.logMessage(
             `圣骑士【至圣斩】：附加${smiteDmg}真实伤害` +
             `${charged ? '（蓄力翻倍）' : ''}`
@@ -90,8 +79,6 @@ export default {
             // 远端重放：状态已由序列化同步，仅重放对应特效
             if (unit._smiteCharged || (helpers.isReplay && unit._smiteReady)) {
                 // 重放时不改变环绕剑数量（已被远端锁定）
-                const label = unit._smiteCharged ? '至圣斩·誓约' : '至圣斩';
-                _spawnFx(helpers, unit.tile.x, unit.tile.y, '✝️', label);
                 return true;
             }
             if (unit._faith < BALANCE.faithCostPerCharge) {
@@ -103,13 +90,11 @@ export default {
             if (unit._smiteReady && !unit._smiteCharged) {
                 // 已有1层，升级为至圣斩·誓约（2层65~85伤）
                 unit._smiteCharged = true;
-                _spawnFx(helpers, unit.tile.x, unit.tile.y, '✝️', '至圣斩·誓约');
                 helpers.logMessage(`圣骑士【至圣斩·誓约】：再消耗1誓言，下次攻击附加${BALANCE.chargedSmiteMin}~${BALANCE.chargedSmiteMax}真实伤害（${unit._faith}/${BALANCE.faithMax}）`);
             } else {
                 // 首次蓄力：至圣斩（1层25~40伤）
                 unit._smiteReady = true;
                 unit._smiteCharged = false;
-                _spawnFx(helpers, unit.tile.x, unit.tile.y, '✝️', '至圣斩');
                 helpers.logMessage(`圣骑士【至圣斩】：消耗1誓言，下次攻击附加${BALANCE.normalSmiteMin}~${BALANCE.normalSmiteMax}真实伤害（${unit._faith}/${BALANCE.faithMax}）`);
             }
             return true;
