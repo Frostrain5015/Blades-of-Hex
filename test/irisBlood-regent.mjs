@@ -36,7 +36,7 @@ try {
             const get = selector => el.querySelector(selector);
             const fill = get('.regent-fill');
             return [get('.regent-value').textContent, get('.regent-percent').textContent,
-                [...el.querySelectorAll('[role=img]')].map(e=>e.getAttribute('aria-label')),
+                [...el.querySelectorAll('.regent-effects [role=img]')].map(e=>e.getAttribute('aria-label')),
                 Math.round(fill.getBoundingClientRect().width / fill.offsetWidth * 1000)];
         });
         assert.deepEqual(data.slice(0,3), [hp+' / '+max, percent, icons]);
@@ -110,7 +110,7 @@ try {
             await page.locator('.iris-theatre .next').click();
         await page.waitForFunction(()=>!document.querySelector('.iris-sequence-lock'));
     }
-    assert.equal(await page.evaluate(()=>damage(2000)),true);
+    assert.equal(await page.evaluate(()=>{regent.hp=200;return damage(2000);}),true);
     await advanceIrisSurrender(page);
     for (const id of ['dawn','investiture','tomb']) {
         await scene(id);

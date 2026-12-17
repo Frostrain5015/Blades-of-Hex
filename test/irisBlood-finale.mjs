@@ -444,6 +444,7 @@ try {
         logic.updateDistrictColor(at(-5,4),s.factions.guard);
         logic.updateDistrictColor(at(-5,4),s.factions.petra);
         s.turnCounter=s.turnOrder.length*18;
+        find('severus').hp=200; // isolate the final attack and coda
     });
     assert.equal(await p.evaluate(()=>at(6,0).camp.id),'guard');
     await p.evaluate(async()=>{
@@ -560,6 +561,7 @@ try {
                 const {setPhase,markRegentPressure,turnToRegent}=await import('/campaign/content/irisBlood/palaceRules.js');
                 const regent=find('severus');
                 setPhase(regent,3);
+                regent.hp=200;
                 markRegentPressure(s,find(id));turnToRegent(s,find(id));
                 regent.applyDamage(2000,{source:'true',attacker:find('marcus')});
             }
@@ -639,6 +641,7 @@ try {
             const cato=find('cato'), boss=find('severus'), marcus=find('marcus');
             s._aureliaOathUsed={crown:99,petra:true};
             setPhase(boss,3);
+            boss.hp=200;
             cato.hp=Math.floor(cato.maxHp/4);
             const order=catoFirst?[cato,boss]:[boss,cato];
             return order.map(u=>u.applyDamage(2000,{source:'true',attacker:u===boss?marcus:boss}));

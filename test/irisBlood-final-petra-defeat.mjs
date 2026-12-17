@@ -125,7 +125,7 @@ try {
         'subsequent rounds skip Petra but retain authored timer cadence');
     await page.evaluate(()=>{
         const {find,setPhase}=finaleProbe, boss=find('severus');
-        setPhase(boss,3);boss.applyDamage(2000,{source:'true',attacker:find('marcus')});
+        setPhase(boss,3);boss.hp=200;boss.applyDamage(2000,{source:'true',attacker:find('marcus')});
     });
     await advanceIrisSurrender(page);
     const dawn=page.locator('.iris-theatre[data-scene="dawn"]');

@@ -83,7 +83,7 @@ try {
             attackUnit(unit, center.unit);
             const event = events.at(-1);
             if (!event || events.length !== results.length + 1) throw Error('no strike: ' + unit.id);
-            assert.ok(event.qixueImpactAt > event.received + 150, 'strike announces the future contact frame');
+            if (!(event.qixueImpactAt > event.received + 150)) throw Error('strike must announce its future contact frame');
             const now = event.qixueImpactAt;
             const arc = c.arc.bind(c), heads = [];
             c.arc = (...args) => { heads.push(args[4]); arc(...args); };

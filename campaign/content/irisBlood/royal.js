@@ -75,7 +75,8 @@ function updateLock(target) {
     target._campaignEffects = target._campaignEffects.filter(e => e.id !== LOCK);
     if (turns) {
         target._campaignEffects.push({id:LOCK,name:'禁锢',emoji:'🔒',turnsLeft:String(turns),
-            desc:'王庭禁令：无法移动，剩余 ' + turns + ' 回合。可由阿德里安解除。'});
+            desc:'受到塞维鲁强大的王庭禁令压制，无法移动'
+                + (target.id==='adrian' ? '' : '可由阿德里安的【真王敕令】解除。')});
     } else {
         target._campaignCanMove = target._irisMoveBefore;
         delete target._irisLock;

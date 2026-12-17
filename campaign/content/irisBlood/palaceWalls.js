@@ -14,7 +14,21 @@ export function buildPalacePartitions(tileMap) {
     };
     visitPalaceEdges(edge);
     for (const key of doors.keys()) if (walls.has(key)) doors.delete(key);
-    return { walls:[...walls.values()], doors:[...doors.values()], blocked:new Set(walls.keys()) };
+    return { walls:[...walls.values()], doors:[...doors.values()], blocked:new Set(walls.keys()), revision:0 };
+}
+
+export function palaceWallsInArea(partitions, tiles) {
+    if (!partitions) return [];
+    const area = new Set(tiles);
+    return partitions.walls.filter(edge=>area.has(edge.a) || area.has(edge.b));
+}
+
+export function breakPalaceWalls(partitions, edges) {
+    if (!partitions || !edges.length) return;
+    const removed = new Set(edges);
+    partitions.walls = partitions.walls.filter(edge=>!removed.has(edge));
+    for(const {a,b} of edges)partitions.blocked.delete(canonicalHexEdgeKey(a,b));
+    partitions.revision++;
 }
 
 // A wall-aware path gradient for scripted troops. Occupancy, MP, fort rules

@@ -1,7 +1,11 @@
 import { emit } from './eventBus.js';
 
 /** View-only combat beats. Never advance or stall rules, AI, or the board clock here. */
-export const COMMANDER_WINDUP_MS = 244;
+export const COMMANDER_GATHER_MS = 432;
+export const COMMANDER_READY_HOLD_MS = 130;
+export const COMMANDER_WINDUP_MS = COMMANDER_GATHER_MS + COMMANDER_READY_HOLD_MS;
+export const COMMANDER_PURSUIT_GATHER_MS = 355;
+export const COMMANDER_PURSUIT_RELEASE_MS = COMMANDER_PURSUIT_GATHER_MS + COMMANDER_READY_HOLD_MS;
 export const COMMANDER_CONTACT_HOLD_MS = 53;
 const marks = [];
 const palettes = {
@@ -14,6 +18,17 @@ const slow = x => 1 - (1 - cap(x)) ** 3;
 const fade = (a, b, v) => 1 - cap((v - a) / (b - a));
 const hash = n => { const v = Math.sin(n * 25.13 + 41.7) * 54974.157; return v - Math.floor(v); };
 const col = (v, a) => 'rgba(' + v + ',' + cap(a) + ')';
+// Intakes stay near the badge, unlike the arena-wide Varo charge.
+const intake = {
+    smite: { reach: 87, curve: .82, wave: .39, y: .77, ring: .6 },
+    pursuit: { reach: 75, curve: -.62, wave: .32, y: .72, ring: .52 },
+    qixue: { reach: 81, curve: 1.19, wave: .43, y: .67, ring: .50 }
+};
+const tau = Math.PI * 2;
+const motes = Array.from({length: 27}, (_, i) => ({
+    angle: (i * 2.39996 + hash(i + 66) * .27) % tau,
+    weight: hash(i + 4), jitter: hash(i + 12), start: hash(i + 38)
+}));
 const yBase = -2;
 const MAX_BEATS = 12;
 let mask;
@@ -21,13 +36,21 @@ let mask;
 function add(kind, phase, spec) {
     const at = Number.isFinite(spec.at) ? spec.at : performance.now();
     if (!palettes[kind] || !Number.isFinite(spec.fromX + spec.fromY + spec.x + spec.y)) return;
-    const duration = phase === 'windup' ? COMMANDER_WINDUP_MS + 32
-        : kind === 'smite' ? 355 : kind === 'pursuit' ? 330 : COMMANDER_CONTACT_HOLD_MS;
-    const mark = { ...spec, kind, phase, at, duration, impactAt: phase === 'contact' ? at : at + COMMANDER_WINDUP_MS };
+    const windupMs = phase === 'windup' ? (spec.windupMs ?? (kind==='pursuit' ? COMMANDER_PURSUIT_RELEASE_MS : COMMANDER_WINDUP_MS))
+        : kind === 'pursuit' ? (spec.pursuitReleaseMs ?? COMMANDER_PURSUIT_RELEASE_MS) : 0;
+    const holdMs = windupMs === COMMANDER_WINDUP_MS || windupMs === COMMANDER_PURSUIT_RELEASE_MS
+        ? COMMANDER_READY_HOLD_MS : 0;
+    const gatherMs = windupMs - holdMs;
+    const duration = phase === 'windup' ? windupMs + 30
+        : kind === 'smite' ? 355 : kind === 'pursuit' ? windupMs + 276 : COMMANDER_CONTACT_HOLD_MS;
+    const mark = { ...spec, kind, phase, at, duration, windupMs, gatherMs, holdMs,
+        impactAt: phase === 'contact' ? at : at + windupMs };
     marks.push(mark);
     if (marks.length > MAX_BEATS) marks.shift();
     emit('fx:commanderImpact', { kind, phase, at, impactAt: mark.impactAt,
-        sourceId: mark.sourceId, targetId: mark.targetId, q: mark.q, r: mark.r });
+        sourceId: mark.sourceId, targetId: mark.targetId, q: mark.q, r: mark.r,
+        ...(holdMs ? { readyAt: at + gatherMs } : {}),
+        ...(holdMs || kind === 'pursuit' ? { releaseAt: at + windupMs } : {}) });
     return mark;
 }
 
@@ -35,9 +58,9 @@ export const presentCommanderWindup = (kind, spec) => add(kind,'windup',spec);
 export const presentCommanderContact = (kind, spec) => add(kind,'contact',spec);
 export function clearCommanderImpact() { marks.length = 0; }
 
-function posePower(t) {
-    if (t <= 0 || t >= COMMANDER_WINDUP_MS) return 0;
-    return slow(t / 62) * fade(167, COMMANDER_WINDUP_MS, t);
+function posePower(t, duration) {
+    if (t <= 0 || t >= duration) return 0;
+    return slow(t / 102) * (.65 + .35 * Math.sin(Math.PI * t / duration)) * fade(duration - 91, duration, t);
 }
 
 export function getCommanderBadgeScale(unitId, now, still) {
@@ -45,9 +68,13 @@ export function getCommanderBadgeScale(unitId, now, still) {
     for (let i = marks.length - 1; i >= 0; i--) {
         const m = marks[i], elapsed = now - m.at;
         if (elapsed < 0 || elapsed > m.duration) continue;
-        if (m.phase === 'windup' && m.sourceId === unitId) {
-            const p = posePower(elapsed);
-            const recoil = Math.sin((elapsed / COMMANDER_WINDUP_MS) * Math.PI);
+        if ((m.phase === 'windup' || m.kind === 'pursuit') && m.sourceId === unitId && elapsed < m.windupMs) {
+            // The pose settles into the held beat instead of scaling back
+            // to neutral or starting the strike as soon as the motes arrive.
+            const t = Math.min(elapsed, m.gatherMs);
+            const p = m.holdMs ? slow(t / 102) * (.82 + .18*Math.sin(Math.PI*t/m.gatherMs))
+                : posePower(t, m.windupMs);
+            const recoil = m.holdMs ? slow(t/m.gatherMs)*.82 : Math.sin(t/m.windupMs*Math.PI);
             return { x: 1 + .085 * p, y: 1 - .105 * p, rise: -.7 * recoil };
         }
         if (m.phase === 'contact' && m.targetId === unitId && elapsed <= COMMANDER_CONTACT_HOLD_MS) {
@@ -83,12 +110,12 @@ function focus(ctx, marks, now, still) {
     layer.setTransform(1,0,0,1,0,0);layer.clearRect(0,0,w,h);
     const greatest = Math.max(...marks.map(m => {
         const t = now-m.at;
-        return cap(t/42)*fade(166,m.duration,t);
+        return cap(t/70)*fade(m.windupMs-(m.holdMs ? 0 : 108),m.windupMs+30,t)*(m.kind==='pursuit'? .69 : 1);
     }));
     layer.fillStyle='rgba(13,8,20,'+(still?.19:.38)*greatest+')';
     layer.fillRect(0,0,w,h); layer.globalCompositeOperation='destination-out';
     layer.setTransform(mat.a*.42,mat.b*.42,mat.c*.42,mat.d*.42,mat.e*.42,mat.f*.42);
-    for(const m of marks) for(const [x,y,r] of [[m.fromX,m.fromY,63],[m.x,m.y,52]]) {
+    for(const m of marks) for(const [x,y,r] of [[m.sourceX,m.sourceY,intake[m.kind].reach+9],[m.x,m.y,53]]) {
         const grad=layer.createRadialGradient(x,y-7,r*.37,x,y-7,r);
         grad.addColorStop(0,'#fff');grad.addColorStop(.23,'#fff');grad.addColorStop(1,'#ffffff00');
         layer.fillStyle=grad;disk(layer,x,y-7,r);
@@ -96,31 +123,55 @@ function focus(ctx, marks, now, still) {
     layer.globalCompositeOperation='source-over';
     ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.drawImage(mask,0,0,canvas.width,canvas.height);ctx.restore();
 }
-function drawWindup(ctx,m,t,still) {
-    const rgb=palettes[m.kind], p = cap(t/COMMANDER_WINDUP_MS);
-    const power = cap(t/43)*fade(177,m.duration,t), x=m.fromX, y=m.fromY+3;
+function drawIntake(ctx,m,t,still) {
+    const style=intake[m.kind], rgb=palettes[m.kind], p=cap(t/m.gatherMs);
+    const power=slow(t/76)*fade(m.windupMs-(m.holdMs ? 0 : 55),m.windupMs+24,t);
     if(power<=0)return;
-    const angle=Math.atan2(m.y-m.fromY,m.x-m.fromX);
+    const x=m.sourceX,y=m.sourceY-5, aim=Math.atan2(m.y-m.fromY,m.x-m.fromX);
+    const direction=Math.sign(style.curve), turn=still?0:p*2.84*direction;
     ctx.globalCompositeOperation='screen';ctx.lineCap='round';
-    halo(ctx,x,y-8,45+14*slow(p),rgb.gold,power*.45);
-    let turn = (still?0:p*5.9)+angle;
+    // Keep the brightest center behind the body of the near-field curves. A
+    // quiet option preserves the color/extent without chasing tails or flicker.
+    halo(ctx,x,y,style.reach*.84,rgb.gold,power*(still?.23:.32));
+    halo(ctx,x,y-3,25+9*slow(p),rgb.core,power*(still?.21:.31));
     for(let i=0;i<3;i++){
-        const r=24+(1-p)*(i*7+5), offset=turn+i*2.09;
-        arc(ctx,x,y,r,offset,.8+i*.4,col(rgb.gold,power*.58));
-        arc(ctx,x,y,r,offset+.48,1.5,col(rgb.core,power*.65),.60,.35);
+        const r=25+(1-p)*(10+i*5)+i*3, a=aim+turn+i*tau/3;
+        arc(ctx,x,y,r,a,2.3,col(rgb.gold,power*style.ring),.65,1.58);
+        arc(ctx,x,y,r,a+.34,1.5,col(rgb.core,power*.82),.65,.61);
     }
-    if(!still) for(let i=0;i<20;i++){
-        const w=hash(i+4), a=hash(i+17)*6.283+turn*.3, r=(48+w*26)*(1-slow(p)*.77);
-        const vx=Math.cos(a),vy=Math.sin(a),dy=vy*r*.63;
-        ctx.beginPath();ctx.moveTo(x+vx*r,y+dy);
-        ctx.lineTo(x+vx*(r+9+w*6), y+dy+vy*7);
-        ctx.lineWidth=.7+w*.9;ctx.strokeStyle=col(rgb.gold,power*(.21+w*.68));ctx.stroke();
+    if (m.holdMs && p>=.8) {
+        // A small steady core is left when the strands have all arrived.
+        // No extra pulse or expanding ring: the stillness is the cue.
+        const seal=slow((p-.8)/.2)*power;
+        halo(ctx,x,y-5,25,rgb.core,.64*seal);
+        arc(ctx,x,y,21,aim-.71,2.25,col(rgb.core,seal*.86),.66,1.37);
     }
-    const q=cap((t-108)/78)*fade(173,m.duration,t);
-    if(q>0){
-        const k=15+slow(q)*17, sx=x+Math.cos(angle)*k,sy=y+Math.sin(angle)*k;
-        halo(ctx,sx,sy,17,rgb.core,q*.30);
-        arc(ctx,x,y,31,angle-1.05,2.7,col(rgb.core,q*.86),.66,.71);
+    if(still || p>=1)return;
+    for(let i=0;i<motes.length;i++){
+        const mote=motes[i], batch=i<16 ? 0 : style.wave;
+        const start=.025+.19*mote.start+batch;
+        const end=Math.min(1,.64+.21*mote.jitter+batch*.49);
+        if(p<=start||p>=end)continue;
+        const progress=cap((p-start)/(end-start)), flow=progress**1.47;
+        const base=style.reach*(.71+.28*mote.weight), final=10+8*mote.jitter;
+        const a=mote.angle+aim*.27+style.curve*flow;
+        const mid=mote.angle+aim*.27+style.curve*cap(flow-.10);
+        const tail=base-(base-final)*cap(flow-.23);
+        const r=base-(base-final)*flow;
+        const px=x+Math.cos(a)*r,py=y+Math.sin(a)*r*style.y;
+        const tt=mote.angle+aim*.27+style.curve*cap(flow-.23);
+        const opacity=power*slow(progress/.16)*fade(.78,1,progress);
+        const wide=1.45+mote.weight*.8;
+        ctx.beginPath();ctx.moveTo(x+Math.cos(tt)*tail,y+Math.sin(tt)*tail*style.y);
+        ctx.quadraticCurveTo(x+Math.cos(mid)*(r+tail)*.5,y+Math.sin(mid)*(r+tail)*.5*style.y,px,py);
+        ctx.strokeStyle=col(rgb.edge,opacity*.45);ctx.lineWidth=wide+3.1;ctx.stroke();
+        ctx.strokeStyle=col(rgb.gold,opacity*.86);ctx.lineWidth=wide;ctx.stroke();
+        ctx.fillStyle=col(rgb.core,opacity*.91);disk(ctx,px,py,wide*.73);
+    }
+    const closing=slow((p-.68)/.26)*power;
+    if(closing>0){
+        halo(ctx,x,y-4,26,rgb.core,closing*.42);
+        arc(ctx,x,y,27-5*closing,aim-.87,2.2,col(rgb.core,closing*.78),.66,1.29);
     }
 }
 function blast(ctx,m,t,rgb,still) {
@@ -162,7 +213,9 @@ function drawSmite(ctx,m,t,still) {
 }
 function drawPursuit(ctx,m,t,still) {
     const rgb=palettes.pursuit, angle=Math.atan2(m.y-m.fromY,m.x-m.fromX);
-    const p=cap(t/20), a=fade(COMMANDER_CONTACT_HOLD_MS,183,t);
+    const release=m.windupMs || COMMANDER_CONTACT_HOLD_MS, p=cap(t/20);
+    const ember=.35+.26*cap((Math.min(t,m.gatherMs)-m.gatherMs+108)/108);
+    const a=t<release ? Math.max(ember,fade(COMMANDER_CONTACT_HOLD_MS,173,t)) : fade(release,release+90,t);
     ctx.globalCompositeOperation='screen';ctx.save();ctx.translate(m.x,m.y+yBase);ctx.rotate(angle-.92);ctx.lineCap='round';
     if(a>0){
         ctx.beginPath();ctx.moveTo(-33,11);ctx.quadraticCurveTo(0,-4,36*p-1,-12*p);
@@ -173,19 +226,25 @@ function drawPursuit(ctx,m,t,still) {
         ctx.strokeStyle=col(rgb.gold,a*.56);ctx.lineWidth=1.3;ctx.stroke();
     }
     ctx.restore();
-    if(t>=COMMANDER_CONTACT_HOLD_MS)blast(ctx,m,t-COMMANDER_CONTACT_HOLD_MS,rgb,still);
+    if(t>=release)blast(ctx,m,t-release,rgb,still);
 }
 
-export function drawCommanderImpacts(ctx,now,still=false) {
+export function drawCommanderImpacts(ctx,now,still=false,sourcePosition) {
     if(!marks.length)return;
     for(let i=marks.length-1;i>=0;i--)if(now>marks[i].at+marks[i].duration)marks.splice(i,1);
     const active=marks.filter(m=>now>=m.at);
-    focus(ctx,active.filter(m=>m.phase==='windup'),now,still);
+    const drawingIntake=active.filter(m=>m.windupMs && now-m.at<m.windupMs+24);
+    for (const m of drawingIntake) {
+        const live=sourcePosition?.(m.sourceUnit);
+        m.sourceX=live?.x ?? m.fromX;
+        m.sourceY=live?.y ?? m.fromY;
+    }
+    focus(ctx,drawingIntake,now,still);
     for(const m of active) {
         const t=now-m.at;ctx.save();
-        if(m.phase==='windup')drawWindup(ctx,m,t,still);
-        else if(m.kind==='smite')drawSmite(ctx,m,t,still);
-        else if(m.kind==='pursuit')drawPursuit(ctx,m,t,still);
+        if(m.windupMs && t<m.windupMs+24)drawIntake(ctx,m,t,still);
+        if(m.phase==='contact' && m.kind==='smite')drawSmite(ctx,m,t,still);
+        else if(m.phase==='contact' && m.kind==='pursuit')drawPursuit(ctx,m,t,still);
         ctx.restore();
     }
 }

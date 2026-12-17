@@ -109,6 +109,34 @@ function contact(c,x,y,elapsed) {
     c.restore();
 }
 
+// The main bolt stays vertical. A shorter, thinner discharge runs along
+// the floor into precisely the adjacent tiles that take splash damage.
+function groundDischarge(c,cast,t) {
+    const tiles=cast.splash;
+    if(!tiles?.length || t>=265) return;
+    const {x,y}=cast.target, startY=y+UNIT_BADGE_CENTER_Y;
+    const travel=cast.quiet ? 1 : 1-(1-step(t,0,115))**3;
+    const alpha=1-step(t,62,200);
+    c.save();
+    c.globalAlpha*=alpha*(cast.quiet ? .37 : .66);
+    for(const [i,tile] of tiles.entries()) {
+        const dx=tile.x-x, dy=tile.y+UNIT_BADGE_CENTER_Y-startY;
+        const ex=x+dx*travel, ey=startY+dy*travel;
+        if(!cast.quiet) {
+            c.beginPath(); c.moveTo(x+dx*travel*.21,startY+dy*travel*.21);
+            const bend=(i%2 ? 1:-1)*.11*travel;
+            c.lineTo(x+dx*travel*.54-dy*bend,startY+dy*travel*.54+dx*bend);
+            c.lineTo(ex,ey);
+            plasma(c,1.45);
+        }
+        c.save();
+        c.globalAlpha*=cast.quiet ? .72 : .62;
+        glow(c,ex,ey,cast.quiet?18:15+travel*11);
+        c.restore();
+    }
+    c.restore();
+}
+
 // Leave the badge glyph, portrait and status counter readable between bursts.
 // This residual current is drawn only as long as the actual lock exists.
 export function drawParalysis(c,{x,y},now,quiet=quietSky()) {
@@ -148,8 +176,9 @@ export function drawEdict(c,cast,t) {
     if(t<impact+450) charge(c,cast,t);
     if(t<impact) return;
     drawParalysis(c,target,t,quiet);
-    if(quiet) return;
     const elapsed=t-(cast.struckAt ?? impact);
+    groundDischarge(c,cast,elapsed);
+    if(quiet) return;
     if(elapsed>=490) return;
     const top=skyPass(c,target,0,false).y, end=y+UNIT_BADGE_CENTER_Y;
     const first=elapsed<120, second=elapsed<285;

@@ -156,6 +156,7 @@ try {
             const {x,y}=camera.project(target.tile.x,target.tile.y+1);
             const leader=paths.find(v=>v[0][1]<0 && v.at(-1)[0]===Math.round(x) && v.at(-1)[1]===Math.round(y));
             return {tags,leader:leader?.slice(0,4),arcs:paths.length,rings,smoke,
+                spreading:paths.filter(v=>v.length===3 && Math.abs(v.width-1.45*.65)<.001).length,
                 width:leader?.width,strength:leader?.strength,dy:camera.view.dy,
                 count:lock?.count||'',casting:!!target._edictCasting};
         };
@@ -183,7 +184,9 @@ try {
             const savedShake=settings.screenShake;
             settings.screenShake=true;
             const edict=planEdict(boss.tile,target.tile,camera.view);
-            const task=fx.chain(target,()=>{hits++;bindGeneral(target,3);});
+            const {edictSplashTiles}=await import('/campaign/content/irisBlood/palaceRules.js');
+            const splash=edictSplashTiles(s,target.tile);
+            const task=fx.chain(target,()=>{hits++;bindGeneral(target,3);},splash);
             const start=performance.now();
             paintedPhase='P2 charge';
             frame(start+edict.impact-17); const charge=observe();
@@ -217,12 +220,12 @@ try {
             Object.assign(camera.view,original);
             settings.screenShake=true;settings.reducedMotion=true;
             paintedPhase='P2 reduced motion';
-            const quietCast=fx.chain(target,()=>directHits++);
+            const quietCast=fx.chain(target,()=>directHits++,splash);
             const quietStart=performance.now();
             frame(quietStart+92); const subdued=observe(),steady=restored();
             frame(quietStart+1000);await quietCast;
             settings.reducedMotion=reduced;settings.screenShake=savedShake;
-            const edictQA={reframe:edict.impact,direct:directPlan.impact,samples,directHits,beforeHit,lateHit,subdued,steady};
+            const edictQA={reframe:edict.impact,direct:directPlan.impact,samples,directHits,beforeHit,lateHit,subdued,steady,splashCount:splash.length};
             setPhase(boss,3);
             const sent=[target,unit('petra-chapel-horse')];
             const events=[];
@@ -342,6 +345,9 @@ try {
     assert.ok(qa.lateHit.leader && qa.lateHit.width===main.width && qa.lateHit.strength===1 && !qa.lateHit.dy);
     assert.ok(qa.subdued.arcs && !qa.subdued.leader && !qa.subdued.dy && qa.steady);
     assert.equal(qa.directHits,2);
+    assert.ok(qa.splashCount>0);
+    assert.deepEqual([cast.charge.spreading,main.spreading,echo.spreading,last.spreading,qa.subdued.spreading],
+        [0,qa.splashCount,qa.splashCount,0,0],'splash spreads at impact, fades before the last echo, and is static in reduced motion');
     assert.equal(cast.hits,1);
     assert.ok(cast.held.arcs && !cast.held.leader && !cast.held.casting);
     assert.equal(cast.held.count,'3');

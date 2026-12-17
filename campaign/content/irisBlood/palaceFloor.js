@@ -9,7 +9,7 @@ import { createPalaceTerritory } from './palaceTerritory.js';
 const H=BOARD_RULES.hexSize, W=H*Math.sqrt(3), TAU=Math.PI*2;
 const bay=2*W;
 
-function region(tiles) {
+export function palaceRegion(tiles) {
     const cells=tiles.map(t=>({q:t.q,r:t.r,center:t}));
     const path=new Path2D();
     for (const loop of buildHexRegionContours(cells,H)) {
@@ -206,7 +206,7 @@ export function createPalaceFloor(state) {
     const north=tileMap.get('0,-6'), south=tileMap.get('0,6');
     const left=tileMap.get('-9,-6').x-W/2, top=north.y-H;
     const width=tileMap.get('9,6').x+W/2-left, height=south.y+H-top;
-    const footprint=region(tiles);
+    const footprint=palaceRegion(tiles);
     const {cloth,trim,weave}=wovenBand(tileMap.get('-8,0'),tileMap.get('6,0'));
     const rosette=throneInlay(tileMap.get('6,0'));
     const slab=marble(width,height), arcade=gallery();
@@ -255,7 +255,7 @@ export function createPalaceFloor(state) {
         bevel.lineTo(x+W/2-.7,y-H/2+.4);
         if (Math.abs(r)===6 && q%2===0) emblems.push({x,y});
     }
-    const territory=createPalaceTerritory(state,region);
+    const territory=createPalaceTerritory(state,palaceRegion);
     let forts=[],stairs;
     function refresh(now) {
         territory.refresh(now);

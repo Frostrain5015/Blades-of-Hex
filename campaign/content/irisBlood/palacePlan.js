@@ -18,7 +18,7 @@ export const palaceBoard = {
     layout:'hex',axialBounds:{q:9,r:6},
     cities:locations.slice(0,7).map(([q,r],i)=>({q,r,districtId:i+1,camp:i===0?'crown':i===1?'petra':'guard',
         radius:i===3?1:0,...(i===3?{hp:260}:{})})),
-    placeNames:locations.map(([q,r,text])=>({q,r,text})),
+    placeNames:[locations[6],locations[1],locations[2]].map(([q,r,text])=>({q,r,text})),
     fortifications:[-1,0,1].map(r=>({q:2,r,type:'trench'}))
 };
 

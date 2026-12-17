@@ -1,4 +1,4 @@
-import { COMMANDER_WINDUP_MS, COMMANDER_CONTACT_HOLD_MS, presentCommanderWindup, presentCommanderContact } from './commanderImpactFx.js';
+import { COMMANDER_WINDUP_MS, COMMANDER_GATHER_MS, COMMANDER_PURSUIT_GATHER_MS, COMMANDER_PURSUIT_RELEASE_MS, COMMANDER_CONTACT_HOLD_MS, presentCommanderWindup, presentCommanderContact } from './commanderImpactFx.js';
 import { loadSettings, saveSettings, settings, initCanvas, canvas, LOGICAL_W, LOGICAL_H, invalidateBoard } from './config.js';
 import { getCanvasPixelRatio, resizeBoardCanvas } from './canvasRuntime.js';
 import { getBoardCamera } from './boardCamera.js';
@@ -3454,7 +3454,7 @@ async function handleRemoteAction(msg) {
         const isKatyusha = msg.actionType === 'attack' && attackEffects?.attackerType === 'ru_katyusha';
         const katyushaCityBefore = isKatyusha && (attackEffects.isCitySiege || attackEffects.cityDamage > 0)
             ? getCityPoolTile(gameState.tileMap.get(`${attackEffects.q},${attackEffects.r}`), gameState.tileMap) : null;
-        const attackImpactDelay = msg.actionType === 'attack' && attackEffects?.smiteDmg > 0 ? COMMANDER_WINDUP_MS
+        const attackImpactDelay = msg.actionType === 'attack' && attackEffects?.smiteDmg > 0 ? replayWindupMs(attackEffects.smiteWindupMs)
             : msg.actionType === 'attack' && (attackEffects?.qixueImpactMs || attackEffects?.pursuitContactMs)
                 ? (attackEffects.qixueImpactMs || attackEffects.pursuitContactMs)
             : msg.actionType === 'banzaiCharge' ? attackEffects?.impactDelay
@@ -3697,6 +3697,9 @@ async function handleRemoteAction(msg) {
     _maybeResumeNetworkAiTurn();
 }
 
+// Replays keep their recorded cadence (before or after the held beat).
+const replayWindupMs = ms => [COMMANDER_WINDUP_MS,COMMANDER_GATHER_MS].includes(ms) ? ms : 244;
+
 function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined, heavyVolleys = [], applyCardSideEffects = true, actorCampKey = null } = {}) {
     if (actionType === 'cultureStrike') {
         const startedAt = performance.now();
@@ -3706,9 +3709,10 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
     }
     // 法式重炮回合初齐射的浮字已随快照后的弹道同时入队。
     if (e?.floatTexts && heavyVolleys.length === 0) {
+        const windup = replayWindupMs(e.smiteWindupMs);
         const texts = actionType === 'attack' && e.smiteDmg > 0
-            ? e.floatTexts.map(ft => ({ ...ft, delayMs: ft.isTrueDmg ? COMMANDER_WINDUP_MS
-                : COMMANDER_WINDUP_MS + (ft.delayMs || 0) }))
+            ? e.floatTexts.map(ft => ({ ...ft, delayMs: ft.isTrueDmg ? windup
+                : windup + (ft.delayMs || 0) }))
             : e.floatTexts;
         replayFloatTexts(texts, { startedAt: katyushaStartedAt });
     }
@@ -4085,18 +4089,27 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
             break;
         case 'attack': {
             const windupAt = performance.now();
+            const qixueWindup = replayWindupMs(e?.qixueWindupMs), smiteWindup = replayWindupMs(e?.smiteWindupMs);
+            const caster = (e?.berserkerQixue || e?.smiteDmg > 0 || e?.pursuitContactMs != null)
+                ? gameState.tiles.find(tile => tile.unit?.id === e.attackerUnitId)?.unit : null;
             const spec = e && { fromX: e.fromX ?? e.x, fromY: e.fromY ?? e.y, x: e.x, y: e.y, q: e.q, r: e.r,
-                sourceId: e.attackerUnitId, targetId: e.targetUnitId, charged: e.smiteLabel === '至圣斩·誓约' };
+                sourceId: e.attackerUnitId, sourceUnit: caster, targetId: e.targetUnitId, charged: e.smiteLabel === '至圣斩·誓约' };
             const qixueRelease = e?.berserkerQixue
-                ? e.qixueReleaseMs ?? (e.qixueImpactMs >= COMMANDER_WINDUP_MS
-                    ? classifyAttackPresentation(e) === ATTACK_PRESENTATION.ASSAULT ? COMMANDER_WINDUP_MS - 35 : COMMANDER_WINDUP_MS : 0)
+                ? e.qixueReleaseMs ?? (e.qixueImpactMs >= qixueWindup
+                    ? classifyAttackPresentation(e) === ATTACK_PRESENTATION.ASSAULT ? qixueWindup - 35 : qixueWindup : 0)
                 : 0;
             if (qixueRelease && spec) {
-                presentCommanderWindup('qixue', { ...spec, at: windupAt });
-                if (!e.dodged) presentCommanderContact('qixue', { ...spec, at: windupAt + (e.qixueImpactMs || COMMANDER_WINDUP_MS) });
+                presentCommanderWindup('qixue', { ...spec, at: windupAt, windupMs: qixueWindup });
+                if (!e.dodged) presentCommanderContact('qixue', { ...spec, at: windupAt + (e.qixueImpactMs || qixueWindup) });
             }
-            if (spec && e?.pursuitContactMs != null && !e.dodged)
-                presentCommanderContact('pursuit',{ ...spec, at: windupAt + e.pursuitContactMs });
+            const pursuitRelease=e?.pursuitContactMs != null && e?.pursuitReleaseMs===COMMANDER_PURSUIT_RELEASE_MS
+                && e.pursuitContactMs>=e.pursuitReleaseMs ? e.pursuitReleaseMs : 0;
+            if (spec && e?.pursuitContactMs != null && !e.dodged) {
+                if(pursuitRelease) presentCommanderWindup('pursuit',{...spec,at:windupAt});
+                presentCommanderContact('pursuit',{ ...spec, at: windupAt + e.pursuitContactMs,
+                    pursuitReleaseMs:pursuitRelease ? 0 : e.pursuitReleaseMs===COMMANDER_PURSUIT_RELEASE_MS
+                        ? COMMANDER_PURSUIT_RELEASE_MS : COMMANDER_PURSUIT_GATHER_MS });
+            }
             const actionBoard = gameState.tiles;
             const later = (fn, ms) => ms ? setTimeout(() => { if (gameState.tiles === actionBoard) fn(); }, ms) : fn();
             // 天鹰【鹰链红利】：同步结算路径的事件随广播 relay（含攻城分支）；
@@ -4190,7 +4203,8 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
                 const _rmImpactMs = _rmPresentation === ATTACK_PRESENTATION.FIRE_AIR_STRAFE
                     ? CARRIER_STRAFE_IMPACT_MS : _rmTorpedoMs || _rmCulturalImpactMs
                         || (e?.attackerType === 'us_marine' ? DRONE_PROJECTILE_IMPACT_MS : 0);
-                const _rmDeferImpact = (fn) => _rmImpactMs > 0 ? setTimeout(fn, _rmImpactMs) : fn();
+                const _pursuitFlight = pursuitRelease ? Math.max(0,e.pursuitContactMs-pursuitRelease) : null;
+                const _rmDeferImpact = (fn) => later(fn,_pursuitFlight ?? _rmImpactMs);
 
                 const _execAttackFx = () => {
                 if (e?.ambushFx) emit('fx:guerrillaAmbush', e.ambushFx);
@@ -4248,11 +4262,13 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
                             }
                         }
                     } else if (!e.dodged && !e.ambushFx) {
-                        triggerAttackFlash(e.x, e.y, e.isCrit);
-                        if (!e.berserkerQixue) {
-                            spawnDirectionalParticles(_rmFromX, _rmFromY, e.x, e.y, '#ff8844', e.isCrit ? 22 : 10);
-                            spawnSlashMarks(e.x, e.y, _rmFromX, _rmFromY, e.isCrit);
-                        }
+                        later(()=>{
+                            triggerAttackFlash(e.x, e.y, e.isCrit);
+                            if (!e.berserkerQixue) {
+                                spawnDirectionalParticles(_rmFromX, _rmFromY, e.x, e.y, '#ff8844', e.isCrit ? 22 : 10);
+                                spawnSlashMarks(e.x, e.y, _rmFromX, _rmFromY, e.isCrit);
+                            }
+                        },_pursuitFlight);
                         if ((!e.killed || e.pursuitContactMs != null) && !_rmSmite && e.attackerType !== 'mgNest') {
                             triggerCharge(e.attackerUnitId ?? 0, e.fromX ?? e.x, e.fromY ?? e.y, e.x, e.y);
                             if (qixueRelease || e.pursuitContactMs != null) holdChargeAtPeak(e.attackerUnitId, COMMANDER_CONTACT_HOLD_MS);
@@ -4334,6 +4350,7 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
                     }
                     // 伤害数字（攻击/攻城连带/反击/至圣斩/治疗）统一由 e.floatTexts 重放，
                     // 时序与本地一致（飞行类攻击的条目自带弹着延迟）
+                    later(()=>{
                     if (e.katyushaCounterDodged) {
                         spawnKatyushaBarrage(e.x, e.y, e.counterX, e.counterY, false, null, { startedAt: katyushaStartedAt, dodged: true });
                     } else if (e.marineCounterDodged) {
@@ -4366,6 +4383,7 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
                             triggerScreenShake(e.counterIsCrit ? 6 : 3, e.counterIsCrit ? 200 : 120);
                         }
                     }
+                    },pursuitRelease ? _pursuitFlight+COMMANDER_CONTACT_HOLD_MS : 0);
                     // 至圣斩真伤数字由 e.floatTexts 重放；此处只放光束/特效/震屏
                     if (e.smiteDmg > 0) {
                         triggerAttackFlash(e.x, e.y, true);
@@ -4388,13 +4406,13 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
                 }; // _execAttackFx
 
                 if (_rmSmite) {
-                    presentCommanderWindup('smite',{ ...spec, at: windupAt });
+                    presentCommanderWindup('smite',{ ...spec, at: windupAt, windupMs: smiteWindup });
                     if (_rmPresentation === ATTACK_PRESENTATION.ASSAULT) {
-                        triggerCharge(e.attackerUnitId, spec.fromX, spec.fromY, spec.x, spec.y, { delayMs: COMMANDER_WINDUP_MS - 35 });
+                        triggerCharge(e.attackerUnitId, spec.fromX, spec.fromY, spec.x, spec.y, { delayMs: smiteWindup - 35 });
                         holdChargeAtPeak(e.attackerUnitId, COMMANDER_CONTACT_HOLD_MS);
                     }
-                    later(_execAttackFx, COMMANDER_WINDUP_MS);
-                } else later(_execAttackFx,qixueRelease);
+                    later(_execAttackFx,smiteWindup);
+                } else later(_execAttackFx,qixueRelease||pursuitRelease);
             } catch (err) {
                 console.warn('Remote attack effects error:', err);
             }

@@ -1135,7 +1135,7 @@ function _renderGame() {
     // ── 将领特效图层：weatherOverlay（天气粒子之后；占星者星光力场覆绘）──
     drawFxLayer('weatherOverlay', ctx, now);
 
-    drawCommanderImpacts(ctx, now, settings.reducedMotion === true);
+    drawCommanderImpacts(ctx, now, settings.reducedMotion === true, unit => unit?.tile && getUnitVisualPos(unit));
 
     // 攻击闪光
     drawAttackFlashes(ctx, now);

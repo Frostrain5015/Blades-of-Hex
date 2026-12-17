@@ -16,7 +16,15 @@ export function createPalaceCamera(state) {
     const view = {...home,dx:0,dy:0};
     const art = createPalaceFloor(state);
     let dawn = 0;
-    const walls = state._palacePartitions && createPalaceWallArt(state._palacePartitions);
+    const partitions = state._palacePartitions;
+    let walls, wallRevision=-1;
+    const drawWalls=partitions ? c=>{
+        if(wallRevision!==partitions.revision) {
+            walls=createPalaceWallArt(partitions);
+            wallRevision=partitions.revision;
+        }
+        walls(c);
+    } : null;
     // The palace is an axial rectangle, not a screen-aligned rectangle.
     // Keep the centre on the board, including its slanted left and right edges.
     // Scripted pans are intentionally not constrained by manual controls.
@@ -65,7 +73,7 @@ export function createPalaceCamera(state) {
             c.restore();
             art.galleries(c,dawn);
         },
-        walls,
+        walls:drawWalls,
         floor(c,now) {art.floor(c,now,dawn);},
         territoryBorders:art.territoryBorders,
         drawMovingBorders:art.drawMovingBorders

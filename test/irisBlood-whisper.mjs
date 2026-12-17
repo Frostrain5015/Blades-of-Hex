@@ -25,11 +25,15 @@ try {
         const {on}=await import('/js/eventBus.js');
         const find=id=>s.tiles.find(t=>t.unit?.id===id)?.unit;
         const unit=find('crown-north-gun'),boss=find('severus');
-        window.whisperProbe={s,unit,boss,find,end:()=>{void endTurn({skipConfirmation:true});},casts:[],
+        window.whisperProbe={s,unit,boss,find,end:()=>{void endTurn({skipConfirmation:true});},casts:[], hits:[],
             check:()=>({base:getBaseMorale(unit),visible:unit.morale,penalty:unit.moralePenaltyUntil,
                 whisper:!!unit._irisWhisperUntil,act:unit.canAct,mp:unit.remainingMP,
                 moves:getMovableTiles(unit).length,attacks:getAttackableTiles(unit).length,
                 timed:unit.getTimedEffects(s).map(e=>e.label)})};
+        on('match:unitHpChanged',({unit,oldHp,newHp,effect,sourceUnit})=>{
+            if(effect?.startsWith('regent')) whisperProbe.hits.push(
+                [unit.id,oldHp-newHp,effect,sourceUnit?.id]);
+        });
         const shouldHit=[true,false,true,false,false];
         on('turn:started',({camp,campKey})=>{
             if(campKey==='petra'||campKey==='guard') {
@@ -64,6 +68,11 @@ try {
     assert.deepEqual(await page.evaluate(()=>whisperProbe.casts.map(ids=>[new Set(ids).size,ids.includes(whisperProbe.unit.id)])),
         [[3,true],[3,false],[3,true],[3,false],[3,false]]);
 
+    const whisper=await page.evaluate(()=>({hits:whisperProbe.hits.filter(([id])=>id===whisperProbe.unit.id),
+        expected:Math.round(whisperProbe.unit.maxHp*.1)}));
+    assert.deepEqual(whisper.hits,Array.from({length:2},()=>[
+        'crown-north-gun',whisper.expected,'regentWhisper','severus']));
+
     // A real flank remains when the spell is cleared; remove those troops
     // during the cut and the later board refresh clears only that new penalty.
     await page.evaluate(async()=>{
@@ -82,14 +91,85 @@ try {
     await scene.waitFor();
     const during=await page.evaluate(()=>whisperProbe.check());
     assert.deepEqual([during.base,during.visible,during.penalty,during.act,during.mp],[2,1,0,false,1]);
-    await page.evaluate(()=>{for(const u of whisperProbe.flank)u.tile.unit=null;});
+    const edict=await page.evaluate(async()=>{
+        const {s,flank,boss,find}=whisperProbe;
+        const {Unit}=await import('/js/Unit.js');
+        const {hexDistance}=await import('/rules/hex.js');
+        const {edictSplashTiles,relocate}=await import('/campaign/content/irisBlood/palaceRules.js');
+        for(const u of flank)u.tile.unit=null;
+        const center=s.tiles.find(t=>!t.unit&&!t.isCity&&t.q<=0&&edictSplashTiles(s,t).filter(n=>!n.unit&&!n.isCity).length>=3
+            && s.tiles.some(n=>!n.unit&&!n.isCity&&hexDistance(t,n)===2));
+        if(!center)throw Error('No empty area for Edict fixture');
+        const marcus=find('marcus');
+        relocate(s,marcus,center);
+        boss._irisPreviousLock='agrius';
+        const neighbors=edictSplashTiles(s,center).filter(n=>!n.unit&&!n.isCity);
+        const outside=s.tiles.find(t=>!t.unit&&!t.isCity&&hexDistance(center,t)===2);
+        const spawn=(tile,camp,id)=>tile.unit=new Unit('infantry',camp,tile,false,id);
+        const units=[marcus,spawn(neighbors[0],s.factions.crown,'edict-crown'),
+            spawn(neighbors[1],s.factions.petra,'edict-petra'),
+            spawn(neighbors[2],s.factions.guard,'edict-guard'),spawn(outside,s.factions.crown,'edict-outside')];
+        return units.map((u,i)=>[u.id,Math.round(u.maxHp*(i===0?.2:.1))]);
+    });
     await scene.locator('.skip').click();
     await next();await next();
     await page.waitForFunction(()=>!document.querySelector('.iris-sequence-lock'));
     const after=await page.evaluate(()=>whisperProbe.check());
     assert.deepEqual([after.base,after.visible,after.penalty,after.act,after.mp],[2,2,0,false,1]);
+    const impact=await page.evaluate(ids=>{
+        const {find,hits}=whisperProbe;
+        return {hits:hits.filter(([, ,effect])=>effect.startsWith('regentEdict')),
+            locks:ids.map(id=>Boolean(find(id)?._irisLock))};
+    },edict.map(([id])=>id));
+    const fixtureHits=impact.hits.filter(([id])=>edict.some(([candidate])=>candidate===id));
+    assert.deepEqual(fixtureHits.map(row=>row[0]).sort(),edict.slice(0,3).map(([id])=>id).sort());
+    for(const [i,[id,hp]] of edict.slice(0,3).entries()) assert.deepEqual(
+        fixtureHits.find(row=>row[0]===id),[id,hp,i===0?'regentEdict':'regentEdictSplash','severus']);
+    assert.deepEqual(impact.locks,[true,false,false,false,false]);
+
+    const beforeFallback=await page.evaluate(async()=>{
+        const {s,boss,find}=whisperProbe;
+        const {selectTargets}=await import('/campaign/content/irisBlood/palaceRules.js');
+        const {bindGeneral,clearPalaceLock}=await import('/campaign/content/irisBlood/royal.js');
+        const choose=()=>selectTargets(s,boss).map(u=>u.id);
+        const [adrian,agrius,marcus]=['adrian','agrius','marcus'].map(find);
+        const normal=choose();
+        bindGeneral(agrius,3);
+        const fallback=choose();
+        bindGeneral(adrian,3);
+        const duringLock=choose();
+        clearPalaceLock(adrian);
+        clearPalaceLock(agrius);
+        const afterCleanse=choose();
+        bindGeneral(agrius,3);
+        if(!marcus._irisLock) throw Error('The first cast must still hold Marcus');
+        return {normal,fallback,duringLock,afterCleanse,expected:Math.round(adrian.maxHp*.2)};
+    });
+    assert.deepEqual([beforeFallback.normal,beforeFallback.fallback,beforeFallback.duringLock,beforeFallback.afterCleanse],
+        [['agrius'],['adrian'],[],['agrius']]);
+    await page.evaluate(()=>whisperProbe.end());
+    try {
+        await page.waitForFunction(()=>whisperProbe.hits.some(([id,,effect])=>id==='adrian' && effect==='regentEdict'));
+    } catch(error) {
+        const diagnostic=await page.evaluate(()=>({round:whisperProbe.s.turnCounter,camp:whisperProbe.s.currentCamp.id,
+            gameOver:whisperProbe.s.gameOver, sequence:whisperProbe.s._campaignSequence,
+            dialogue:document.querySelector('.iris-theatre')?.innerText,
+            locks:['adrian','marcus','agrius'].map(id=>[id,whisperProbe.find(id)?._irisLock]),
+            recent:whisperProbe.hits.slice(-6)}));
+        throw Error(JSON.stringify(diagnostic),{cause:error});
+    }
+    const punished=await page.evaluate(()=>{
+        const {find,hits}=whisperProbe, king=find('adrian');
+        return {lock:king._irisLock, hit:hits.find(([id,,effect])=>id==='adrian' && effect==='regentEdict'),
+            tooltip:king._campaignEffects.find(e=>e.id==='palace-edict')?.desc};
+    });
+    assert.equal(punished.lock,3);
+    assert.deepEqual(punished.hit,['adrian',beforeFallback.expected,'regentEdict','severus']);
+    assert.equal(punished.tooltip,'王庭禁令：无法移动，剩余 3 回合。');
+    console.log('Edict fallback: live Guard turn can strike and lock Adrian once; cleansing restores standard priority');
     assert.deepEqual(errors,[]);
     console.log('✓ live P1: random 3, morale stacks across a miss while active, expires normally; phase break clears it but keeps genuine flank and spent action');
+    console.log('Edict: center damage and lock, adjacent Crown/Petra damage only; Guard and distance-two units unharmed');
 } finally {
     await browser?.close();
     await vite.close();

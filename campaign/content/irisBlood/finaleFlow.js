@@ -5,8 +5,9 @@ import { waitForFactionSynergyPresentations } from '../../../js/factionSynergyPr
 import { emit } from '../../../js/eventBus.js';
 import { updateUI, clearselection, logMessage, notify } from '../../../js/state.js';
 import { getMovableTiles, getAttackableTiles, moveUnit, attackUnit, attackCityTile,
-    recalcAllFlankingMorale } from '../../../js/gameLogic.js';
+    recalcAllFlankingMorale, updateDistrictColor } from '../../../js/gameLogic.js';
 import { hexDistance, invalidateBoard } from '../../../js/config.js';
+import { enqueueFloatText } from '../../../js/floatTexts.js';
 import { spawnRecruitEffect } from '../../../js/effects.js';
 import { playSound, stopBattleBGM } from '../../../js/audio.js';
 import { getRound } from '../../../rules/turns.js';
@@ -19,8 +20,12 @@ import { CAMPAIGN_RESULT_BOARD_HOLD_MS } from '../../runtime/resultTiming.js';
 import { settings } from '../../../js/settingsRuntime.js';
 import { enableRoyal, bindGeneral, clearPalaceLock, tickPalaceLocks, refreshRoyalAura } from './royal.js';
 import { createFinaleFx } from './finaleFx.js';
-import { palaceWalkDistances } from './palaceWalls.js';
-import { at, alive, PHASES, TREASURY_REWARD, selectTargets, applyWhisperHits, resetPalaceMorale, planBodyguard,
+import { quietSky } from './skyFlight.js';
+import { palaceWalkDistances, palaceWallsInArea, breakPalaceWalls } from './palaceWalls.js';
+import { nextRegentThreshold, pickRegentRaidSite, regentDistrictTiles, regentPillarBurstTiles,
+    REGENT_MAJOR_BURST_POWER, REGENT_PILLAR_BURST_POWER, resolveRegentBurstDamage } from './regencyPhaseThree.js';
+import { planRegentRupture } from './regentRuptureFx.js';
+import { at, alive, PHASES, TREASURY_REWARD, selectTargets, applyWhisperHits, edictSplashTiles, resetPalaceMorale, planBodyguard,
     markRegentPressure, turnToRegent, clearRegentPressure,
     relocate, setPhase, takeTreasury, reinforceWings, springPalaceAmbushes, absorbPetraAfterCato } from './palaceRules.js';
 
@@ -63,7 +68,8 @@ export function createFinaleFlow(state,api) {
     let active=false,transitioning=false,defeated=false,failed=false;
     let whispered=false,raided=false,frontier=-Infinity;
     let catoReactionPending=false, usedBattleSkip=false;
-    const resistedBetrayal=new Set();
+    const resistedBetrayal=new Set(), spentThresholds=new Set();
+    let skippingBattle=false;
     const routes=new Map();
     const walkingTo=goal=>{
         if(!routes.has(goal))routes.set(goal,palaceWalkDistances(state.tileMap,state._campaignBlockedEdges,goal));
@@ -137,7 +143,55 @@ export function createFinaleFlow(state,api) {
         }
     }
 
-    async function passive({announceBetrayal=false}={}) {
+    function dealRegentSpellDamage(unit, fraction, effect) {
+        if (!valid() || defeated || !unit || unit.hp<=0 || unit.tile?.unit!==unit
+            || (unit.camp!==crown() && unit.camp!==petra())) return;
+        const {x,y}=unit.tile, before=unit.hp;
+        unit.applyDamage(Math.max(1,Math.round(unit.maxHp*fraction)),{
+            source:'effect',attacker:boss,sourceCampKey:guard().id,effect
+        });
+        if(before>unit.hp) {
+            enqueueFloatText({x,y,value:before-unit.hp,kind:'damage',timeLeft:900},{gs:state});
+            invalidateBoard();
+        }
+    }
+
+    function applyRegentBurst(tiles, attackPower, effect, touched=new Set()) {
+        if(!valid() || defeated)return;
+        // Union by unit, not the number of neighbouring pillars or exposed wall edges.
+        for(const tile of tiles) {
+            const unit=tile.unit;
+            if(!unit || unit===boss || unit.hp<=0 || touched.has(unit)
+                || unit._constructionScaffold || unit._engineerScaffold)continue;
+            touched.add(unit);
+            const before=unit.hp, opposing=unit.camp!==guard();
+            unit.applyDamage(resolveRegentBurstDamage(boss,unit,attackPower),{
+                source:'ranged',attacker:opposing?boss:null,sourceCampKey:opposing?guard().id:null,effect
+            });
+            if(before>unit.hp) {
+                const {x,y,q,r}=tile;
+                enqueueFloatText({x,y,q,r,value:before-unit.hp,kind:'damage',timeLeft:900},{gs:state});
+            }
+        }
+    }
+
+    function startRegentRupture(site) {
+        const area=regentDistrictTiles(state,site);
+        const partitions=state._palacePartitions;
+        const walls=palaceWallsInArea(partitions,area);
+        const rupture=planRegentRupture(site,area,walls,true);
+        const touched=new Set();
+        return fx.rupture(rupture,({tiles,edges})=>{
+            if(!valid() || defeated)return;
+            breakPalaceWalls(partitions,edges);
+            if(edges.length)routes.clear();
+            applyRegentBurst(tiles,REGENT_MAJOR_BURST_POWER,'regentRupture',touched);
+            refreshPhaseBoard();
+            invalidateBoard();updateUI();
+        });
+    }
+
+    async function passive({announceBetrayal=false,raid=false}={}) {
         if (!valid()) return;
         const phase=boss._regentPhase;
         const targets=selectTargets(state,boss);
@@ -151,7 +205,10 @@ export function createFinaleFlow(state,api) {
                 if (!valid() || defeated) return;
                 const affected=applyWhisperHits(state,targets);
                 recalcAllFlankingMorale();
-                for (const unit of affected) emit('fx:morale',{unit});
+                for (const unit of affected) {
+                    emit('fx:morale',{unit});
+                    dealRegentSpellDamage(unit,.10,'regentWhisper');
+                }
             });
             if (valid() && !whispered) {
                 whispered=true;
@@ -159,12 +216,18 @@ export function createFinaleFlow(state,api) {
             }
         } else if (phase===2) {
             const target=targets[0];
+            const adjacent=edictSplashTiles(state,target.tile);
             await sequence.cinematic(()=>fx.chain(target,()=>{
+                if(!valid() || defeated) return;
                 bindGeneral(target,3);
                 boss._irisPreviousLock=target.id;
-            }));
+                dealRegentSpellDamage(target,.20,'regentEdict');
+                for(const tile of adjacent) dealRegentSpellDamage(tile.unit,.10,'regentEdictSplash');
+            },adjacent));
         } else {
             const flipped=new Set();
+            const splash=raid || announceBetrayal ? [] : regentPillarBurstTiles(state,targets);
+            const area=splash.length ? planRegentRupture(boss.tile,splash,[],false) : null;
             await sequence.cinematic(()=>fx.defect(targets,()=>{
                 if (!valid() || defeated) return;
                 for (const unit of targets) {
@@ -172,15 +235,17 @@ export function createFinaleFlow(state,api) {
                     turnToRegent(state,unit);
                     if (unit._irisRegencyCamp) flipped.add(unit.id);
                 }
+                if(splash.length)applyRegentBurst(splash,REGENT_PILLAR_BURST_POWER,'regentPillarBurst');
                 refreshRoyalAura(state);
                 recalcAllFlankingMorale();
                 invalidateBoard();
                 updateUI();
-            }));
+            },area));
             if (valid() && !defeated) {
                 // Read real conversions, not previews/marks. Combine simultaneous
                 // hero reactions and the first P3 explanation in one local strip.
-                const reactions=battleLines.coerced.filter(({unitId})=>flipped.has(unitId) && !resistedBetrayal.has(unitId));
+                const reactions=battleLines.coerced.filter(({unitId})=>flipped.has(unitId) && !resistedBetrayal.has(unitId)
+                    && api.findUnit(unitId)?.hp>0);
                 for (const {unitId} of reactions) resistedBetrayal.add(unitId);
                 const beats=announceBetrayal ? [...reactions,...battleLines.betrayal] : reactions;
                 if (beats.length) await talk(beats);
@@ -315,15 +380,27 @@ export function createFinaleFlow(state,api) {
 
     async function shiftPhase() {
         const phase=boss._regentPhase+1;
+        const camera=state._campaignCamera, originalView=phase===3 ? {...camera.view} : null;
+        let landingWave;
         clearPhaseControls();
         const restoreView=await fx.transfer(throne,()=>{
             relocate(state,boss,throne);
             setPhase(boss,phase,{refill:false});
+            if(phase===3)landingWave=startRegentRupture(throne);
             refreshPhaseBoard();
             invalidateBoard();
         });
-        if(!valid())return;
         try {
+            if(!valid())return;
+            if(landingWave) {
+                // Keep the board visible for the first outward rings and all
+                // mechanical strikes. The remaining echo can die out behind
+                // the existing interlude, with no extra cast after it.
+                const view={...camera.view};
+                const reveal=quietSky() ? delay(880,signal) : animate(880,t=>camera.pan(view,camera.home,t/880),signal);
+                await Promise.all([landingWave,reveal]);
+                if(!valid())return;
+            }
             await theatre(phase===2?scenes.edict:scenes.letter);
             if (!valid()) return;
             boss._campaignRefilling=true;
@@ -346,6 +423,7 @@ export function createFinaleFlow(state,api) {
         } finally {
             delete boss._campaignRefilling;
             restoreView();
+            if(originalView && !signal.aborted)Object.assign(camera.view,originalView);
         }
         if(!valid())return;
         fx.showFocus([]);
@@ -360,23 +438,86 @@ export function createFinaleFlow(state,api) {
         if(valid())updateUI();
     }
 
-    function onUnitHpChanged({unit,newHp}) {
-        if(!valid() || unit!==boss || newHp>0 || transitioning || defeated)return;
-        if(boss._regentPhase===3) {
-            boss._campaignDeathScene=true; // suppress the generic death fireworks
-            return; // the regular kill branch can now remove and record him
+    async function raidAtThreshold(part, avoided) {
+        if(!valid() || defeated)return;
+        const site=pickRegentRaidSite(state,boss,avoided);
+        if(!site) {
+            // A player who posts generals at all cities cannot be locked or
+            // secretly displaced. The regular cast still uses living targets.
+            await passive();
+            return;
         }
+        let mechanical=Promise.resolve(), landed=false;
+        clearselection();
+        const restoreView=await fx.transfer(site,()=>{
+            if(!valid() || defeated)return;
+            const garrison=site.unit;
+            if(garrison) {
+                garrison._campaignDeathScene=true;
+                const oldHp=garrison.hp;
+                garrison.destroy(boss,guard().id,{force:true});
+                if (oldHp>0) enqueueFloatText({x:site.x,y:site.y,q:site.q,r:site.r,value:oldHp,
+                    kind:'damage',timeLeft:900},{gs:state});
+            }
+            relocate(state,boss,site);
+            updateDistrictColor(site,guard(),boss);
+            landed=true;
+            mechanical=startRegentRupture(site);
+            logMessage('塞维鲁【紫旌夺心】 · 夺走据点，震裂宫墙。');
+            emit('match:regentRaid',{part,q:site.q,r:site.r,districtId:site.districtId});
+            refreshPhaseBoard();
+            invalidateBoard();updateUI();
+        });
+        try {
+            if(valid() && landed) await Promise.all([passive({raid:true}),mechanical]);
+        } finally { restoreView(); }
+    }
+
+    function onUnitHpChanged({unit,oldHp,newHp,sourceUnit}) {
+        if(!valid() || unit!==boss || transitioning || defeated)return;
+        const impactAt=boss._deferImpactFxUntil||0;
+        const afterVisibleHit=async action=>{
+            const wait=impactAt-performance.now();
+            if(wait>0)await delay(wait+24,signal); // let the hit paint before hiding the regent
+            if(valid())await action();
+        };
+        if(boss._regentPhase===3) {
+            const part=skippingBattle ? null : nextRegentThreshold(oldHp,newHp,boss.maxHp,spentThresholds);
+            if(part) {
+                spentThresholds.add(part);
+                const avoided=new Set([state.selectedTile,state.selectedUnit?.tile,sourceUnit?.tile,boss.tile]);
+                transitioning=true;
+                // This must happen inside applyDamage's synchronous notification:
+                // a multi-hit/card/true-damage follow-up must not skip the next raid.
+                if(boss.hp<=0)boss.hp=Math.max(1,Math.floor(boss.maxHp*part/3));
+                const prior={god:boss.godMode,target:boss._campaignTargetable,counter:boss._campaignNoCounter};
+                boss.godMode=true;boss._campaignTargetable=false;boss._campaignNoCounter=true;
+                // Restore even if the playthrough is cancelled before the
+                // queued cinematic can begin.
+                void sequence.run(()=>afterVisibleHit(()=>raidAtThreshold(part,avoided))).finally(()=>{
+                    boss.godMode=prior.god;
+                    boss._campaignTargetable=prior.target;
+                    boss._campaignNoCounter=prior.counter;
+                    transitioning=false;
+                    if(valid())updateUI();
+                }).catch(error=>console.error('Regent threshold scene failed:',error));
+                return;
+            }
+            if(newHp<=0)boss._campaignDeathScene=true; // regular kill branch owns victory
+            return;
+        }
+        if(newHp>0)return;
         // Unit.applyDamage emits synchronously before its generic kill branch.
         // Keep this identity alive; otherwise XP, counters and kill triggers
         // would be paid three times or on the wrong side of an intermission.
         transitioning=true;
         boss.hp=1;boss.displayHp=0;boss.godMode=true;
         boss._campaignTargetable=false;boss._campaignNoCounter=true;
-        sequence.run(async()=>{
+        sequence.run(()=>afterVisibleHit(async()=>{
             clearselection();
             await shiftPhase();
             transitioning=false;
-        });
+        }));
     }
 
     async function flank() {
@@ -469,7 +610,7 @@ export function createFinaleFlow(state,api) {
     async function guardTurn() {
         if(!valid() || defeated || transitioning)return;
         await passive();
-        if(!valid() || transitioning)return;
+        if(!valid() || defeated || transitioning)return;
         const ambushes=springPalaceAmbushes(state,state._campaignFlags,spawn,boss._regentPhase,frontier);
         // Do not stack a paid barracks muster on top of a scripted arrival.
         const sent=ambushes.length ? [] : reinforceWings(state,spawn);
@@ -572,7 +713,15 @@ export function createFinaleFlow(state,api) {
         onSkipBattle() {
             if (!valid() || !boss || transitioning || defeated || state._campaignSequence || state._campaignInputLock || state.currentCamp!==crown())return 'blocked';
             usedBattleSkip=true;
-            boss.applyDamage(boss.hp+boss.maxHp,{source:'true'});
+            const cap=boss._campaignHpLossCapRatio;
+            skippingBattle=true;
+            try {
+                delete boss._campaignHpLossCapRatio;
+                boss.applyDamage(boss.hp+boss.maxHp,{source:'true'});
+            } finally {
+                if(cap)boss._campaignHpLossCapRatio=cap;
+                skippingBattle=false;
+            }
             return 'advanced';
         },
         onUnitKilled({unitId}) {

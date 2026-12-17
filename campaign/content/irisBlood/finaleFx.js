@@ -12,6 +12,7 @@ import { planEdict, drawEdict } from './edictFx.js';
 import { planPillars, drawRegencyPillars, PILLAR_RELEASE, PILLAR_IMPACT,
     PILLAR_END, SMOKE_END, PILLAR_DURATION } from './regencyPillarFx.js';
 import { mountRegentHud } from './regentHud.js';
+import { drawRegentRupture, preloadRegentFlames, REGENT_RING_MS } from './regentRuptureFx.js';
 
 const prog=(ms,from,length)=>clamp((ms-from)/length);
 
@@ -122,7 +123,9 @@ export function createFinaleFx(state,boss,signal) {
     const camera=state._campaignCamera;
     const hud=mountRegentHud(state,boss);
     let active=null,focus=[],shards=null,lastStand=null;
+    const ruptures=new Set();
     preloadSound('regentImpact');
+    preloadRegentFlames();
     function soundOnContact(cue) {
         if (!cue.contactPending || signal.aborted) return;
         cue.contactPending=false;
@@ -137,12 +140,18 @@ export function createFinaleFx(state,boss,signal) {
                 polygon(c,tile.x,tile.y,H+2);c.strokeStyle=gold;c.lineWidth=3;c.stroke();
             }
             c.restore();
+            // Flame fronts, including their highest tongues, pass behind
+            // portraits as well as pieces and flags.
+            for(const wave of ruptures){
+                c.save();drawRegentRupture(c,wave.cast,wave.elapsed,wave.quiet);soundOnContact(wave);c.restore();
+            }
         },189),
         registerFxLayer('underUnits',c=>{
             if(active?.kind!=='defect') return;
             // Put the violet contact flash behind the newly purple badges,
             // pole and actual WebGL cloth so the change reads on this frame.
             c.save();
+            drawRegentRupture(c,active.area,active.elapsed-(active.areaAt??PILLAR_IMPACT),active.cast.quiet);
             drawRegencyPillars(c,active.cast,active.elapsed);
             soundOnContact(active);
             c.restore();
@@ -228,10 +237,11 @@ export function createFinaleFx(state,boss,signal) {
                 if(t>=350&&!applied){applied=true;effect();}
             });
         },
-        async chain(target,effect) {
+        async chain(target,effect,splash=[]) {
             if (signal.aborted) return;
             const prior={...camera.view};
             const cast=planEdict(getUnitVisualPos(boss),getUnitVisualPos(target),prior);
+            cast.splash=splash;
             const {frame,impact,duration}=cast;
             const restore=()=>Object.assign(camera.view,prior);
             signal.addEventListener('abort',restore,{once:true});
@@ -262,8 +272,8 @@ export function createFinaleFx(state,boss,signal) {
                 if (!signal.aborted) restore();
             }
         },
-        async defect(targets,onImpact) {
-            if (!targets.length || signal.aborted) return;
+        async defect(targets,onImpact,area=null) {
+            if ((!targets.length && !area?.tiles.length) || signal.aborted) return;
             const prior={...camera.view};
             const cast=planPillars(getUnitVisualPos(boss),targets.map(getUnitVisualPos),prior);
             const {frame}=cast;
@@ -271,7 +281,7 @@ export function createFinaleFx(state,boss,signal) {
             if (frame) signal.addEventListener('abort',restore,{once:true});
             let struck=false;
             try {
-                await perform('defect',PILLAR_DURATION,{cast},(t,cue)=>{
+                await perform('defect',PILLAR_DURATION,{cast,area},(t,cue)=>{
                     cue.elapsed=t;
                     // A dropped frame may cross the whole reveal. Keep one
                     // framed paint of the purple units beneath their shafts
@@ -287,6 +297,7 @@ export function createFinaleFx(state,boss,signal) {
                     }
                     if (!struck && t>=PILLAR_IMPACT && !signal.aborted) {
                         struck=true;
+                        cue.areaAt=cue.elapsed;
                         // The mark and faction change run in the same stack as
                         // the contact frame, before either the badge or flag paints.
                         onImpact();
@@ -297,6 +308,26 @@ export function createFinaleFx(state,boss,signal) {
                 signal.removeEventListener('abort',restore);
                 if (frame && !signal.aborted) restore();
             }
+        },
+        rupture(cast,onRing) {
+            if (signal.aborted || cast.lastMechanical<0) return Promise.resolve();
+            const wave={cast,elapsed:0,quiet:quietSky(),contactPending:true};
+            const duration=cast.lastMechanical*REGENT_RING_MS+650;
+            let last=-1, finish;
+            const mechanical=new Promise(resolve=>{finish=resolve;});
+            ruptures.add(wave);
+            void animate(duration,t=>{
+                wave.elapsed=t;
+                const index=Math.min(cast.lastMechanical,Math.floor(t/REGENT_RING_MS));
+                // If a frame jumps over two boundaries, consume each exactly
+                // once, even though the earliest flames may already fade.
+                for(;last<index;){
+                    const ring=cast.rings[++last];
+                    if (ring && (ring.tiles.length || ring.edges.length) && !signal.aborted)onRing(ring);
+                }
+                if(t>=cast.lastMechanical*REGENT_RING_MS+160) finish();
+            },signal).finally(()=>{ruptures.delete(wave);finish();});
+            return mechanical;
         },
         async shatter(position,closingSignal) {
             lastStand={...position,opacity:.8};
@@ -314,7 +345,7 @@ export function createFinaleFx(state,boss,signal) {
                 if (lastStand===token) lastStand=null;
             }
         },
-        reset({keepView=false}={}){focus=[];if(!keepView)camera.reset();},
+        reset({keepView=false}={}){focus=[];ruptures.clear();if(!keepView)camera.reset();},
         dispose(){hud?.dispose();layers.forEach(fn=>fn());camera.reset();}
     };
 }

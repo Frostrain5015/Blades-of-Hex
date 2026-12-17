@@ -1,4 +1,4 @@
-import { COMMANDER_WINDUP_MS, COMMANDER_CONTACT_HOLD_MS, presentCommanderWindup, presentCommanderContact } from './commanderImpactFx.js';
+import { COMMANDER_WINDUP_MS, COMMANDER_PURSUIT_RELEASE_MS, COMMANDER_CONTACT_HOLD_MS, presentCommanderWindup, presentCommanderContact } from './commanderImpactFx.js';
 import { hasIrisBloodline } from '../rules/irisBloodline.js';
 import { applyWatcherDefense, campaignDodgesAttack, campaignProtected, canTargetCampaignStructure, damageCampaignStructure, withCampaignCombatAction } from '../rules/campaignCombat.js';
 import { UNIT_CONFIG, hexDistance, invalidateBoard, HEX_NEIGHBORS, TERRAIN_CONFIG, calcIncome, WEATHER_CYCLE, TACTICAL_CARD_CONFIG, CARD_SYSTEM_CONFIG, DECK_COMPOSITION, SKIRMISH_EXTRAS, VILLAGE_GOLD, applyNeutralEconomyRate, VILLAGE_MIN_DIST, HEX_SIZE, COLONEL_CARDS, COLONEL_CARD_GOLD, COMMANDER_REROLL_COST, getRound, getRoundIndex, getFactionCount } from './config.js';
@@ -2405,6 +2405,11 @@ export function canReachCityAfterBreach(unit, city) {
         && _computeMovableTiles(unit, false, city).tiles.includes(city);
 }
 function _getMovableTiles(unit) {
+    if((unit?._pursuitBusyUntil||0)>performance.now()){
+        gameState.moveParents=null;
+        gameState._fogSafeMovablePreview=null;
+        return [];
+    }
     const exact = _computeMovableTiles(unit, false);
     gameState.moveParents = exact.parents;
     if (gameState.skirmishFog && unit?.id != null) {
@@ -2419,7 +2424,7 @@ function _getMovableTiles(unit) {
 }
 
 export function getAttackableTiles(unit, { forAiAction = false, automaticHeavyCannon = false, previewHeavyCannon = false, ignoreHeavyCannonAutoFiredLimit = false } = {}) {
-    if (unit._campaignCanAttack === false) return [];
+    if (unit._campaignCanAttack === false || (unit._pursuitBusyUntil||0)>performance.now()) return [];
     if (unit.type === 'carrier' && isNeutralAi(unit.camp)) return [];
     if (unit.type === 'fr_heavy_cannon' && !previewHeavyCannon
         && (!automaticHeavyCannon || !isHeavyCannonDeployed(unit))) return [];
@@ -2892,7 +2897,7 @@ function _attackUnit(attackerUnit, targetUnit, options) {
     const qixueActive = isQixueArmed(attackerUnit);
     const qixueAttackCamp = attackerUnit.camp;
     const impactSpec = { fromX, fromY, x: toX, y: toY, q: primaryTargetTile.q, r: primaryTargetTile.r,
-        sourceId: attackerUnit.id, targetId: targetUnit.id, charged: !!attackerUnit._smiteCharged };
+        sourceId: attackerUnit.id, sourceUnit: attackerUnit, targetId: targetUnit.id, charged: !!attackerUnit._smiteCharged };
     const attackBoard = gameState.tiles;
 
     // 战役模式才允许攻击触发外交变更（标准对局外交关系固定）
@@ -2954,17 +2959,37 @@ function _attackUnit(attackerUnit, targetUnit, options) {
     const nativeContact = _wardDodgeImpactDelay(attackerUnit, primaryTargetTile, attackPresentation);
     const qixueRelease = qixueActive ? (attackPresentation === ATTACK_PRESENTATION.ASSAULT ? COMMANDER_WINDUP_MS - nativeContact : COMMANDER_WINDUP_MS) : 0;
     const pursuitCandidate = !isCarrierStrafe && attackerUnit.commander === 'centurion' && !attackerUnit._centurionTriggered;
-    const _impactVisualMs = qixueActive ? qixueRelease + nativeContact : pursuitCandidate ? nativeContact : nativeImpactMs;
-    let pursuitContactMs = null;
-    const presentPursuit = () => {
-        if (pursuitContactMs !== null || !pursuitCandidate) return;
-        pursuitContactMs = nativeContact;
-        const at = barrageStartedAt + nativeContact;
-        presentCommanderContact('pursuit', { ...impactSpec, at });
-        if (attackPresentation === ATTACK_PRESENTATION.ASSAULT)
-            holdChargeAtPeak(attackerUnit.id, COMMANDER_CONTACT_HOLD_MS);
-        const ghost = gameState.unitDeathGhosts?.find(g => g.unit === targetUnit);
-        if (ghost) ghost.until = Math.max(ghost.until, at + COMMANDER_CONTACT_HOLD_MS);
+    let pursuitContactMs = null, pursuitRelease = 0, pursuitAttackResult = null, pursuitKillResult = null;
+    let _impactVisualMs = qixueActive ? qixueRelease + nativeContact : pursuitCandidate ? nativeContact : nativeImpactMs;
+    const pursuitNumbers=[];
+    const incomingNumber=(entry,katyusha,shares)=>{
+        if(pursuitCandidate) pursuitNumbers.push({entry,katyusha,shares});
+        else enqueueAttackDamageText(entry,katyusha,shares);
+    };
+    const armPursuitPresentation = () => {
+        pursuitRelease = COMMANDER_PURSUIT_RELEASE_MS;
+        pursuitContactMs = pursuitRelease + nativeContact;
+        _impactVisualMs = pursuitContactMs;
+        const at = barrageStartedAt + pursuitContactMs;
+        const busyUntil=at+COMMANDER_CONTACT_HOLD_MS;
+        attackerUnit._pursuitBusyUntil=busyUntil;
+        setTimeout(()=>{
+            if(attackerUnit._pursuitBusyUntil!==busyUntil)return;
+            delete attackerUnit._pursuitBusyUntil;
+            if(gameState.tiles!==attackBoard || gameState.gameOver || attackerUnit.hp<=0)return;
+            if(gameState.selectedUnit===attackerUnit)refreshUnitActionRanges(attackerUnit);
+            emit('match:unitActionBudgetChanged',{unit:attackerUnit});
+        },Math.max(0,busyUntil-performance.now()+1));
+        const targets=[targetUnit,...specializationSplashResults.map(hit=>gameState.tileMap.get(hit.q+','+hit.r)?.unit)].filter(Boolean);
+        for(const target of targets){
+            target._hpBarDelayUntil=Math.max(target._hpBarDelayUntil||0,at);
+            target._deferImpactFxUntil=Math.max(target._deferImpactFxUntil||0,at);
+        }
+        presentCommanderWindup('pursuit', { ...impactSpec, at:barrageStartedAt });
+        presentCommanderContact('pursuit', { ...impactSpec, at, pursuitReleaseMs:0 });
+        for(const ghost of gameState.unitDeathGhosts || []){
+            if(ghost.unit===targetUnit)ghost.until=Math.max(ghost.until,at+COMMANDER_CONTACT_HOLD_MS);
+        }
     };
     const onCurrentBoard = fn => () => { if (gameState.tiles === attackBoard) fn(); };
     // 飞行类攻击的击杀伴随特效（士气上升/斩将全军鼓舞等）统一延迟到弹着爆炸时刻
@@ -3012,7 +3037,7 @@ function _attackUnit(attackerUnit, targetUnit, options) {
                     : (attackResult.isCrit ? 'crit' : 'attack'));
         }
     };
-    if (!_hasSmite) {
+    if (!_hasSmite && !pursuitCandidate) {
         if (qixueRelease) setTimeout(onCurrentBoard(attackSound), attackPresentation === ATTACK_PRESENTATION.ASSAULT ? _impactVisualMs : qixueRelease);
         else attackSound();
     }
@@ -3060,7 +3085,7 @@ function _attackUnit(attackerUnit, targetUnit, options) {
         hpDamageDealt = Math.max(0, hpBeforeDmg - targetUnit.hp);
         if (targetUnit._campaignHpLossCapRatio || hasIrisBloodline(targetUnit)) _attackDmg = hpDamageDealt;
         if (hpDamageDealt > 0 && targetUnit.tile) {
-            enqueueAttackDamageText({
+            incomingNumber({
                 x: targetUnit.tile.x, y: targetUnit.tile.y,
                 q: targetUnit.tile.q, r: targetUnit.tile.r,
                 value: hpDamageDealt, isCrit: attackResult.isCrit, timeLeft: 900,
@@ -3085,7 +3110,7 @@ function _attackUnit(attackerUnit, targetUnit, options) {
                     creditEagleSynergyDamage(_campKey(attackerUnit.camp), Math.min(cityDamage, cityPoolHpBefore));
                 }
                 // 同步登记（含弹着延迟），同地块错峰由浮字队列接管，广播快照可完整捕获
-                enqueueAttackDamageText({
+                incomingNumber({
                     x: toX + 20, y: toY + 8, q: primaryTargetTile.q, r: primaryTargetTile.r,
                     value: isKatyusha ? cityPoolHpBefore - (cityPoolTile?.hp ?? 0) : cityDamage,
                     isCityDamage: true, isCrit: cityDamageIsCrit,
@@ -3159,7 +3184,7 @@ function _attackUnit(attackerUnit, targetUnit, options) {
                     damage, killed, unitId: splashUnit.id
                 });
                 const dealt = before - splashUnit.hp;
-                if (dealt > 0) enqueueAttackDamageText({
+                if (dealt > 0) incomingNumber({
                     x: splashTile.x, y: splashTile.y, q: splashTile.q, r: splashTile.r,
                     value: dealt, timeLeft: 900, delayMs: culturalImpactMs
                 }, false);
@@ -3181,6 +3206,23 @@ function _attackUnit(attackerUnit, targetUnit, options) {
             : `⚡ ${attackerUnit.camp.name}游击纵队发动【奇袭】，对${target}造成${hpDamageDealt}伤害`);
     }
 
+    // Final primary outcome is already known, including ward, shields,
+    // rescue, multi-shell kill and scripted boss phase intercepts. The
+    // native Centurion hooks run once; only a real proc gets a windup.
+    if(pursuitCandidate) {
+        if(!attackDodged) {
+            if(isTargetDead) pursuitKillResult=triggerCommanderOnKill(attackerUnit,targetUnit);
+            else pursuitAttackResult=triggerCommanderOnAttackEx(attackerUnit,targetUnit,
+                attackResult.dmg,attackResult.isCrit,false);
+        }
+        if(pursuitKillResult?.canActAgain || pursuitAttackResult?.canActAgain)armPursuitPresentation();
+        for(const {entry,katyusha,shares} of pursuitNumbers)
+            enqueueAttackDamageText({...entry,delayMs:pursuitRelease+(entry.delayMs||0)},katyusha,shares);
+        if(pursuitRelease) setTimeout(onCurrentBoard(attackSound),
+            attackPresentation===ATTACK_PRESENTATION.ASSAULT ? pursuitContactMs : pursuitRelease);
+        else attackSound();
+    }
+    const attackRelease=qixueRelease || pursuitRelease;
     let atkCmdResult = null, ctrCmdResult = null;
     try {
         const attackFx = () => {
@@ -3212,7 +3254,7 @@ function _attackUnit(attackerUnit, targetUnit, options) {
             };
             if (attackerUnit.type === 'ru_katyusha') {
                 spawnKatyushaBarrage(fromX, fromY, toX, toY, isCrit, impact, {
-                    startedAt: barrageStartedAt + qixueRelease, splash: specializationSplashResults, dodged: attackDodged
+                    startedAt: barrageStartedAt + attackRelease, splash: specializationSplashResults, dodged: attackDodged
                 });
             } else if (attackerUnit.type === 'fr_heavy_cannon') {
                 spawnHeavyCannonShell(fromX, fromY, toX, toY, isCrit, null, {
@@ -3231,25 +3273,29 @@ function _attackUnit(attackerUnit, targetUnit, options) {
                 // 无人机普攻不震屏，更贴合枪弹手感
             });
         } else if (!attackDodged && !ambush && !qixueActive && !_hasSmite) {
-            triggerAttackFlash(toX, toY, isCrit);
-            spawnMeleeSlash(toX, toY, fromX, fromY, isCrit);
-            triggerScreenShake(isCrit ? 6 : 3, isCrit ? 200 : 120);
+            const slash=()=>{
+                triggerAttackFlash(toX, toY, isCrit);
+                spawnMeleeSlash(toX, toY, fromX, fromY, isCrit);
+                triggerScreenShake(isCrit ? 6 : 3, isCrit ? 200 : 120);
+            };
+            if(pursuitRelease && nativeContact) setTimeout(onCurrentBoard(slash),nativeContact);
+            else slash();
         }
         };
-        if (qixueRelease) setTimeout(onCurrentBoard(attackFx), qixueRelease);
+        if (attackRelease) setTimeout(onCurrentBoard(attackFx), attackRelease);
         else attackFx();
         if (!attackDodged && extraSalvoResult) {
             setTimeout(() => {
                 playSound('cannon');
                 spawnProjectile(fromX, fromY, toX, toY, false);
-            }, 140);
+            }, 140 + pursuitRelease);
         }
         // 支援型巡洋舰溅射触发 → 第二发炮弹 + 第二声开炮
         if (!attackDodged && supportSplashEligible && specializationSplashResults.length > 0) {
             setTimeout(() => {
                 playSound('cannon');
                 spawnProjectile(fromX, fromY, toX, toY, false);
-            }, 140);
+            }, 140 + pursuitRelease);
         }
         if (attackerUnit.type !== 'fr_heavy_cannon' && !isKatyusha) {
             for (const splash of specializationSplashResults) {
@@ -3266,9 +3312,9 @@ function _attackUnit(attackerUnit, targetUnit, options) {
             });
         }
         // A lethal Qixue still shows its native lunge before its capture path.
-        if (!ambush && attackPresentation === ATTACK_PRESENTATION.ASSAULT && (!_hasSmite && (!isTargetDead || (qixueActive && !attackDodged)))) {
-            triggerCharge(attackerUnit.id, fromX, fromY, toX, toY, { delayMs: qixueRelease, startAt: barrageStartedAt });
-            if (qixueActive && !attackDodged) holdChargeAtPeak(attackerUnit.id, COMMANDER_CONTACT_HOLD_MS);
+        if (!ambush && attackPresentation === ATTACK_PRESENTATION.ASSAULT && (!_hasSmite && (!isTargetDead || ((qixueActive || pursuitRelease) && !attackDodged)))) {
+            triggerCharge(attackerUnit.id, fromX, fromY, toX, toY, { delayMs: attackRelease, startAt: barrageStartedAt });
+            if ((qixueActive || pursuitRelease) && !attackDodged) holdChargeAtPeak(attackerUnit.id, COMMANDER_CONTACT_HOLD_MS);
         }
         if (!ambush && attackDodged) {
             logMessage(`${targetUnit.camp.name}的${targetUnit.config.name}闪避了${attackerUnit.camp.name}${attackerUnit.config.name}的攻击`);
@@ -3279,11 +3325,10 @@ function _attackUnit(attackerUnit, targetUnit, options) {
 
         // 将领攻击效果（吸血鬼嗜血、谋士攻心等）—— 视觉特效由 commander 钩子自行触发
         _atkCmdFxCapture = null;
-        atkCmdResult = (isDodgedFix => isDodgedFix ? null : (isCarrierStrafe
+        atkCmdResult = pursuitCandidate ? pursuitAttackResult : (isDodgedFix => isDodgedFix ? null : (isCarrierStrafe
             ? null
             : triggerCommanderOnAttackEx(attackerUnit, targetUnit, attackResult.dmg, attackResult.isCrit, isTargetDead)))(attackDodged);
         if (atkCmdResult) {
-            if (atkCmdResult.canActAgain) presentPursuit();
             if (atkCmdResult.healAmt) {
                 _healAmtRemote = atkCmdResult.healAmt; _healX = attackerUnit.tile.x; _healY = attackerUnit.tile.y;
             }
@@ -3478,14 +3523,8 @@ function _attackUnit(attackerUnit, targetUnit, options) {
                 }
             }
             _atkCmdFxCapture = null;
-            const killResult = isCarrierStrafe ? null : triggerCommanderOnKill(attackerUnit, targetUnit);
-            if (killResult?.canActAgain) {
-                presentPursuit();
-                if (pursuitCandidate && attackPresentation === ATTACK_PRESENTATION.ASSAULT) {
-                    triggerCharge(attackerUnit.id, fromX, fromY, toX, toY, { startAt: barrageStartedAt });
-                    holdChargeAtPeak(attackerUnit.id, COMMANDER_CONTACT_HOLD_MS);
-                }
-            }
+            const killResult = isCarrierStrafe ? null : pursuitCandidate ? pursuitKillResult
+                : triggerCommanderOnKill(attackerUnit, targetUnit);
             const specializationKillHeal = attackerUnit.getSpecializationAbility?.('killHeal') || 0;
             if (specializationKillHeal > 0) attackerUnit.heal(Math.round(attackerUnit.maxHp * specializationKillHeal));
             const canActAgain = (killResult && killResult.canActAgain) || (atkCmdResult && atkCmdResult.canActAgain);
@@ -3591,8 +3630,8 @@ function _attackUnit(attackerUnit, targetUnit, options) {
             healAmt: _healAmtRemote, healX: _healX, healY: _healY,
             smiteDmg: _smiteDmgRemote,
             ...(_smiteDmgRemote ? { smiteWindupMs: COMMANDER_WINDUP_MS } : {}),
-            ...(pursuitContactMs !== null ? { pursuitContactMs } : {}),
-            ...(qixueRelease ? { qixueReleaseMs: qixueRelease } : {}),
+            ...(pursuitContactMs !== null ? { pursuitContactMs, pursuitReleaseMs: COMMANDER_PURSUIT_RELEASE_MS } : {}),
+            ...(qixueRelease ? { qixueReleaseMs: qixueRelease, qixueWindupMs: COMMANDER_WINDUP_MS } : {}),
             goldenBeamDatas: _goldenBeamDatas.length ? _goldenBeamDatas : null,
             smiteLabel: _smiteLabel || null,
             cmdFxExtra: _cmdFxExtra || null,
@@ -4771,7 +4810,7 @@ function _attackCityTile(attackerUnit, targetTile, options) {
         q: targetTile.q, r: targetTile.r,
         x: targetTile.x, y: targetTile.y,
         damage: result.damage, isCrit: result.isCrit,
-        ...(qixueActive && {berserkerQixue:true,berserkerSplash:qixueSplash,qixueImpactMs}),
+        ...(qixueActive && {berserkerQixue:true,berserkerSplash:qixueSplash,qixueImpactMs,qixueWindupMs:COMMANDER_WINDUP_MS}),
         cityHpAfter: targetTile.hp, cityCaptured,
         specializationSplashResults: katyushaSplash?.length ? katyushaSplash : null,
         eagleSynergyEvents: siegeEagleSynergyEvents.length ? siegeEagleSynergyEvents : null,
@@ -4885,7 +4924,7 @@ function _presentSiegeAttack(attackerUnit, targetTile, {
     if (!qixueSplash) { showAttack(); return; }
     const at = performance.now();
     const release = attackPresentation === ATTACK_PRESENTATION.ASSAULT ? COMMANDER_WINDUP_MS - 35 : COMMANDER_WINDUP_MS;
-    const spec = { fromX, fromY, x: toX, y: toY, q, r, sourceId: attackerUnit.id };
+    const spec = { fromX, fromY, x: toX, y: toY, q, r, sourceId: attackerUnit.id, sourceUnit: attackerUnit };
     presentCommanderWindup('qixue', { ...spec, at });
     presentCommanderContact('qixue', { ...spec, at: at + qixueImpactMs });
     setTimeout(() => { if (gameState.tiles === visualBoard) showAttack(); }, release);

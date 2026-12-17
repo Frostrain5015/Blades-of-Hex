@@ -1,4 +1,5 @@
-import { hexDistance } from '../../../rules/hex.js';
+import { REGENT_PHASE3_HP_CAP } from './regencyPhaseThree.js';
+import { HEX_NEIGHBORS, hexDistance } from '../../../rules/hex.js';
 import { getRound, getRoundIndex } from '../../../rules/turns.js';
 import { getBaseMorale, lowerBaseMorale } from '../../../rules/morale.js';
 import { palaceWalkDistances } from './palaceWalls.js';
@@ -31,6 +32,8 @@ export function setPhase(boss,number,{refill=true}={}) {
     const phase = PHASES[number];
     boss._regentPhase = number;
     boss.maxHp = phase.maxHp;
+    if (number === 3) boss._campaignHpLossCapRatio = REGENT_PHASE3_HP_CAP;
+    else delete boss._campaignHpLossCapRatio;
     if (refill) boss.hp = boss.displayHp = boss.maxHp;
 }
 
@@ -41,6 +44,10 @@ function canBeTurned(state,unit) {
         && unit.id!=='adrian' && unit.id!=='cato';
 }
 
+export function edictSplashTiles(state,{q,r}) {
+    return HEX_NEIGHBORS.map(([dq,dr])=>at(state,q+dq,r+dr)).filter(Boolean);
+}
+
 export function selectTargets(state,boss) {
     const {crown,petra}=state.factions;
     const opponents=alive(state).filter(u=>u.camp===crown || u.camp===petra);
@@ -48,9 +55,14 @@ export function selectTargets(state,boss) {
         return drawTargets(opponents.filter(isTroop),3,state.rng);
     }
     if (boss._regentPhase === 2) {
-        const mobile=opponents.filter(u=>['agrius','marcus'].includes(u.id) && !u._irisLock);
+        const generals=opponents.filter(u=>['agrius','marcus'].includes(u.id));
+        const mobile=generals.filter(u=>!u._irisLock);
         const fresh=mobile.filter(u=>u.id!==boss._irisPreviousLock);
-        return drawTargets(fresh.length ? fresh : mobile,1,state.rng);
+        if(mobile.length) return drawTargets(fresh.length ? fresh : mobile,1,state.rng);
+        // Only punish an uncleared pair of chains; do not renew the king's lock.
+        if(!generals.length) return [];
+        const adrian=opponents.find(u=>u.id==='adrian' && !u._irisLock);
+        return adrian ? [adrian] : [];
     }
     if (boss._regentPhase === 3) {
         const pool=opponents.filter(u=>canBeTurned(state,u));

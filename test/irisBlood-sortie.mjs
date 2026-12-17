@@ -37,6 +37,7 @@ try {
             const {setPhase} = await import('/campaign/content/irisBlood/palaceRules.js');
             const boss = find('severus');
             setPhase(boss,3);
+            boss.hp=200; // focus this fixture on the legitimate final blow
             boss.applyDamage(2000,{source:'true',attacker:find('marcus')});
         });
         await advanceIrisSurrender(p);
