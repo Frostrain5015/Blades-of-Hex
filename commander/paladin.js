@@ -1,4 +1,7 @@
 import { COMMANDER_CONFIG } from '../rules/commanders.js';
+import { getAttackReadyEffects, isSmiteArmed } from '../rules/attackReadyEffects.js';
+import { presentNewAttackReadyEffects } from '../js/attackReadyFeedback.js';
+import { enqueueResultFloatText } from '../js/floatTexts.js';
 
 const { definition: DEFINITION, balance: BALANCE } = COMMANDER_CONFIG.paladin;
 
@@ -8,6 +11,27 @@ const _syncOrbitBeams = (unit, helpers) => {
     if (unit._smiteReady) count += unit._smiteCharged ? BALANCE.maxSmiteCharges : BALANCE.faithCostPerCharge;
     helpers.spawnOrbitBeams(unit.id, unit.tile.x, unit.tile.y, count);
 };
+
+function _showGainedOathDefense(unit, helpers, before, after) {
+    if (!unit.tile) return;
+    const {x,y,q,r}=unit.tile;
+    enqueueResultFloatText({result:'statIncreased',stat:'defense',before,after,x,y,q,r},
+        {gs:helpers.gameState});
+}
+
+export function consumePreparedSmite(unit, helpers) {
+    if (!isSmiteArmed(unit)) return false;
+    unit._smiteReady=false;
+    unit._smiteCharged=false;
+    unit.activeSkillCD=Math.max(unit.activeSkillCD || 0,BALANCE.smiteCooldown);
+    const state=helpers.gameState;
+    const board=state?.tiles;
+    setTimeout(()=>{
+        if (board && (state.tiles!==board || unit.tile?.unit!==unit || unit.hp<=0)) return;
+        _syncOrbitBeams(unit,helpers);
+    },135);
+    return true;
+}
 
 export default {
     ...DEFINITION,
@@ -35,8 +59,10 @@ export default {
 
     onKill(killer, victim, helpers) {
         if (killer._faith < BALANCE.faithMax && this._canGainOath(killer, helpers)) {
+            const before=this.getDefenseBonus(killer);
             killer._faith++;
             _syncOrbitBeams(killer, helpers);
+            _showGainedOathDefense(killer,helpers,before,this.getDefenseBonus(killer));
         }
         return null;
     },
@@ -44,27 +70,22 @@ export default {
     onAllyDamage(victim, damage, paladinUnit, helpers) {
         if (paladinUnit._faith >= BALANCE.faithMax) return;
         if (!this._canGainOath(paladinUnit, helpers)) return;
+        const before=this.getDefenseBonus(paladinUnit);
         paladinUnit._faith++;
         _syncOrbitBeams(paladinUnit, helpers);
-        helpers.logMessage(`圣骑士【誓言】：目睹战友受创 誓言+1 ${paladinUnit._faith}/${BALANCE.faithMax}`);
+        _showGainedOathDefense(paladinUnit,helpers,before,this.getDefenseBonus(paladinUnit));
+        helpers.logMessage('圣骑士【誓言】：目睹战友受创，防御提高');
     },
 
     onAttack(attacker, target, dmg, helpers) {
-        if (!attacker._smiteReady || dmg <= 0) return null;
-        const charged = attacker._smiteCharged;
-        attacker._smiteReady = false;
-        attacker._smiteCharged = false;
-        // 命中后冷却1回合（activeSkillCD 随状态序列化同步，回合开始统一递减）
-        attacker.activeSkillCD = Math.max(attacker.activeSkillCD || 0, BALANCE.smiteCooldown);
+        if (dmg <= 0) return null;
+        const charged=attacker._smiteCharged;
+        if (!consumePreparedSmite(attacker,helpers)) return null;
         const smiteDmg = charged
             ? helpers.rng.between(BALANCE.chargedSmiteMin, BALANCE.chargedSmiteMax)
             : helpers.rng.between(BALANCE.normalSmiteMin, BALANCE.normalSmiteMax);
-        // 剩余剑同步到当前誓言层数
-        setTimeout(() => {
-            _syncOrbitBeams(attacker, helpers);
-        }, 135);
         helpers.logMessage(
-            `圣骑士【至圣斩】：附加${smiteDmg}真实伤害` +
+            `圣骑士【至圣斩】：附加${smiteDmg}魔法伤害` +
             `${charged ? '（蓄力翻倍）' : ''}`
         );
         return { smiteDmg };
@@ -72,31 +93,30 @@ export default {
 
     activeSkill: {
         ...DEFINITION.activeSkill,
-        // 冷却在命中后由 onAttack 施加（此处保持0，避免两段蓄力点击被自身冷却卡住）
+        // 冷却在实际发动攻击后施加（此处保持0，避免两段蓄力点击被自身冷却卡住）
         cooldown: 0,
 
         onActivate(unit, helpers) {
-            // 远端重放：状态已由序列化同步，仅重放对应特效
-            if (unit._smiteCharged || (helpers.isReplay && unit._smiteReady)) {
-                // 重放时不改变环绕剑数量（已被远端锁定）
-                return true;
-            }
+            // 远端同步已带来备招状态与对应浮字。
+            if (helpers.isReplay || unit._smiteCharged) return true;
             if (unit._faith < BALANCE.faithCostPerCharge) {
                 helpers.logMessage('誓言不足，无法蓄力至圣斩');
                 return false;
             }
+            const previous=getAttackReadyEffects(unit);
             // 每次点击消耗1层誓言（环绕剑数量暂时锁定，不在此同步）
             unit._faith -= BALANCE.faithCostPerCharge;
             if (unit._smiteReady && !unit._smiteCharged) {
-                // 已有1层，升级为至圣斩·誓约（2层65~85伤）
+                // 已有1层，升级为至圣斩·誓约
                 unit._smiteCharged = true;
-                helpers.logMessage(`圣骑士【至圣斩·誓约】：再消耗1誓言，下次攻击附加${BALANCE.chargedSmiteMin}~${BALANCE.chargedSmiteMax}真实伤害（${unit._faith}/${BALANCE.faithMax}）`);
+                helpers.logMessage(`圣骑士【至圣斩·誓约】：再消耗1誓言，下次攻击附加${BALANCE.chargedSmiteMin}~${BALANCE.chargedSmiteMax}魔法伤害（${unit._faith}/${BALANCE.faithMax}）`);
             } else {
-                // 首次蓄力：至圣斩（1层25~40伤）
+                // 首次蓄力：至圣斩
                 unit._smiteReady = true;
                 unit._smiteCharged = false;
-                helpers.logMessage(`圣骑士【至圣斩】：消耗1誓言，下次攻击附加${BALANCE.normalSmiteMin}~${BALANCE.normalSmiteMax}真实伤害（${unit._faith}/${BALANCE.faithMax}）`);
+                helpers.logMessage(`圣骑士【至圣斩】：消耗1誓言，下次攻击附加${BALANCE.normalSmiteMin}~${BALANCE.normalSmiteMax}魔法伤害（${unit._faith}/${BALANCE.faithMax}）`);
             }
+            presentNewAttackReadyEffects(helpers.gameState,unit,previous);
             return true;
         },
 

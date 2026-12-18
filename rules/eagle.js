@@ -239,7 +239,7 @@ export function processEagleSupplyAtTurnStart(gameState, campKey) {
  * 不影响使用），避免"卡住授权"的隐性惩罚。
  * deferred 语义与 accrueEagleSynergyDamage 相同。
  */
-export function accrueEagleDamageTaken(gameState, campKey, amount, { deferred = false } = {}) {
+export function accrueEagleDamageTaken(gameState, campKey, amount, { deferred = false, triggerUnit = null, delayMs = 0 } = {}) {
     const taken = Math.max(0, Math.round(Number(amount) || 0));
     if (!gameState || !campKey || taken <= 0) return null;
     const meter = ensureEagleMeter(gameState, campKey);
@@ -265,6 +265,9 @@ export function accrueEagleDamageTaken(gameState, campKey, amount, { deferred = 
         triggerIndex: meter.takenTriggers,
         totalTaken: meter.taken,
         thresholdDamage: takenThreshold,
+        triggerTile: triggerUnit?.tile && { x:triggerUnit.tile.x, y:triggerUnit.tile.y,
+            q:triggerUnit.tile.q, r:triggerUnit.tile.r, unitId:triggerUnit.id },
+        delayMs: Math.max(0, delayMs || 0),
         commanders: buildCommanderAnchors(gameState, campKey)
     };
     queueEagleEvent(gameState, event, deferred);

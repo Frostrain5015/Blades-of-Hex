@@ -54,7 +54,7 @@ export async function run(browser) {
         // check 5
         try {
             {
-                const u = { _faith: 0, _smiteReady: true, _smiteCharged: false, activeSkillCD: 0, id: 'p1', tile: { x: 400, y: 300 } };
+                const u = { type:'infantry', hp:100, commander:'paladin', _faith: 0, _smiteReady: true, _smiteCharged: false, activeSkillCD: 0, id: 'p1', tile: { x: 400, y: 300 } };
                 const target = { tile: { x: 450, y: 350 } };
                 const log = [];
                 const h = { logMessage: m => log.push(m), spawnGoldenBeam: () => {}, spawnOrbitBeams: () => {}, rng: { between: (min) => min } };

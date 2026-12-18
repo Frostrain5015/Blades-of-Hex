@@ -275,7 +275,8 @@ for (const kind of TARGETING_PREVIEW_KINDS) {
 
     const buildCtx = createContext();
     assert.equal(drawAirViewAirfieldMarker(buildCtx, freeze({ center, size: 32, isFriendly: true, isReady: false, time: 1.2 })), true);
-    assert.ok(buildCtx.calls.some(call => call[0] === 'fillText' && call[1] === '建'));
+    assert.ok(!buildCtx.calls.some(call => call[0] === 'fillText' && call[1] === '建'));
+    assert.ok(buildCtx.calls.some(call => call[0] === 'fillText' && call[1] === '🛫'));
     assert.ok(buildCtx.calls.some(call => call[0] === 'setLineDash' && call[1].length === 2));
 
     const launcherCtx = createContext();

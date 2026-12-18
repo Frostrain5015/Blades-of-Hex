@@ -1,11 +1,13 @@
-import { HEX_SIZE, hexPath } from '../../js/config.js';
+import { HEX_SIZE, hexPath, settings } from '../../js/config.js';
 import { gameState, getViewingCamp } from '../../js/state.js';
 import { isTileVisible } from '../../js/fogOfWar.js';
 import { registerFxLayer, registerFxListener, registerFxUpdate } from '../../js/fxRegistry.js';
 import { buildPlayableHexRange } from '../../js/rendering/hexRegionContours.js';
-import { strokeHexRegionContours } from '../../js/targetingPreviewRenderer.js';
+import { drawOperationalRangeContour } from '../../js/targetingPreviewRenderer.js';
 import { isUnitVisibleToCamp } from '../../rules/visibility.js';
-import { DRONE_SIGNAL_RANGE, _findTianyanUnit } from '../tianyan.js';
+import { isFriendly } from '../../rules/diplomacy.js';
+import { campToKey } from '../../rules/camps.js';
+import { DRONE_SIGNAL_RANGE } from '../tianyan.js';
 import { areCommanderMechanicsSuppressed } from '../../rules/movement.js';
 
 const deployEffects = [];
@@ -34,35 +36,27 @@ function _visibleTianyans() {
 }
 
 function _drawSelectedSignalRange(ctx2d, now) {
-    const inspected = gameState.selectedTile?.unit;
-    if (!inspected || (inspected.commander !== 'tianyan' && !inspected._isDrone)) return;
+    if (gameState.cardTargeting || gameState.gameOver) return;
+    const tile = gameState.selectedTile;
+    const tianyan = tile?.unit;
+    if (tianyan?.commander !== 'tianyan' || tianyan._isDrone || tianyan.hp <= 0 || tianyan.tile !== tile
+        || areCommanderMechanicsSuppressed(tianyan)) return;
     const target = gameState.inspectionTarget;
-    if (target && (target.kind !== 'unit' || target.unitId !== inspected.id)) return;
+    const inspected = target?.kind === 'unit' && target.unitId === tianyan.id;
+    if (!inspected && (target || gameState.selectedUnit !== tianyan)) return;
     const viewer = getViewingCamp();
-    if (!isTileVisible(gameState.selectedTile, viewer, gameState)
-        || !isUnitVisibleToCamp(inspected, viewer, gameState)) return;
+    if (!isTileVisible(tile,viewer,gameState) || !isUnitVisibleToCamp(tianyan,viewer,gameState)) return;
 
-    const tianyan = inspected.commander === 'tianyan' ? inspected : _findTianyanUnit(gameState, inspected.camp);
-    if (!tianyan?.tile || areCommanderMechanicsSuppressed(tianyan)
-        || !isTileVisible(tianyan.tile, viewer, gameState) || !isUnitVisibleToCamp(tianyan, viewer, gameState)) return;
-
-    const { tile } = tianyan;
     const { tiles, tileMap } = gameState;
     if (signalRangeCache?.tile !== tile || signalRangeCache.tiles !== tiles || signalRangeCache.tileMap !== tileMap) {
         const { contours } = buildPlayableHexRange(tiles, tile, DRONE_SIGNAL_RANGE, HEX_SIZE);
         signalRangeCache = { tile, tiles, tileMap, contours };
     }
-    const pulse = (Math.sin(now / 300) + 1) / 2;
-    strokeHexRegionContours(ctx2d, signalRangeCache.contours, {
-        stroke: `rgba(120,200,255,${0.62 + pulse * 0.13})`,
-        lineWidth: 2.6,
-        glow: 'rgba(90,180,255,0.55)',
-        glowBlur: 7 + pulse * 4,
-        inner: `rgba(230,245,255,${0.4 + pulse * 0.2})`,
-        innerWidth: 1,
-        lineCap: 'round',
-        dash: [14, 9],
-        dashOffset: -(now / 22) % 23
+    const reducedMotion = !!settings.reducedMotion;
+    drawOperationalRangeContour(ctx2d, signalRangeCache.contours, {
+        isFriendly: isFriendly(gameState,campToKey(tianyan.camp),campToKey(viewer)),
+        pulse: reducedMotion ? 0.5 : (Math.sin(now/340)+1)/2,
+        reducedMotion
     });
 }
 

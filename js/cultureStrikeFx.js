@@ -229,7 +229,7 @@ export function drawCultureStrikeEffects(state, ctx, now) {
         }
         for (const [index, hit] of scene.results.entries()) {
             const tile = state.tileMap.get(`${hit.q},${hit.r}`);
-            if (!tile || hit.dodged) continue;
+            if (!tile || hit.dodged || hit.wardBlocked) continue;
             drawHit(ctx, scene.kind === 'samuraiChain' ? scene.path[index] : scene.path[0],
                 tile, elapsed - hit.delayMs, size, '#ffdb93');
         }

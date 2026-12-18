@@ -1,4 +1,4 @@
-import { campaignCityProtected, campaignDodgesAttack, campaignProtected, canTargetCampaignStructure } from './campaignCombat.js';
+import { campaignCityProtected, campaignBlocksAttack, campaignProtected, canTargetCampaignStructure } from './campaignCombat.js';
 // rules/citySiege.js — 城市HP、驻军防御转化与围城占领判定的单一规则入口。
 // 大型城市：由中心格 + radius 定义的正六边形城郭，全城共享一个血池。
 // 血池只存于中心格（isCity），城内其余地块（isUrban）持镜像 hp/maxHp，
@@ -153,6 +153,6 @@ export function isCitySiegeBlocked(tile, moverCamp, state) {
 export function isSiegeableCityTile(unit, tile, state) {
     if (unit?.type === 'submarine') return false;
     if (tile?._campaignStructure) return canTargetCampaignStructure(state,tile,unit);
-    if (campaignProtected(state,tile) && !campaignDodgesAttack(state,tile)) return false;
+    if (campaignProtected(state,tile) && !campaignBlocksAttack(state,tile)) return false;
     return isCitySiegeBlocked(tile, unit?.camp, state);
 }

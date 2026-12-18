@@ -60,7 +60,8 @@ export function buildUnitEffectItems(unit, gameState) {
             icon: morale.badgeIcon || morale.icon || '●',
             iconFont: EMOJI_FONT_STACK,
             label: morale.name,
-            desc: morale.desc,
+            desc: unit.morale===0 && unit._isDrone && unit._droneSignalDisabled
+                ? FRONTEND_TEXT.effectDescriptions.signalLost : morale.desc,
             color: morale.color,
             status: '当前生效',
             kind: 'effect'
@@ -71,7 +72,7 @@ export function buildUnitEffectItems(unit, gameState) {
         const remaining = effect.remaining != null && effect.remaining !== '永久' ? effect.remaining : '';
         items.push({
             key: 'timed:' + effect.label + ':' + index,
-            icon: EFFECT_ICONS[effect.label] || '✦',
+            icon: effect.icon || EFFECT_ICONS[effect.label] || '✦',
             label: effect.label,
             desc: effect.desc || '效果生效中',
             color: effect.color || '#8fcfff',
@@ -80,18 +81,6 @@ export function buildUnitEffectItems(unit, gameState) {
             kind: 'effect'
         });
     });
-
-    if (unit._isDrone && unit._droneSignalDisabled) {
-        items.push({
-            key: 'tianyan:signal-lost',
-            icon: '📡',
-            label: '信号失联',
-            desc: '超出天眼信号范围，当前无法行动',
-            color: '#ff9b72',
-            status: '当前生效',
-            kind: 'effect'
-        });
-    }
 
     const auraDefBonus = getCommanderAuraDefenseBonus(unit);
     if (auraDefBonus > 0) {
@@ -147,32 +136,6 @@ export function buildUnitEffectItems(unit, gameState) {
         }
     }
 
-    if (unit._engineerConstruction) {
-        const remain = unit._engineerConstruction.turnsRemaining || 1;
-        items.push({
-            key: 'engineer:constructing',
-            icon: '🚧',
-            label: '施工中',
-            desc: '正在施工建设碉堡，完工后在目标地块建成碉堡。',
-            color: '#e8c477',
-            count: '⏳' + remain,
-            status: '剩余' + remain + '回合',
-            kind: 'effect'
-        });
-    }
-    if (unit._engineerScaffold) {
-        const remain = unit._engineerScaffold.turnsRemaining || 1;
-        items.push({
-            key: 'engineer:scaffold',
-            icon: '🏗️',
-            label: '脚手架',
-            desc: '正在施工建设碉堡，完工前可被敌军攻击摧毁。',
-            color: '#e8c477',
-            count: '⏳' + remain,
-            status: '剩余' + remain + '回合',
-            kind: 'effect'
-        });
-    }
     if (unit._poison) {
         const remain = Math.max(0, unit._poison.remainingTicks || 0);
         items.push({

@@ -9,6 +9,7 @@ import { areCommanderMechanicsSuppressed } from './movement.js';
 import { FORTIFICATION_CONFIG } from './terrain.js';
 import { getSpecialization, getSpecializationAbilityValue } from './units.js';
 import { getRoyalBattleshipAirReduction, ROYAL_ESCORT_RADIUS } from './naval.js';
+import { isDefenseBuildingOperational, isFieldFortificationOperational } from './fortificationReadiness.js';
 
 export const FLAK_SELF_REDUCTION = FORTIFICATION_CONFIG.flak.antiAirReduction;
 export const ANTI_AIR_TOTAL_REDUCTION_CAP = 0.85;
@@ -51,7 +52,7 @@ export function getFieldFortification(tile) {
 }
 
 export function getAntiAirUnitProfile(unit) {
-    if (!unit || unit.hp <= 0) return null;
+    if (!unit || unit.hp <= 0 || !isDefenseBuildingOperational(unit)) return null;
     const antiAir = getSpecialization(unit.type, unit.specializationKey)?.abilities?.antiAir;
     if (antiAir) {
         return {
@@ -90,7 +91,7 @@ export function resolveAntiAirCoverage(targetTile, attackingCamp, tileMap, optio
         && isFriendly(options.state, tileUnitCampKey, attackingCampKey);
     const defendingTileUnit = ignorePlacedAttackerUnit ? null : targetTile.unit || getStructureFlakOperator(targetTile);
     const defendingCampKey = campToKey(defendingTileUnit?.camp || targetTile.camp);
-    // Ward interception is a guaranteed dodge, not another stack under
+    // Ward interception is a guaranteed shield block, not another stack under
     // the normal 85% mitigation cap. The source is its city, not each hex.
     const ward = options.state?._campaignCombat?.airWardAt?.(targetTile);
     // The ward protects defenders. It is not an extra gun against a landing force.
@@ -109,7 +110,8 @@ export function resolveAntiAirCoverage(targetTile, attackingCamp, tileMap, optio
     };
 
     const fortification = getFieldFortification(targetTile);
-    if (fortification?.type === 'flak' && isMechanicEnabled(options.state, 'fortifications')) {
+    if (fortification?.type === 'flak' && isFieldFortificationOperational(fortification)
+        && isMechanicEnabled(options.state, 'fortifications')) {
         const hasFlakOperator = !!defendingTileUnit && (defendingTileUnit.hp == null || defendingTileUnit.hp > 0);
         const ownerKnown = fortification.ownerKnown !== false && !!fortification.campKey;
         const protectsTarget = !ownerKnown

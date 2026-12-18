@@ -346,7 +346,7 @@ try {
     assert.ok(rebuilt.stable && rebuilt.clean && rebuilt.skipBlocked && rebuilt.closed);
     assert.deepEqual([rebuilt.cycle,rebuilt.levels,rebuilt.wards,rebuilt.remaining],[3,[220,220],[false,true],[249,90,600,561]]);
     assert.deepEqual(rebuilt.names,rebuilt.expectedNames);
-    const held=await page.evaluate(()=>{
+    const held=await page.evaluate(async()=>{
         const {find,place,at,gl,s}=g,agrius=find('agrius');
         const before=['agrius','marcus','crown-north-screen','cato','adrian'].map(id=>{
             const unit=find(id);return [unit._imprisoned,unit.canAct];
@@ -356,6 +356,7 @@ try {
         place(newcomer,at(2,-2));
         const effect=agrius.getTimedEffects(s).find(e=>e.label==='禁锢')?.status;
         const cast=s._royalOrder(find('adrian'),agrius);
+        await s._campaignSequence;
         return [before,newcomer._imprisoned,effect,cast,
             agrius._imprisoned,agrius.canAct,agrius.remainingMP,gl.getMovableTiles(agrius).length,s.gameOver];
     });

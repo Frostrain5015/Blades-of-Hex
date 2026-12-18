@@ -1,3 +1,5 @@
+import { captureAuraResults } from './auraFeedback.js';
+import { captureConcealmentBeforeAction } from './concealmentFeedback.js';
 // 通用对局记录器。
 //
 // 目标不是保存可重放的完整 MatchState，而是生成一份面向复盘的大模型友好日志：
@@ -22,6 +24,8 @@ let active = null;
 let boundState = null;
 let currentCauseActionId = null;
 let currentAction = null;
+export const getActionAuraBefore=()=>currentAction?.auraBefore;
+export const getActionConcealmentBefore=()=>currentAction?.concealmentBefore;
 
 function nowIso() {
     return new Date().toISOString();
@@ -107,7 +111,7 @@ function compactUnit(unit, tile) {
         smiteCharged: unit._smiteCharged === true,
         healingAura: Number(unit._healingAura || 0),
         fireSea: Number(unit.fireSea || 0),
-        poisonTurns: Number(unit._poison?.turns || 0),
+        poisonTurns: Number(unit._poison?.remainingTicks ?? unit._poison?.turns ?? 0),
         isNewRecruit: unit.isNewRecruit === true,
         ...(unit._isSoulMinion ? { isSoulMinion: true } : {}),
         displaySpeed: Number(unit.displaySpeed ?? unit.config?.speed ?? 0),
@@ -115,7 +119,8 @@ function compactUnit(unit, tile) {
         guerrillaHiddenThroughRound: unit._guerrillaHiddenThroughRound ?? null,
         banzaiReadyRound: Number(unit._banzaiReadyRound || 0),
         guerrillaReadyRound: Number(unit._guerrillaReadyRound || 0),
-        constructionScaffold: unit._constructionScaffold ? { ...unit._constructionScaffold } : null
+        constructionScaffold: unit._constructionScaffold ? { ...unit._constructionScaffold } : null,
+        fortificationReadyRound: unit._fortificationReadyRound ?? null
     };
 }
 
@@ -136,7 +141,8 @@ function compactSite(tile) {
         maxHp: tile.isCity ? (tile.maxHp ?? null) : null,
         fortification: tile.fortification || null,
         installation: tile.installation?.type || null,
-        installationStatus: tile.installation?.status || null
+        installationStatus: tile.installation?.status || null,
+        installationOperationalFromRound: tile.installation?.operationalFromRound ?? null
     };
 }
 
@@ -154,6 +160,7 @@ function captureState(state) {
                 type: tile.fieldFortification?.type || tile.fortification || null,
                 campKey: tile.fieldFortification?.campKey || null,
                 ownerKnown: tile.fieldFortification?.ownerKnown === true,
+                operationalFromRound: tile.fieldFortification?.operationalFromRound ?? null,
                 mine: !!tile._minePlanted,
                 mineCampKey: tile._mineCampKey || null,
                 mineType: tile._mineType || null
@@ -271,7 +278,7 @@ function diffStates(before, after) {
             'rank', 'specializationKey', 'commanderId', 'isCommanderUnit', 'embarked',
             'activeSkillCD', 'activeSkillDur', 'berserkerQixue', 'faith',
             'smiteReady', 'smiteCharged', 'healingAura', 'maxHp', 'fireSea', 'poisonTurns',
-            'isNewRecruit', 'displaySpeed', 'guerrillaHiddenThroughRound', 'banzaiReadyRound', 'guerrillaReadyRound'
+            'isNewRecruit', 'displaySpeed', 'guerrillaHiddenThroughRound', 'banzaiReadyRound', 'guerrillaReadyRound', 'fortificationReadyRound'
         ];
         const scaffoldChanged = JSON.stringify(old.constructionScaffold || null) !== JSON.stringify(unit.constructionScaffold || null);
         if (hasChanged(old, unit, stateFields) || scaffoldChanged) {
@@ -289,7 +296,7 @@ function diffStates(before, after) {
     for (const [key, site] of Object.entries(after.sites)) {
         const old = before.sites[key];
         if (!old) continue;
-        const fields = ['campKey', 'hp', 'fortification', 'installation', 'installationStatus'];
+        const fields = ['campKey', 'hp', 'fortification', 'installation', 'installationStatus', 'installationOperationalFromRound'];
         if (!hasChanged(old, site, fields)) continue;
         const changes = {};
         for (const field of fields) {
@@ -365,6 +372,20 @@ function appendDeferredOutcome(state, actionId) {
     return action;
 }
 
+// Delayed card hits are recorded after the original action committed. Keep
+// their actual displayed amount and relative impact time on that action.
+export function recordDeferredDamageText(state, actionId, entry, delayMs) {
+    if (!(entry?.value > 0)) return;
+    recordDeferredResultFloatText(state, actionId, entry, delayMs);
+}
+
+export function recordDeferredResultFloatText(state, actionId, entry, delayMs) {
+    if (!active || state?._replayMode || !actionId || !entry) return;
+    const action = active.log.timeline.find(item => item.kind === 'action' && item.actionId === actionId);
+    if (!action) return;
+    (action.outcome.floatTexts ||= []).push({ ...entry, delayMs });
+}
+
 /**
  * 在延迟弹着回调中恢复原动作的因果上下文。
  * 回调里的领域事件携带 causedByActionId，状态差异也回填原动作，
@@ -384,7 +405,8 @@ export function withMatchActionCause(state, actionId, callback) {
 // Simulation emits events both before and after committing the action.
 export function withMatchAction(actionType, callback) {
     const previous = currentAction;
-    currentAction = { actionType, session: active, events: [], actionId: null };
+    currentAction = { actionType, session: active, events: [], actionId: null,
+        concealmentBefore:captureConcealmentBeforeAction(boundState), auraBefore:captureAuraResults(boundState) };
     try {
         return callback();
     } finally {
@@ -619,10 +641,16 @@ export function recordCommittedAction(state, {
     const changes = diffStates(session.lastSnapshot, after);
     const messages = newMessages(session.lastLogs, state.logHistory || []);
     const pendingFloats = Array.isArray(state?._pendingFloatTexts) ? state._pendingFloatTexts : [];
-    const floatCursor = Number.isFinite(state?._recordedFloatCursor) ? Math.min(state._recordedFloatCursor, pendingFloats.length) : 0;
+    // The offline capture queue drops its oldest entry at 300. A length
+    // cursor stays pinned at 300 there and would stop recording all damage.
+    const lastRecorded = state?._lastRecordedFloatEntry;
+    const floatCursor = lastRecorded ? pendingFloats.lastIndexOf(lastRecorded) + 1 : 0;
     const freshFloats = pendingFloats.slice(floatCursor);
-    if (state) state._recordedFloatCursor = pendingFloats.length;
-    const floatTexts = freshFloats.length > 0 ? sanitize(freshFloats) : null;
+    if (state) state._lastRecordedFloatEntry = pendingFloats.at(-1);
+    // These are already whitelisted, serializable float-queue records. Keep
+    // their screen/world anchors, including offsets for simultaneous city hits.
+    const shownFloats = origin === 'remote' && Array.isArray(payload?.floatTexts) ? payload.floatTexts : freshFloats;
+    const floatTexts = shownFloats.length > 0 ? shownFloats.map(entry => ({ ...entry })) : null;
     const item = {
         kind: 'action',
         actionId: `${session.log.matchId}:a${session.actionCount + 1}`,

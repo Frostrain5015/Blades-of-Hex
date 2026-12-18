@@ -36,7 +36,7 @@ export const MORALE_CONFIG = (() => {
     const up = { name: '士气上升', atkBonus: 0.20, defBonus: 0, icon: '▲', badgeIcon: EMOJI.moraleBadge.up, color: '#ffd700' };
     const normal = { name: '正常', atkBonus: 0, defBonus: 0, icon: '', badgeIcon: '', color: '#aaa', desc: '' };
     const down = { name: '士气下降', atkBonus: -0.20, defBonus: 0, icon: '▼', badgeIcon: EMOJI.moraleBadge.down, color: '#b080e8' };
-    const confused = { name: '混乱', atkBonus: 0, defBonus: 0, icon: '？', badgeIcon: EMOJI.moraleBadge.confused, color: '#666' };
+    const confused = { name: '混乱', atkBonus: 0, defBonus: 0, icon: '？', badgeIcon: '？', color: '#a0a8b0' };
     up.desc = `攻击力提高${percent(up.atkBonus)}`;
     down.desc = `攻击力降低${percent(Math.abs(down.atkBonus))}`;
     confused.desc = '无法移动、攻击或反击';
@@ -64,7 +64,7 @@ export const WEATHER_CONFIG = (() => {
         // 诺克提斯【血月之夜】召唤的特殊天气（判定在 rules/noctis.js）
         bloodMoon: {
             name: '血月', icon: '🌑', color: '#b3121f',
-            desc: '敌方单位无法恢复生命；全场生命值≤50%的单位每整轮流失已损失生命值1/3的真实伤害。'
+            desc: '敌方单位无法恢复生命；全场生命值≤50%的单位每整轮流失已损失生命值1/3的魔法伤害。'
         }
     });
 })();

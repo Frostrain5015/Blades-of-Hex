@@ -381,7 +381,8 @@ test('英国文化：皇家战列舰2格反潜、海上护航、3阶防空与永
     const dodgeRes = battleship._triggerDodge(state, 0);
     assert.equal(dodgeRes.dodged, true);
     assert.equal(dodgeRes.dmg, 0);
-    assert.equal(state.shieldTexts.some(t => t.text === '闪避'), true);
+    assert.equal(state.damageTexts.some(t => t.kind==='dodge' && t.text==='闪避'), true);
+    assert.equal(state.shieldTexts.some(t => t.text==='闪避'), false);
 
     // Tier 2: 永不投降每2回合+1层，最多6层（+15%）
     const stepPerRound = getFactionCount(state);
@@ -695,9 +696,8 @@ test('效果队列遵循「详情图鉴化、状态动态化」原则，不在 d
     assert.equal(ns4.status.includes('2/6层'), true);
     assert.equal(ns4.status.includes('+5%'), true);
 
-    const eng = gbItems.find(i => i.key === 'engineer:constructing');
-    assert.equal(eng.desc.includes('1回合'), false);
-    assert.equal(eng.status, '剩余1回合');
+    assert.equal(gbItems.some(i => i.key === 'engineer:constructing'), false,
+        '旧工事施工状态不再出现在 HUD，工事启用条件独立判定');
 
     const campFx = gbItems.find(i => i.key.startsWith('campaign:'));
     assert.equal(campFx.desc, '攻击力提升10%');

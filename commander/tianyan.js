@@ -3,6 +3,7 @@
 import { campToKey } from '../rules/camps.js';
 import { hexDistance, HEX_NEIGHBORS } from '../rules/hex.js';
 import { emit } from '../js/eventBus.js';
+import { enqueueResultFloatText } from '../js/floatTexts.js';
 import { COMMANDER_CONFIG } from '../rules/commanders.js';
 import { areCommanderMechanicsSuppressed, canUnitOccupyTile } from '../rules/movement.js';
 
@@ -73,15 +74,19 @@ export function resetDroneDeployLimit(gameState, camp) {
     gameState._droneDeployCount[campKey] = 0;
 }
 
-function _setDroneSignalState(drone, disoriented, resetActive = false) {
+function _setDroneSignalState(drone, disoriented, resetActive, gameState, delayMs) {
+    const wasSignalDisabled=drone._droneSignalDisabled;
     drone.morale = disoriented ? 0 : 2;
     if (disoriented) {
         drone._droneSignalDisabled = true;
         drone.canAct = false;
+        if (!wasSignalDisabled && drone.tile) {
+            const {x,y,q,r}=drone.tile;
+            enqueueResultFloatText({result:'morale',amount:0,x,y,q,r,delayMs,confusionUnitId:drone.id},{gs:gameState});
+        }
         return;
     }
 
-    const wasSignalDisabled = drone._droneSignalDisabled;
     drone._droneSignalDisabled = false;
     if (resetActive) {
         drone.remainingMP = DRONE_MP;
@@ -98,7 +103,7 @@ export function refreshDroneSignal(gameState, camp, options = {}) {
     const drones = _findDrones(gameState, campKey);
     for (const drone of drones) {
         const disoriented = !tianyan || !tianyan.tile || !drone.tile || hexDistance(tianyan.tile, drone.tile) > DRONE_SIGNAL_RANGE;
-        _setDroneSignalState(drone, disoriented, !disoriented && !!options.resetActive);
+        _setDroneSignalState(drone, disoriented, !disoriented && !!options.resetActive, gameState, options.delayMs);
     }
 }
 

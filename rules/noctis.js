@@ -2,7 +2,7 @@
 // 血月是一种由诺克提斯召唤的「特殊天气」：靠本阵营的暴击伤害攒够【血潮】才降临，
 // 持续 2 回合，期间接管两条规则——
 //   永夜（禁疗）：本阵营的敌方单位一切回复无效；
-//   月蚀（放血，不分阵营）：全场生命 ≤50% 的单位每整轮流失「已损失生命 ⅓」真伤。
+//   月蚀（放血，不分阵营）：全场生命 ≤50% 的单位每整轮流失「已损失生命 ⅓」魔法伤害。
 // 本模块只保存平衡参数与无副作用判定 + 计量/放血结算；天气切换与每轮调用在 gameLogic。
 
 import { campToKey } from './camps.js';
@@ -100,7 +100,7 @@ export function accrueBloodTide(gameState, campKey, amount) {
 
 /**
  * 从一次战斗命中记入血潮：攻击方为「协同激活的诺克提斯阵营」且目标可攻击时，
- * 按该命中的暴击伤害（浮动超 1.00 部分）累计。真伤（floatMult=1）天然记 0。
+ * 按该命中的暴击伤害（浮动超 1.00 部分）累计。魔法伤害（floatMult=1）天然记 0。
  */
 export function accrueBloodTideFromHit(gameState, { attacker, target, dealt, floatMult } = {}) {
     if (!gameState || !attacker?.camp || !target?.camp) return 0;
@@ -190,8 +190,8 @@ export function isBloodMoonHealSuppressed(unit, gameState) {
 
 /**
  * 月蚀·放血（不分阵营）：血月期间每整轮调用一次。对全场生命 ≤50%·maxHp 的所有
- * 单位（含诺克提斯自己、含将领——决策：将领不豁免）造成「已损失生命 × ⅓」真伤。
- * 返回被放血单位清单供广播/表现。真伤不归属击杀者，避免连锁。
+ * 单位（含诺克提斯自己、含将领——决策：将领不豁免）造成「已损失生命 × ⅓」魔法伤害。
+ * 返回被放血单位清单供广播/表现。魔法伤害不归属击杀者，避免连锁。
  */
 export function resolveBloodMoonBleed(gameState) {
     if (!gameState?.tiles || !isBloodMoonWeatherActive(gameState)) return [];
@@ -205,10 +205,12 @@ export function resolveBloodMoonBleed(gameState) {
         const dmg = Math.round(lost * bleedLostHpPct);
         if (dmg <= 0) continue;
         const hpBefore = unit.hp;
-        unit.applyDamage(dmg, { source: 'true', attacker: null });
+        const damageResult = {};
+        unit.applyDamage(dmg, { source: 'true', attacker: null, damageResult });
         const dealt = Math.max(0, hpBefore - Math.max(0, unit.hp));
         if (dealt <= 0) continue;
-        hits.push({ unitId: unit.id, q: tile?.q, r: tile?.r, x: tile?.x, y: tile?.y, dmg: dealt, killed: unit.hp <= 0 });
+        hits.push({ unitId: unit.id, q: tile?.q, r: tile?.r, x: tile?.x, y: tile?.y, dmg: dealt,
+            ...(Number.isFinite(damageResult.amount) ? {resolvedDamage:damageResult.amount} : {}), killed: unit.hp <= 0 });
     }
     return hits;
 }

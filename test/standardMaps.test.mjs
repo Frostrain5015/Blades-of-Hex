@@ -121,7 +121,7 @@ for (const playerCount of [2, 3]) {
         const water = new Map(board.surface.map(tile => [key(tile), tile.kind]));
         const cityDistricts = new Set(board.cities.map(city => city.districtId));
 
-        assert.equal(STANDARD_MAP_POOL[playerCount].length, playerCount === 2 ? 3 : 2);
+        assert.equal(STANDARD_MAP_POOL[playerCount].length, 2);
         assert.equal(board.layout, 'borderless');
         assert.equal(board.radius, 7);
         assert.equal(getPlayableBoardCoordinates(board).length, 277);
@@ -336,10 +336,13 @@ test('the prize carrier follows the central port district on every recapture', (
     assert.equal(escort.camp, player1);
 });
 
-test('the preparation catalog exposes all three named map families without prototype flags', () => {
-    assert.deepEqual(STANDARD_MAP_FAMILIES.map(map => map.name), ['王冠环岛', '无主航路', '河谷防线']);
+test('the preparation catalog excludes the retired river valley while old layouts still resolve', () => {
+    assert.deepEqual(STANDARD_MAP_FAMILIES.map(map => map.name), ['王冠环岛', '无主航路']);
     assert.equal(STANDARD_MAP_FAMILIES.every(map => !map.prototype), true);
     assert.equal(getStandardMap(3, 'river-valley').familyId, 'crown-ring');
+    assert.equal(getStandardMap(2, 'river-valley').familyId, 'river-valley');
+    assert.equal(getStandardMap(2, 'river-valley-2p').familyId, 'river-valley');
+    assert.equal(Object.values(STANDARD_MAP_POOL).flat().some(map => map.familyId === 'river-valley'), false);
 });
 
 test('river-valley 2P board layout is playable, balanced, and non-naval', () => {

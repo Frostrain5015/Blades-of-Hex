@@ -1,6 +1,8 @@
 // 【同一个誓言】独有后半段：亮屏后由救援者向被救者飞线，并播放双方 HP 浮字。
 import { createBoardAnchors } from '../boardOverlay.js';
 import { emit } from '../eventBus.js';
+import { presentAureliaBlessingGain } from '../aureliaBlessingFeedback.js';
+import { presentBloodRageChanges } from '../bloodRageFeedback.js';
 import { timeAureliaOathHealth, releaseAureliaOathHealth } from '../aureliaOathHealth.js';
 
 const PARTICLE_FRAME_INTERVAL_MS = 1000 / 40;
@@ -163,6 +165,11 @@ export function createRescueLinkFollowup({ root, event, presentation, stageRect 
             hpTextTimer = window.setTimeout(() => {
                 emit('audio:play', { soundName: 'heroOath' });
                 emitHpDeltaTexts(event);
+                for (const result of event.bloodRageChanges || []) {
+                    presentBloodRageChanges(null,result,{broadcast:false,afterHeal:true});
+                }
+                // This follow-up is replayed on each client, so do not broadcast the floats a second time.
+                for (const point of event.newBlessingRecipients || []) presentAureliaBlessingGain(point,{broadcast:false});
             }, startMs);
         },
         stop() {

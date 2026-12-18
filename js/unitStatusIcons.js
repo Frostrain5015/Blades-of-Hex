@@ -46,11 +46,6 @@ const STATE_PROVIDERS = [
         }
     },
     {
-        id: 'smiteReady',
-        resolve: (unit, _gs, time) => unit._smiteReady
-            ? { glyph: '🗡️', font: `13px ${EMOJI_FONT}`, alpha: 0.7 + _pulse(time, 5) * 0.3, shadowColor: '#ffd700', shadowBlur: 6 } : null
-    },
-    {
         // 纵横家只显示生效中的连横（身处他人行政区时），不再常驻标记
         id: 'diplomatLianheng',
         resolve: (unit, _gs, time) => (unit.commander === 'diplomat' && !areCommanderMechanicsSuppressed(unit)

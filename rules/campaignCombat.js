@@ -55,10 +55,10 @@ export function campaignProtected(state, tile, unit = null) {
     return !!state?._campaignCombat?.protects?.(tile, unit);
 }
 
-// Opt-in for ordinary attacks: the protection still applies to damage,
-// capture and status effects. Let the native combat path present a miss.
-export function campaignDodgesAttack(state, tile, unit = null) {
-    return state?._campaignCombat?.showProtectedAttackDodge === true && campaignProtected(state, tile, unit);
+// Opt-in infinite group ward: damage, capture and status effects still fail,
+// but players can elect to attack and get a shield block at contact.
+export function campaignBlocksAttack(state, tile, unit = null) {
+    return state?._campaignCombat?.showProtectedAttackBlock === true && campaignProtected(state, tile, unit);
 }
 
 export function campaignCityProtected(tileMap, tile) {

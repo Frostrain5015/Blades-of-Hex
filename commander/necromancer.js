@@ -2,7 +2,7 @@
 import { UNIT_CONFIG } from '../rules/units.js';
 import { getRoundIndex } from '../rules/turns.js';
 import { emit } from '../js/eventBus.js';
-import { enqueueFloatText } from '../js/floatTexts.js';
+import { enqueueResultFloatText } from '../js/floatTexts.js';
 import { COMMANDER_CONFIG } from '../rules/commanders.js';
 import { canUnitOccupyTile } from '../rules/movement.js';
 import { campToKey } from '../rules/camps.js';
@@ -11,7 +11,7 @@ import { raiseBaseMorale } from '../rules/morale.js';
 const { definition: DEFINITION, balance: BALANCE } = COMMANDER_CONFIG.necromancer;
 // 被动【留魂】：己方单位阵亡后原地留下亡魂标记，存在3回合后消失
 //   · 视野：遭遇战中亡魂标记为本阵营持续提供视野（范围=原单位）
-//   · 亡魂诅咒：标记被敌方单位占据时，每回合对其施加真实伤害
+//   · 亡魂诅咒：标记被敌方单位占据时，每回合对其施加魔法伤害
 // 被动【回魂】：己方回合开始牵引最近的空地亡魂标记唤起魂卒（无距离限制）
 
 // 只广播格坐标和棋子身份；接收端使用自己的棋盘、能见度和帧时钟。
@@ -58,7 +58,7 @@ export default {
         if (!tileMap || !gameState._soulMarks || gameState._soulMarks.length === 0) return;
         const campKey = helpers.campKey || 'player1';
 
-        // ── 亡魂诅咒：占据己方亡魂标记的敌方单位每回合受真实伤害（无法回魂的代价） ──
+        // ── 亡魂诅咒：占据己方亡魂标记的敌方单位每回合受魔法伤害（无法回魂的代价） ──
         // 遍历副本：诅咒致死会触发 destroy，可能改动 _soulMarks（敌方己方留魂等）
         for (const mark of gameState._soulMarks.slice()) {
             if (mark.campKey !== campKey) continue;
@@ -66,11 +66,12 @@ export default {
             if (!mt || !mt.unit || campToKey(mt.unit.camp) === campToKey(unit.camp) || mt.unit.hp <= 0) continue;
             const victim = mt.unit;
             const curse = _getCurseDamage(victim);
-            enqueueFloatText({
+            const damageResult = {};
+            const killed = victim.applyDamage(curse, { source: 'true', attacker: unit, damageResult });
+            if (damageResult.amount > 0) enqueueResultFloatText({
                 x: mt.x, y: mt.y, q: mt.q, r: mt.r,
-                value: curse, timeLeft: 900
+                result:'damage', amount:damageResult.amount, damageType:damageResult.damageType, timeLeft: 900
             }, { gs: gameState });
-            const killed = victim.applyDamage(curse, { source: 'true', attacker: unit });
             presentRite(helpers, { kind: 'curse', q: mt.q, r: mt.r, killed: !!killed });
             if (killed) {
                 _grantCurseKillCredit(unit, victim, gameState, helpers);

@@ -2,15 +2,14 @@ import { campToKey } from '../rules/camps.js';
 import { COMMANDER_CONFIG } from '../rules/commanders.js';
 import { areCommanderMechanicsSuppressed, isLandDeploymentTile } from '../rules/movement.js';
 import { hasSameTypeBuildingWithin } from '../rules/construction.js';
+import { installFieldFortification, setDefenseBuildingBuilt } from '../rules/fortificationReadiness.js';
 
 const { definition: DEFINITION, balance: BALANCE } = COMMANDER_CONFIG.engineer;
 
 export const ENGINEER_TRENCH_GOLD_COST = BALANCE.trenchGoldCost;
 export const ENGINEER_FLAK_GOLD_COST = BALANCE.flakGoldCost;
 export const ENGINEER_BUNKER_GOLD_COST = BALANCE.bunkerGoldCost;
-// 碉堡施工需要 1 个己方回合（起始回合工程师锁定），下个己方回合开始时脚手架变为碉堡。
-export const ENGINEER_BUNKER_BUILD_TURNS = BALANCE.bunkerBuildRounds;
-// 碉堡建成后进入冷却，冷却期内无法再次建造（不影响挖战壕/架机枪/移动/战斗）。
+// 工事当场建成，下个己方回合启用；建造冷却与启用彼此独立。
 export const ENGINEER_BUNKER_CD_TURNS = BALANCE.bunkerCooldownRounds;
 
 // 六角距离（仅依赖 q/r，避免依赖 tile.s，测试用桩对象也可复用）。
@@ -70,8 +69,7 @@ export function digEngineerTrench(unit, helpers) {
     }
 
     gameState.playerGold[campKey] -= ENGINEER_TRENCH_GOLD_COST;
-    tile.fortification = 'trench';
-    tile.fieldFortification = { type: 'trench', campKey, ownerKnown: true };
+    installFieldFortification(tile,'trench',unit.camp,gameState);
     consumeEngineerAction(unit);
     return { ok: true, tile };
 }
@@ -90,13 +88,11 @@ export function digEngineerFlak(unit, helpers) {
     }
 
     gameState.playerGold[campKey] -= ENGINEER_FLAK_GOLD_COST;
-    tile.fortification = 'flak';
-    tile.fieldFortification = { type: 'flak', campKey, ownerKnown: true };
+    installFieldFortification(tile,'flak',unit.camp,gameState);
     consumeEngineerAction(unit);
     return { ok: true, tile };
 }
 
-// 碉堡满血值（脚手架与建成碉堡共用；脚手架剩余 HP 会被建成碉堡继承）。
 export const ENGINEER_BUNKER_HP = BALANCE.bunkerHp;
 
 function findUnitById(gameState, id) {
@@ -107,20 +103,13 @@ function findUnitById(gameState, id) {
     return null;
 }
 
-function lockEngineer(engineer) {
-    if (!engineer) return;
-    engineer.remainingMP = 0;
-    engineer.canAct = false;
-}
-
 export function beginEngineerBunkerConstruction(unit, targetTile, helpers) {
     const gameState = helpers.gameState;
-    // canActAsEngineer 已含 !unit._engineerConstruction，保证同时只能修建 1 个碉堡。
     if (!canActAsEngineer(unit, gameState)) return fail('工程师当前无法建造碉堡');
     if ((unit._engineerBunkerCD || 0) > 0) return fail(`建造碉堡冷却中 还需${unit._engineerBunkerCD}回合`);
     if (!canBuildEngineerBunkerAt(targetTile, gameState)) return fail('无法建造在该位置');
     if (!isEngineerBunkerAdjacent(unit, targetTile)) return fail('无法建造在该位置');
-    if (typeof helpers.Unit !== 'function') return fail('无法创建施工脚手架');
+    if (typeof helpers.Unit !== 'function') return fail('无法创建碉堡');
 
     const campKey = campToKey(unit.camp);
     if ((gameState.playerGold[campKey] || 0) < ENGINEER_BUNKER_GOLD_COST) {
@@ -129,37 +118,15 @@ export function beginEngineerBunkerConstruction(unit, targetTile, helpers) {
 
     gameState.playerGold[campKey] -= ENGINEER_BUNKER_GOLD_COST;
 
-    // 立即在目标格放置一个【脚手架】：建造中，不能攻击，但拥有 HP、可被攻击甚至摧毁。
-    const scaffold = new helpers.Unit('mgNest', unit.camp, targetTile, false);
-    scaffold.hp = ENGINEER_BUNKER_HP;
-    scaffold.maxHp = ENGINEER_BUNKER_HP;
-    scaffold.displayHp = ENGINEER_BUNKER_HP;
-    scaffold._isImmobile = true;
-    scaffold.remainingMP = 0;
-    scaffold.canAct = false;
-    scaffold._engineerScaffold = {
-        builderId: unit.id,
-        // 剩余需要跨越的己方回合数；每个己方回合开始时递减，归零时脚手架变为碉堡。
-        turnsRemaining: ENGINEER_BUNKER_BUILD_TURNS
-    };
-
-    unit._engineerConstruction = {
-        scaffoldId: scaffold.id,
-        targetQ: targetTile.q,
-        targetR: targetTile.r,
-        turnsRemaining: ENGINEER_BUNKER_BUILD_TURNS
-    };
+    const bunker = setDefenseBuildingBuilt(new helpers.Unit('mgNest', unit.camp, targetTile, false),gameState);
+    bunker.hp = bunker.maxHp = bunker.displayHp = ENGINEER_BUNKER_HP;
+    if (ENGINEER_BUNKER_CD_TURNS > 0) unit._engineerBunkerCD = ENGINEER_BUNKER_CD_TURNS + 1;
     consumeEngineerAction(unit);
-    helpers.logMessage(`${unit.camp.name}工程师在(${targetTile.q},${targetTile.r})搭起【脚手架】，${ENGINEER_BUNKER_BUILD_TURNS}回合后建成碉堡；施工期间工程师无法行动`);
-    return { ok: true, targetTile, scaffold };
+    helpers.logMessage(`${unit.camp.name}工程师建成【碉堡】`);
+    return { ok: true, targetTile, bunker };
 }
 
-// 每个己方回合开始时结算施工中的脚手架：递减倒计时，归零则转为可用碉堡（继承剩余 HP）。
-// 脚手架若已被摧毁则不在场，其对应工程师的锁定已在 Unit.destroy() 中立即解除。
-export function completeEngineerBunkerConstructions(gameState, camp, helpers) {
-    const results = [];
-
-    // 先递减本方工程师的建造冷却（先于本回合可能新产生的冷却，避免同回合被扣掉）。
+export function tickEngineerBunkerCooldowns(gameState, camp) {
     for (const tile of gameState.tiles) {
         const engineer = tile.unit;
         if (engineer && engineer.commander === 'engineer' && engineer.camp === camp && (engineer._engineerBunkerCD || 0) > 0) {
@@ -167,54 +134,6 @@ export function completeEngineerBunkerConstructions(gameState, camp, helpers) {
         }
     }
 
-    for (const tile of gameState.tiles) {
-        const scaffold = tile.unit;
-        if (!scaffold || !scaffold._engineerScaffold || scaffold.camp !== camp) continue;
-
-        const data = scaffold._engineerScaffold;
-        const builder = findUnitById(gameState, data.builderId);
-        const remainingTurns = (data.turnsRemaining || 1) - 1;
-
-        // 单位回合刷新已把脚手架/工程师的 canAct 复位，这里重新清空确保施工期间都不能行动。
-        scaffold.canAct = false;
-        scaffold.remainingMP = 0;
-
-        if (remainingTurns > 0) {
-            data.turnsRemaining = remainingTurns;
-            if (builder && builder._engineerConstruction) {
-                builder._engineerConstruction.turnsRemaining = remainingTurns;
-                lockEngineer(builder);
-            }
-            helpers.logMessage(`${camp.name}碉堡仍在施工 还需${remainingTurns}回合建成`);
-            results.push({ ok: false, pending: true, scaffold, engineer: builder || null, targetTile: tile });
-            continue;
-        }
-
-        // 施工完成：脚手架原地转为可用碉堡，继承当前剩余 HP。
-        scaffold._engineerScaffold = null;
-        scaffold._isImmobile = true;
-        scaffold.canAct = false;
-        scaffold.remainingMP = 0;
-        if (builder && builder._engineerConstruction) builder._engineerConstruction = null;
-        // 以建成为起点进入冷却：本回合刚设置，不会被上方递减扣掉。
-        if (builder) builder._engineerBunkerCD = ENGINEER_BUNKER_CD_TURNS;
-        helpers.logMessage(`${camp.name}工程师在(${tile.q},${tile.r})建成了【碉堡】（继承HP ${Math.max(0, Math.round(scaffold.hp))}/${scaffold.maxHp}）；建造进入${ENGINEER_BUNKER_CD_TURNS}回合冷却`);
-        results.push({ ok: true, engineer: builder || null, bunker: scaffold, targetTile: tile });
-    }
-
-    // 防御性清理：若脚手架已被以绕过 Unit.destroy 的方式移除（未触发解锁），
-    // 则在此解除仍指向不存在脚手架的工程师锁定，避免其被永久锁死。
-    for (const tile of gameState.tiles) {
-        const engineer = tile.unit;
-        if (!engineer || engineer.commander !== 'engineer' || engineer.camp !== camp || !engineer._engineerConstruction) continue;
-        const scaffoldId = engineer._engineerConstruction.scaffoldId;
-        const scaffold = findUnitById(gameState, scaffoldId);
-        if (!scaffold || !scaffold._engineerScaffold) {
-            engineer._engineerConstruction = null;
-            helpers.logMessage(`${camp.name}工程师的碉堡施工已中断，解除锁定`);
-        }
-    }
-    return results;
 }
 
 // 脚手架被摧毁时调用（Unit.destroy）：立即解除对应工程师的施工锁定，不返还金币。

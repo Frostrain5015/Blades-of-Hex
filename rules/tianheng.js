@@ -85,7 +85,7 @@ export function getUnusedMovementCharge(gameState, campOrKey) {
  *   ④ 遭遇战模式下获得1回合全图视野。
  * 返回受影响的 unitId 列表。
  */
-export function resolveBorrowDay(gameState, campOrKey) {
+export function resolveBorrowDay(gameState, campOrKey, onShieldChanged) {
     if (!gameState) return [];
     const campKey = typeof campOrKey === 'string' ? campOrKey : campToKey(campOrKey);
     const units = getLivingCampUnits(gameState, campKey);
@@ -96,6 +96,7 @@ export function resolveBorrowDay(gameState, campOrKey) {
         // 若单位已有永久护盾（_shield>0 且 _shieldTurns=0，如护盾卡），保持永久，
         // 避免把永久护盾错误地压成 2 回合计时（护盾为单一血池，倒计时会整体清零）。
         const hadPermanentShield = (unit._shield || 0) > 0 && (unit._shieldTurns || 0) === 0;
+        const before = unit.activeShield ?? (unit._shield || 0);
         unit._shield = (unit._shield || 0) + SUN_MOON_SHIELD_AMOUNT;
         unit._shieldMax = Math.max(unit._shieldMax || 0, unit._shield);
         unit._shieldTurns = hadPermanentShield
@@ -104,6 +105,7 @@ export function resolveBorrowDay(gameState, campOrKey) {
         unit.morale = 3;
         unit.moraleBoostUntil = getRoundIndex(gameState) + 2;
         unit._sunMoonOathUntilRound = oathUntil;
+        onShieldChanged?.(unit, before, unit.activeShield ?? unit._shield);
     }
 
     if (gameState.skirmishFog) {
@@ -128,7 +130,7 @@ export function resolveBorrowDay(gameState, campOrKey) {
  * 记入剩余行动力充能。超过阈值时自动释放日月天衡并扣除阈值。
  * @returns 触发时返回 affected unitId 数组；未触发返回空数组。
  */
-export function accrueSunMoonCharge(gameState, campKey, amount) {
+export function accrueSunMoonCharge(gameState, campKey, amount, onShieldChanged) {
     const add = Math.max(0, Math.round(Number(amount) || 0));
     if (!gameState || !campKey || add <= 0) return [];
     if (!hasTianhengSynergyActive(gameState, campKey)) return [];
@@ -138,7 +140,7 @@ export function accrueSunMoonCharge(gameState, campKey, amount) {
 
     if (charge >= SUN_MOON_CHARGE_THRESHOLD) {
         gameState._sunMoonCharge[campKey] = charge - SUN_MOON_CHARGE_THRESHOLD;
-        return resolveBorrowDay(gameState, campKey);
+        return resolveBorrowDay(gameState, campKey, onShieldChanged);
     }
     return [];
 }

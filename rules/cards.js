@@ -1,5 +1,5 @@
 import { getStrafeMissingHpAttack, STRAFE_MISSING_HP_TEXT } from './strafe.js';
-import { campaignDodgesAttack, campaignProtected, canTargetCampaignStructure } from './campaignCombat.js';
+import { campaignBlocksAttack, campaignProtected, canTargetCampaignStructure } from './campaignCombat.js';
 // rules/cards.js — 对策卡与空军上校专属卡：文字、图标、目标类型、平衡数值与执行逻辑。
 // 卡牌的数值说明由 balance 派生，禁止在描述里重复写伤害、回合或金币数字。
 // 执行函数只操作传入的对局状态（targetTile/gameState/helpers），不访问 DOM。
@@ -14,6 +14,7 @@ import { campToKey } from './camps.js';
 import { isWaterTile } from './surfaces.js';
 import { canAttack } from './diplomacy.js';
 import { calculateCityStructureDamage } from './citySiege.js';
+import { setDefenseBuildingBuilt } from './fortificationReadiness.js';
 
 export const TACTICAL_CARD_DATA = (() => {
     const cards = {
@@ -32,13 +33,13 @@ export const TACTICAL_CARD_DATA = (() => {
         orbitalStrike: { id: 'orbitalStrike', name: '天基打击', icon: '🛰️', targeting: 'anyTileGlobal', balance: { centerAttack: 110, splashAttack: 55, tickRatios: [0.12, 0.12, 0.12, 0.64] } },
     };
     cards.heal.desc = `【疗愈】\n对指定单位释放，立即恢复其${percent(cards.heal.balance.healMaxHpPct)}最大生命值`;
-    cards.lightning.desc = `【雷击】\n对指定敌方单位造成${rangeText(cards.lightning.balance.minDamage, cards.lightning.balance.maxDamage)}真实伤害，雨天伤害提高${percent(cards.lightning.balance.rainMultiplier - 1)}`;
-    cards.mgNest.desc = `【碉堡】\n在己方行政区空地部署一座碉堡\n生命${UNIT_CONFIG.mgNest.hp} 攻击${UNIT_CONFIG.mgNest.attack} 射程${UNIT_CONFIG.mgNest.range} 不可移动`;
+    cards.lightning.desc = `【雷击】\n对指定敌方单位造成${rangeText(cards.lightning.balance.minDamage, cards.lightning.balance.maxDamage)}魔法伤害，雨天伤害提高${percent(cards.lightning.balance.rainMultiplier - 1)}`;
+    cards.mgNest.desc = `【碉堡】\n在己方行政区空地部署一座碉堡，下个己方回合启用。\n生命${UNIT_CONFIG.mgNest.hp} 攻击${UNIT_CONFIG.mgNest.attack} 射程${UNIT_CONFIG.mgNest.range} 不可移动`;
     cards.airdrop.desc = `【空降】\n在指定空地投放一支${cards.airdrop.balance.infantryHp}生命值的空降步兵`;
     cards.forceMarch.desc = `【强行军】\n对指定己方单位释放，立即回复${cards.forceMarch.balance.movementPoints}点行动力；对架起状态的法国巨炮使用时，额外自动触发一次炮击`;
     cards.scout.desc = `【侦察】\n对指定位置释放，揭示目标及其相邻地块的战争迷雾，持续${cards.scout.balance.duration}回合`;
     cards.shield.desc = `【护盾】\n对指定目标释放，使其获得${cards.shield.balance.shield}点护盾值，永久有效直到被消耗殆尽`;
-    cards.poison.desc = `【投毒】\n使目标单位中毒：其所属阵营回合开始时流失${percent(cards.poison.balance.damageMaxHpPct)}最大生命值，持续${cards.poison.balance.ticks}回合，并会传染给相邻单位`;
+    cards.poison.desc = `【投毒】\n使目标中毒${cards.poison.balance.ticks}回合：其所属阵营回合开始时受到相当于最大生命值${percent(cards.poison.balance.damageMaxHpPct)}的魔法伤害，并传染给相邻单位。传染可将较短的中毒时间刷新至${cards.poison.balance.ticks}回合。`;
     cards.orbitalStrike.desc = `【天基打击】\n呼叫天基平台打击目标及其相邻地块：光束先进行${cards.orbitalStrike.balance.tickRatios.length - 1}段压制，随后引爆，以中心${cards.orbitalStrike.balance.centerAttack}/溅射${cards.orbitalStrike.balance.splashAttack}的基础火力造成必暴击的普通伤害（受防御减免，无视防空与将领加成）`;
     return deepFreeze(cards);
 })();
@@ -82,7 +83,6 @@ export const ORBITAL_STRIKE_TICK_DELAYS_MS = deepFreeze([400, 650, 900, 1500]);
 const _EMPTY_CARD_FLAGS = deepFreeze({});
 export const CARD_FLAGS = deepFreeze({
     lightning:       { delayed: true },
-    mgNest:          { delayed: true },
     shield:          { delayed: true },
     orbitalStrike:   { delayed: true, noDiscard: true, noCopy: true },
     commanderDeploy: { noDiscard: true, noCopy: true },
@@ -111,7 +111,7 @@ export const TACTICAL_CARD_CONFIG = deepFreeze({
         ...TACTICAL_CARD_DATA.lightning,
         execute(targetTile, gameState, helpers) {
             const isCampaignStructure=canTargetCampaignStructure(gameState,targetTile,null,'card',helpers.getMyCamp?.()?.id);
-            if (campaignDodgesAttack(gameState,targetTile,targetTile.unit)) return { targetTile, wardDodge: true, dmg: 0 };
+            if (campaignBlocksAttack(gameState,targetTile,targetTile.unit)) return { targetTile, wardBlocked: true, dmg: 0 };
             if (campaignProtected(gameState,targetTile,targetTile.unit)) return null;
             const balance = TACTICAL_CARD_DATA.lightning.balance;
             let dmg = gameState.rng.between(balance.minDamage, balance.maxDamage);
@@ -128,10 +128,8 @@ export const TACTICAL_CARD_CONFIG = deepFreeze({
         execute(targetTile, gameState, helpers) {
             const myCamp = helpers.getMyCamp();
             const UnitClass = helpers.Unit;
-            const nest = new UnitClass('mgNest', myCamp, targetTile, false);
+            const nest = setDefenseBuildingBuilt(new UnitClass('mgNest', myCamp, targetTile, false),gameState);
             nest.hp = UNIT_CONFIG.mgNest.hp; nest.maxHp = UNIT_CONFIG.mgNest.hp; nest.displayHp = UNIT_CONFIG.mgNest.hp;
-            nest._isImmobile = true;
-            nest.canAct = false; // cannot act on deploy turn
             return { deployed: true, tileQ: targetTile.q, tileR: targetTile.r };
         }
     },
@@ -166,7 +164,7 @@ export const TACTICAL_CARD_CONFIG = deepFreeze({
             unit.remainingMP += TACTICAL_CARD_DATA.forceMarch.balance.movementPoints;
             if (regainsAction) applyIrisSecondAction(gameState, unit);
             targetTile.unit.canAct = true;
-            return { forceMarch: true, targetTile };
+            return { forceMarch: true, targetTile, regainsAction };
         }
     },
     scout: {
@@ -294,7 +292,7 @@ export const TACTICAL_CARD_CONFIG = deepFreeze({
         execute(targetTile, gameState, helpers) {
             const target = targetTile.unit;
             if (!target || target._poison) return { poisoned: false, targetTile };
-            if (campaignDodgesAttack(gameState,targetTile,target)) return { targetTile, wardDodge: true, poisoned: false };
+            if (campaignBlocksAttack(gameState,targetTile,target)) return { targetTile, wardBlocked: true, poisoned: false };
             if (campaignProtected(gameState,targetTile,target)) return null;
             target._poison = {
                 remainingTicks: TACTICAL_CARD_DATA.poison.balance.ticks,
@@ -357,7 +355,7 @@ export const COLONEL_CARDS = deepFreeze({
             const colonel = _findColonel(gameState, helpers.getMyCamp());
             const target = targetTile.unit;
             if (!colonel || !target) return { dmg: 0, antiAir: 0, diveStrafe: true, targetTile };
-            if (campaignDodgesAttack(gameState,targetTile,target)) return { targetTile, wardDodge: true, diveStrafe: true, dmg: 0, antiAir: 1 };
+            if (campaignBlocksAttack(gameState,targetTile,target)) return { targetTile, wardBlocked: true, diveStrafe: true, dmg: 0, antiAir: 1 };
             // 初算与最终结算共用残血加攻；gameLogic 会再计入对局的空军加成。
             const r = colonel._resolveDamage(colonel, target, COLONEL_CARD_DATA.diveStrafe.balance.attackMultiplier, 0, false, false, true,
                 0, getStrafeMissingHpAttack(target));

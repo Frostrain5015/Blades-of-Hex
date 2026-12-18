@@ -53,11 +53,12 @@ export default {
     }
 
     if (!gs) return null;
+    const previousCamp=enemy.camp;
     helpers.changeUnitCamp(enemy, source.camp, gs.tiles);
+    if (enemy.camp===previousCamp) return null;
     enemy.morale = BALANCE.normalMorale;
     enemy.moralePenaltyUntil = 0;
     enemy.canAct = false;
-    helpers.spawnFx(enemy.tile.x, enemy.tile.y);
     helpers.spawnGongxinRipple(enemy.tile.x, enemy.tile.y, true);
     helpers.logMessage(`谋士【攻心】感化：${enemy.config.name}转为${source.camp.name}阵营`);
     return { moraleDropped: false, converted: true };

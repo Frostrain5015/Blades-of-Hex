@@ -50,7 +50,7 @@ try{
         post(gCrew.marcus,tile(2,-3));
         post(gCrew.adrian,tile(1,-3));
     });
-    const first=await page.evaluate(()=>{
+    const first=await page.evaluate(async()=>{
         const {marcus,varo,adrian}=gCrew, s=gState;
         const hp=varo.hp, shield=varo._shield;
         if(!gOps.getAttackableTiles(marcus).includes(varo.tile))throw Error('Fixture cannot target Varo');
@@ -58,6 +58,7 @@ try{
         gOps.attackUnit(marcus,varo);
         const hit=varo.hp+(varo._shield||0)<before;
         if(!s._royalOrder(adrian,marcus))throw Error('Adrian did not enable real second action');
+        await s._campaignSequence;
         const reactivated=marcus.canAct;
         const after=marcus._campaignEffects?.some(e=>/加护/.test(e.name||''))||!!marcus._aureliaOathUntilRound;
         return {hp,shield,hit,reactivated,after,medals:s._irisMedals};

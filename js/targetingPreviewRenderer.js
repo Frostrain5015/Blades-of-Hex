@@ -686,6 +686,32 @@ export function strokeHexRegionContours(ctx, contours, style) {
     ctx.restore();
 }
 
+// Operational hex-radius rings used by carrier/airport coverage and by the
+// selected Tianyan's signal. The caller decides when a source is visible and
+// hands over the playable-board contours, never an unbounded geometric circle.
+export function drawOperationalRangeContour(ctx, contours, {
+    isFriendly = true, alpha = 1, pulse = 0.5, reducedMotion = false
+} = {}) {
+    if (!contours?.length || alpha <= 0) return false;
+    ctx.save();
+    ctx.beginPath();
+    for (const contour of contours) appendPolygonPath(ctx,contour);
+    ctx.fillStyle = isFriendly ? '#28d97c' : '#ff4636';
+    ctx.globalAlpha *= alpha * 0.04;
+    ctx.fill('evenodd');
+    ctx.restore();
+    strokeHexRegionContours(ctx, contours, {
+        stroke: isFriendly ? 'rgba(95, 238, 176, 0.84)' : 'rgba(255, 130, 120, 0.84)',
+        lineWidth: 2.5,
+        inner: 'rgba(240, 252, 255, 0.60)',
+        innerWidth: 0.95,
+        glow: isFriendly ? 'rgba(40, 217, 124, 0.62)' : 'rgba(255, 70, 54, 0.62)',
+        glowBlur: reducedMotion ? 8 : 7 + pulse * 4,
+        alpha: alpha * (0.86 + pulse * 0.14)
+    });
+    return true;
+}
+
 const DIAGONAL_HATCH_SLOPE = 0.7;
 
 function drawClippedDiagonalHatches(ctx, cells, options = {}) {
@@ -913,10 +939,6 @@ export function drawAirViewAirfieldMarker(ctx, descriptor = {}) {
         ctx.fillStyle = '#bff6ff';
         ctx.font = 'bold 9px sans-serif';
         ctx.fillText('出击', x, y + 18.5);
-    } else if (!isReady) {
-        ctx.font = 'bold 9px sans-serif';
-        ctx.fillStyle = '#ffe596';
-        ctx.fillText('建', x + radius * 0.65, y + radius * 0.7);
     }
 
     ctx.restore();

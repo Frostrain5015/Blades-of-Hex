@@ -32,7 +32,7 @@ export default {
         killer._phantomStacks = Math.min((killer._phantomStacks || 0) + 1, BALANCE.maxStacks);
         const critPct = killer._phantomStacks * BALANCE.critPerStack * 100;
         const dmgPct = killer._phantomStacks * BALANCE.damagePerStack * 100;
-        helpers.spawnFx(killer.tile.x, killer.tile.y, '\u{1F3AD}', '幻形');
+        if (canTransform) helpers.spawnFx(killer.tile.x, killer.tile.y, '\u{1F3AD}', '幻形');
         helpers.spawnExplosion(killer.tile.x, killer.tile.y, '#cc88ff', 12);
         const transformText = canTransform ? `变形为${killer.config.name} ` : '';
         helpers.logMessage(`魔术师【幻形】：${transformText}增伤+${dmgPct}% 暴击率+${critPct}%`);

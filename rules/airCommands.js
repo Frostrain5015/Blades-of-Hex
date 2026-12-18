@@ -1,5 +1,5 @@
 import { STRAFE_MISSING_HP_TEXT } from './strafe.js';
-import { campaignDodgesAttack, campaignProtected, canTargetCampaignStructure } from './campaignCombat.js';
+import { campaignBlocksAttack, campaignProtected, canTargetCampaignStructure } from './campaignCombat.js';
 import { campToKey } from './camps.js';
 import { getRoundIndex } from './turns.js';
 import { isMechanicEnabled } from './mechanics.js';
@@ -10,6 +10,7 @@ import { getHistoricalCost, hasNegativeWeatherImmunity, isCampCulture } from './
 import { canAttack } from './diplomacy.js';
 import { isUnitVisibleToCamp } from './visibility.js';
 import { isNeutralAi } from './neutralDefense.js';
+import { isAirfieldOperational } from './fortificationReadiness.js';
 import { isPlayableBoardTile } from './boardLayout.js';
 import astrologerDef from '../commander/astrologer.js';
 
@@ -46,13 +47,14 @@ export function buildAirCommandDamageTexts(results, tileMap, now) {
     const texts = [];
     for (const result of results) {
         const tile = tileMap.get(`${result?.q},${result?.r}`);
-        const value = Number(result?.hpDamage ?? result?.damage ?? result?.dmg);
+        const value = Number(result?.resolvedDamage ?? result?.hpDamage ?? result?.damage ?? result?.dmg);
         if (!tile || !Number.isFinite(value) || value <= 0) continue;
         texts.push({
             x: tile.x,
             y: tile.y,
             value,
             isCrit: result?.isCrit === true,
+            ...(result?.isCitySiege || result?.isCampaignStructure ? { isCityDamage:true } : {}),
             isAirDamage: true,
             timeLeft: 900,
             lastUpdate: timestamp
@@ -116,7 +118,7 @@ export function canTargetWithSingleAirCommand(tile, camp, state, unitOnly = fals
     if (!isPlayableBoardTile(tile)) return false;
     const target = tile.unit;
     if (tile._campaignStructure) return !unitOnly && canTargetCampaignStructure(state,tile,null,'air',campToKey(camp));
-    if (campaignProtected(state,tile,target) && !campaignDodgesAttack(state,tile,target)) return false;
+    if (campaignProtected(state,tile,target) && !campaignBlocksAttack(state,tile,target)) return false;
     if (target) return target._campaignTargetable !== false && canAttack(state, camp, target.camp)
         && isUnitVisibleToCamp(target, camp, state);
     if (unitOnly) return false;
@@ -136,7 +138,7 @@ export function getAirCommandAvailability(kind, cityTile, state) {
     if (!config || !cityTile?.isCity || installation?.type !== 'airfield') return { available: false, reason: '没有机场' };
     if (config.cultureId && !isCampCulture(state, cityTile.camp, config.cultureId)) return { available: false, reason: '需对应国家文化加成' };
     if (!isMechanicEnabled(state, 'airCommands')) return { available: false, reason: '本关未开放空军' };
-    if (installation.status !== 'ready') return { available: false, reason: '机场尚未建成' };
+    if (!isAirfieldOperational(installation)) return { available: false, reason: '机场下回合启用' };
     if (cityTile.camp !== state?.currentCamp) return { available: false, reason: '不是当前阵营的机场' };
     if (isCityDisabled(cityTile)) return { available: false, reason: '城市处于瘫痪' };
     // 雾天停飞以机场地块的有效天气为准：夜观覆盖下视为晴天，可正常起飞

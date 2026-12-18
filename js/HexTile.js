@@ -53,7 +53,7 @@ export class HexTile extends EngineHexTile {
         }
         if (this.installation?.type === 'airfield') {
             glyphs.push({
-                icon: this.installation.status === 'ready' ? '🛫' : '🏗️',
+                icon: '🛫',
                 font: '13px "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif',
                 color: this.installation.status === 'ready' ? '#9fd7ff' : '#e8c477'
             });

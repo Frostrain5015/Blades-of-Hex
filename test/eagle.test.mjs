@@ -410,3 +410,19 @@ test('回归：旧版快照缺 goldPaid 字段时按 triggers 兜底，不重复
     assert.equal(processEagleSupplyAtTurnStart(restored2, 'player1'), EAGLE_SYNERGY_BALANCE.goldPerTrigger);
     assert.ok(Number.isFinite(restored2.playerGold.player1), '玩家金币不得为 NaN/Infinity');
 });
+
+test('授权锚在跨过阈值的受击普通单位，保留真实命中时序',()=>{
+    const {state,tiles}=setupEagleState();
+    spawnEaglePair(state,tiles);
+    const unit=new Unit('infantry',state.factions.player1,tiles[2],false,915);
+    const enemy=new Unit('infantry',state.factions.player2,tiles[3],false,916);
+    const goal=EAGLE_SYNERGY_BALANCE.takenThreshold;
+    accrueEagleDamageTaken(state,'player1',goal-9);
+    unit.applyDamage(9,{source:'ranged',attacker:enemy,impactDelayMs:180});
+    const [grant]=state._pendingEagleSynergyEvents;
+    assert.equal(grant.kind,'orbitalGrant');
+    assert.equal(grant.triggerTile.unitId,915);
+    assert.deepEqual(grant.triggerTile,{x:tiles[2].x,y:tiles[2].y,q:tiles[2].q,r:tiles[2].r,unitId:915});
+    assert.equal(grant.delayMs,180);
+    assert.equal(state.playerHands.player1.at(-1),'orbitalStrike');
+});

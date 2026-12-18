@@ -6,6 +6,7 @@ import { campToKey } from '../rules/camps.js';
 import stallerDef from '../commander/staller.js';
 import { COMMANDER_CONFIG } from '../rules/commanders.js';
 import { emit } from './eventBus.js';
+import { presentConversion } from './conversionFeedback.js';
 import { areCommanderMechanicsSuppressed } from '../rules/movement.js';
 
 // 延迟引用，由 main.js 初始化（避免循环依赖）
@@ -427,11 +428,13 @@ export function getCommanderFieldDefenseBonus(tile, friendlyCamp, tileMap) {
 
 // ---- 通用：改变单位阵营（感化/招降，供将领钩子调用） ----
 export function changeUnitCamp(unit, newCamp, tileList) {
-    if (campaignProtected(_gameState,unit?.tile,unit)) return;
+  const state=typeof _gameState==='function' ? _gameState() : _gameState;
+  if (campaignProtected(state,unit?.tile,unit)) return false;
   if (!unit || !unit.tile) return false;
   const oldCamp = unit.camp;
-  if (oldCamp === newCamp) return false;
+  if (!newCamp || campToKey(oldCamp)===campToKey(newCamp)) return false;
   unit.camp = newCamp;
+  presentConversion(unit,oldCamp,state);
   // 若单位在城市上，同步更改城市归属
   if (unit.tile.isCity) {
     // 走完整占城流程（行政区易色/边界重算/中央航母控制/城防联动/胜负判定），

@@ -1,6 +1,9 @@
 import { isFriendly } from '../../../rules/diplomacy.js';
 import { hexDistance } from '../../../rules/hex.js';
 import { applyIrisSecondAction } from '../../../rules/irisBloodMedals.js';
+import { enqueueResultFloatText } from '../../../js/floatTexts.js';
+import { presentConversion } from '../../../js/conversionFeedback.js';
+import { presentAuraResult } from '../../../js/auraFeedback.js';
 import { IRIS_BLOODLINE_EFFECT } from '../../../rules/irisBloodline.js';
 import { getRoundIndex } from '../../../rules/turns.js';
 import { on, emit } from '../../../js/eventBus.js';
@@ -8,11 +11,13 @@ import { playSound } from '../../../js/audio.js';
 import { updateUI, logMessage } from '../../../js/state.js';
 import { invalidateBoard } from '../../../js/config.js';
 import { recalcAllFlankingMorale } from '../../../js/gameLogic.js';
+import { COMMANDER_WINDUP_MS, presentCommanderWindup } from '../../../js/commanderImpactFx.js';
 import { animate, createSequence } from './sequence.js';
 import { clearRegentPressure } from './palaceRules.js';
 import { royalLayers } from './royalFx.js';
 import { ORDER_DURATION } from './royalOrderFx.js';
 import { enableRoyalWatcher } from './royalWatcher.js';
+import { quietSky } from './skyFlight.js';
 
 const AURA = IRIS_BLOODLINE_EFFECT.id;
 const LOCK = 'palace-edict';
@@ -32,7 +37,7 @@ export function prepareKing(adrian) {
     };
 }
 
-export function refreshRoyalAura(state) {
+export function refreshRoyalAura(state,{present=false,delayMs=0}={}) {
     const adrian = king(state);
     let selectedChanged=false;
     for (const unit of living(state)) {
@@ -48,6 +53,10 @@ export function refreshRoyalAura(state) {
         if (eligible) effects.push(IRIS_BLOODLINE_EFFECT);
         else effects.splice(index,1);
         unit.displaySpeed = unit.getEffectiveSpeed();
+        if (present) {
+            presentAuraResult(state,unit,'irisAp',old,unit.displaySpeed,delayMs);
+            presentAuraResult(state,unit,'irisDodge',index!==-1 ? 1 : 0,eligible ? 1 : 0,delayMs);
+        }
         unit.remainingMP = Math.min(unit.displaySpeed,Math.max(0,unit.remainingMP + unit.displaySpeed - old));
         if (unit._campaignImprisoned || cityStop) unit.remainingMP=unit.displaySpeed=0;
         selectedChanged ||= unit===state.selectedUnit;
@@ -101,10 +110,12 @@ export function tickPalaceLocks(state, camp) {
 }
 
 export function releaseOrder(state,adrian,target) {
-    const secondAction = !target.canAct || target.movedThisTurn || !!target._irisLock || target._imprisoned || !!target._irisRegencyCamp;
+    const oldCamp=target.camp;
+    const wasImprisoned = !!(target._irisLock || target._imprisoned);
+    const secondAction = !target.canAct || target.movedThisTurn || wasImprisoned || !!target._irisRegencyCamp;
     if (target._irisRegencyCamp) {
         clearRegentPressure(target);
-        refreshRoyalAura(state);
+        refreshRoyalAura(state,{present:true});
         recalcAllFlankingMorale();
         invalidateBoard();
     }
@@ -120,7 +131,17 @@ export function releaseOrder(state,adrian,target) {
     target.canAct = target.morale > 0 && !target._imprisoned;
     adrian.canAct = false;
     adrian.remainingMP = 0;
-    return !!(secondAction && target.canAct && applyIrisSecondAction(state,target));
+    const { x, y, q, r } = target.tile;
+    let oath = false;
+    if (secondAction && target.canAct && !target._campaignImprisoned) {
+        enqueueResultFloatText({ result:'actAgain', x, y, q, r }, { gs:state });
+        oath = applyIrisSecondAction(state,target);
+    }
+    if (wasImprisoned && !target._irisLock && !target._imprisoned && !target._campaignImprisoned) {
+        enqueueResultFloatText({ result:'statusRemoved',status:'imprison', x, y, q, r }, { gs:state });
+    }
+    presentConversion(target,oldCamp,state);
+    return oath;
 }
 
 export function enableRoyal(state, sequence = createSequence(state), { watcherWhile, watcherUnit, watcherOptions } = {}) {
@@ -129,38 +150,57 @@ export function enableRoyal(state, sequence = createSequence(state), { watcherWh
     if (!adrian._royalBadge) prepareKing(adrian);
     const marking = watcherWhile && enableRoyalWatcher(state,watcherUnit||adrian,()=>!sequence.signal.aborted && watcherWhile(),watcherOptions);
     const watcher = marking?.watcher;
-    const refresh = () => refreshRoyalAura(state);
+    const refresh = ({unit,impactDelayMs}={}) => {
+        const moveEnd=unit?.movePathStart ? unit.movePathStart+(unit.movePathDuration || 0) : 0;
+        const delayMs=Math.max(0,moveEnd-performance.now(),Number(impactDelayMs)||0);
+        refreshRoyalAura(state,{present:true,delayMs});
+    };
     const effect = { order:null };
-    const cleanup = ['turn:started','match:unitRecruited','match:unitMoved','match:unitKilled','match:diplomacyChanged','match:combatResolved']
+    const lifetime = new AbortController();
+    const cleanup = ['turn:started','match:unitRecruited','match:unitMoved','match:auraPositionCommitted','match:unitKilled','match:diplomacyChanged','match:combatResolved']
         .map(event => on(event,refresh));
     cleanup.push(...royalLayers(state,adrian,effect,canGiveOrder));
-    refresh();
+    refreshRoyalAura(state); // Initialization/load is not a new aura application.
     state._royalOrder = (unit,target) => {
-        if (state.gameOver || sequence.signal.aborted || state._campaignInputLock) return false;
+        if (state.gameOver || sequence.signal.aborted || lifetime.signal.aborted || state._campaignInputLock) return false;
         if (!canGiveOrder(state,unit,target)) {
             if (!watcher || watcher.unit!==unit || !watcher.mark(target)) return false;
             updateUI();
             return true;
         }
-        // Reserve input before heal() dispatches its synchronous events. Only
-        // the petals and the image of the broken lock remain on the timeline.
-        const recalled = !!target._irisRegencyCamp;
-        const order = effect.order = {target,elapsed:0,locked:!!target._irisLock};
+        // Reserve the whole cast before any synchronous observer (including a
+        // heal callback) can submit another order or cross a turn boundary.
+        const turn=state.turnCounter, origin=unit.tile, recipient=target.tile;
         sequence.run(async signal => {
+            const valid = () => !state.gameOver && !signal.aborted && !lifetime.signal.aborted
+                && state.turnCounter===turn && unit.tile===origin && target.tile===recipient
+                && origin.unit===unit && recipient.unit===target && canGiveOrder(state,unit,target);
+            if(!valid())return;
+            presentCommanderWindup('decree',{sourceUnit:unit,sourceId:unit.id,targetId:target.id,
+                fromX:origin.x,fromY:origin.y,x:recipient.x,y:recipient.y,q:recipient.q,r:recipient.r,
+                still:quietSky(),signal:lifetime.signal});
+            // Release on the first presented frame after the charge deadline,
+            // rather than allowing a parallel timeout to get ahead of paint.
+            await animate(COMMANDER_WINDUP_MS,()=>{},signal);
+            if(!valid())return;
+            const recalled = !!target._irisRegencyCamp;
+            const order = effect.order = {target,elapsed:0,locked:!!target._irisLock};
             try {
+                order.oath = releaseOrder(state,unit,target);
+                playSound('heal');
+                logMessage('【真王敕令】' + (target.commanderName || target.config.name)
+                    + (recalled ? '解除【逆旌夺心之冕】，重归'+target.camp.name+'，' : '')
+                    + (order.locked ? '解除【紫电镇殿之律】，' : '') + '恢复生命与行动力' + (order.oath ? '，获得鸢尾花的加护' : ''));
+                emit('input:commanderSkillUsed',{unit,target,skill:'royal-order',round:getRoundIndex(state)});
+                invalidateBoard();
+                updateUI();
                 await animate(ORDER_DURATION,t=>{order.elapsed=t;},signal);
             } finally { effect.order=null; }
         });
-        order.oath = releaseOrder(state,unit,target);
-        playSound('heal');
-        logMessage('【真王敕令】' + (target.commanderName || target.config.name)
-            + (recalled ? '解除【逆旌夺心之冕】，重归'+target.camp.name+'，' : '')
-            + (order.locked ? '解除【紫电镇殿之律】，' : '') + '恢复生命与行动力' + (order.oath ? '，获得鸢尾花的加护' : ''));
-        emit('input:commanderSkillUsed',{unit,target,skill:'royal-order',round:getRoundIndex(state)});
-        updateUI();
         return true;
     };
     return () => {
+        lifetime.abort();
         effect.order = null;
         cleanup.forEach(fn => fn());
         marking?.dispose();

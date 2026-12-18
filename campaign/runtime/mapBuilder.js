@@ -11,6 +11,7 @@ import {
 import { buildRiverTopology } from '../../rules/hydrography.js';
 import { resolvePortLandAnchor } from '../../rules/ports.js';
 import { getCityMaxHp, getCityRadiusFromTileCount } from '../../rules/citySiege.js';
+import { normalizeLegacyFortifications } from '../../rules/fortificationReadiness.js';
 import { HexTile, computeCampBorders, computeDistrictBorders } from '../../js/HexTile.js';
 
 /**
@@ -242,6 +243,7 @@ export function buildBoardFromConfig(config, gameState) {
     const landTileMap = new Map(landTiles.map(tile => [tileCoordinateKey(tile), tile]));
     gameState.campBorderEdges = computeCampBorders(landTiles, landTileMap);
     gameState.districtBorderEdges = computeDistrictBorders(landTiles, landTileMap);
+    normalizeLegacyFortifications(gameState);
 
     return tiles;
 }

@@ -105,13 +105,13 @@ function buildDiplomat() {
 }
 
 function buildEngineer() {
-    const balance = { trenchGoldCost: 1, flakGoldCost: 1, bunkerGoldCost: 7, airfieldGoldCost: 7, fieldRepairGoldCost: 3, fieldRepairCooldown: 2, fieldRepairHealPct: 0.50, bunkerBuildRounds: 0, bunkerCooldownRounds: 0, bunkerHp: 200, bunkerRange: 1 };
+    const balance = { trenchGoldCost: 1, flakGoldCost: 1, bunkerGoldCost: 7, airfieldGoldCost: 7, fieldRepairGoldCost: 3, fieldRepairCooldown: 2, fieldRepairHealPct: 0.50, bunkerCooldownRounds: 0, bunkerHp: 200, bunkerRange: 1 };
     return {
         definition: {
             id: 'engineer', name: '工程师', hpBonusPct: 0.30, atkBonusPct: 0.25, spdBonus: 0,
             skills: [
-                { name: '工兵指挥', desc: '建造工事时获得专属折扣；建造碉堡立即完成，驻城时该城市建设机场也享受折扣。', type: 'passive' },
-                { name: '战地抢修', desc: `消耗${balance.fieldRepairGoldCost}金币，修复相邻己方建筑（含施工中的碉堡）${percent(balance.fieldRepairHealPct)}最大生命值，冷却${balance.fieldRepairCooldown}回合。`, type: 'active' }
+                { name: '工兵指挥', desc: '建造工事时获得专属折扣；驻城时该城市建设机场也享受折扣。新工事下个己方回合启用。', type: 'passive' },
+                { name: '战地抢修', desc: `消耗${balance.fieldRepairGoldCost}金币，为相邻己方建筑恢复${percent(balance.fieldRepairHealPct)}最大生命值，冷却${balance.fieldRepairCooldown}回合。`, type: 'active' }
             ]
         },
         balance
@@ -166,7 +166,7 @@ function buildMartyr() {
         definition: {
             id: 'martyr', name: '殉道者', skill: '殉道', hpBonusPct: 0.30, atkBonusPct: 0, spdBonus: 0,
             skills: [
-                { name: '殉道', desc: `生命≤${balance.triggerHp}时进入殉道倒计时，期间可移动但无法攻击；下回合开始时对${balance.explosionRange}格范围内所有非己方单位造成基于攻击力的真实伤害`, type: 'passive' },
+                { name: '殉道', desc: `生命≤${balance.triggerHp}时进入殉道倒计时，期间可移动但无法攻击；下回合开始时对${balance.explosionRange}格范围内所有非己方单位造成基于攻击力的范围伤害`, type: 'passive' },
                 { name: '挽歌', desc: `每有一名友军阵亡，殉道者永久提高${percent(balance.elegyDamagePerDeath)}伤害（最多叠加${Math.round(balance.elegyDamageCap / balance.elegyDamagePerDeath)}层）`, type: 'passive' }
             ]
         },
@@ -191,7 +191,7 @@ function buildNecromancer() {
         definition: {
             id: 'necromancer', name: '亡灵法师', hpBonusPct: 0.25, atkBonusPct: 0.20, spdBonus: 0,
             skills: [
-                { name: '留魂', desc: `友军单位阵亡后原地留下持续${balance.soulMarkRounds}回合的【亡魂】，对占据其上的单位持续施加【亡魂诅咒】，每回合造成${percent(balance.curseMissingHpPct)}当前已损失生命值+${balance.curseBaseDamage}点的真实伤害`, type: 'passive' },
+                { name: '留魂', desc: `友军单位阵亡后原地留下持续${balance.soulMarkRounds}回合的【亡魂】，对占据其上的单位持续施加【亡魂诅咒】，每回合造成${percent(balance.curseMissingHpPct)}当前已损失生命值+${balance.curseBaseDamage}点的魔法伤害`, type: 'passive' },
                 { name: '回魂', desc: `回合开始时，从最近的无单位占据的【亡魂】处唤起【魂卒】，拥有原单位${percent(balance.soulHpPct)}生命值和${percent(balance.soulAttackPct)}攻击力，场上最多${balance.maxSoulMinions}个`, type: 'passive' }
             ]
         },
@@ -207,9 +207,9 @@ function buildPaladin() {
             skills: [
                 { name: '勇气灵光', desc: `自身及相邻友军造成的伤害+${percent(balance.auraDamageBonus)}，士气不会下降或混乱`, type: 'passive' },
                 { name: '誓言', desc: `【勇气灵光】范围内的友军受击或击杀时获得1誓言，每回合最多1层，上限${balance.faithMax}层，每层为圣骑士提供${percent(balance.defensePerFaith)}防御力`, type: 'passive' },
-                { name: '至圣斩', desc: `消耗1层【誓言】蓄力（1层造成${rangeText(balance.normalSmiteMin, balance.normalSmiteMax)}点、2层造成${rangeText(balance.chargedSmiteMin, balance.chargedSmiteMax)}点真实伤害），最多蓄力${balance.maxSmiteCharges}层，命中后冷却${balance.smiteCooldown}回合`, type: 'active' }
+                { name: '至圣斩', desc: `消耗1层【誓言】蓄力（1层造成${rangeText(balance.normalSmiteMin, balance.normalSmiteMax)}点、2层造成${rangeText(balance.chargedSmiteMin, balance.chargedSmiteMax)}点魔法伤害），最多蓄力${balance.maxSmiteCharges}层，发动对单位的攻击后冷却${balance.smiteCooldown}回合`, type: 'active' }
             ],
-            activeSkill: { name: '至圣斩', desc: `消耗1层【誓言】蓄力（1层造成${rangeText(balance.normalSmiteMin, balance.normalSmiteMax)}点、2层造成${rangeText(balance.chargedSmiteMin, balance.chargedSmiteMax)}点真实伤害），最多蓄力${balance.maxSmiteCharges}层，命中后冷却${balance.smiteCooldown}回合`, duration: 0, cooldown: 0 }
+            activeSkill: { name: '至圣斩', desc: `消耗1层【誓言】蓄力（1层造成${rangeText(balance.normalSmiteMin, balance.normalSmiteMax)}点、2层造成${rangeText(balance.chargedSmiteMin, balance.chargedSmiteMax)}点魔法伤害），最多蓄力${balance.maxSmiteCharges}层，发动对单位的攻击后冷却${balance.smiteCooldown}回合`, duration: 0, cooldown: 0 }
         },
         balance
     };
@@ -247,7 +247,7 @@ function buildTianyan() {
         definition: {
             id: 'tianyan', name: '天眼', hpBonusPct: 0.30, atkBonusPct: 0.15, spdBonus: 1,
             skills: [
-                { name: '战场观测', desc: `遭遇战中自身视野+${balance.visionBonus}；天眼可见时，选中天眼或其哨机可查看${balance.signalRange}格信号范围`, type: 'passive' },
+                { name: '战场观测', desc: `遭遇战中自身视野+${balance.visionBonus}；选中天眼可查看${balance.signalRange}格信号范围`, type: 'passive' },
                 { name: '天眼哨机', desc: `$${balance.deployGoldCost} 在周围部署天眼哨机，每回合可部署${balance.deployLimitPerTurn}架，上限${balance.maxCount}架，哨机与天眼距离超过${balance.signalRange}格会失控`, type: 'active' },
                 { name: '自爆', desc: `立即撞向${balance.suicideRange}格内指定目标自毁并造成穿刺伤害`, type: 'active' }
             ],

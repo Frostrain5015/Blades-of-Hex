@@ -6,7 +6,7 @@ import { clearFxLayers, drawFxLayer } from '../js/fxRegistry.js';
 import { axialToBoardPixel } from '../rules/boardLayout.js';
 import { setInspectionTarget } from '../js/state.js';
 
-test('天眼信号圈按敌我单位选中显示，范围排除假地块并遵守迷雾', () => {
+test('天眼信号圈仅随本体的明确选中显示，和航程圈一样按阵营并排除假地块', () => {
     const state = engine.gameState;
     engine.resetGameState();
     engine.configureSkirmishState({ playerCount: 2 });
@@ -26,32 +26,43 @@ test('天眼信号圈按敌我单位选中显示，范围排除假地块并遵�
         state.selectedTile = tile;
         setInspectionTarget(tile);
         const points = [];
-        let strokes = 0;
+        const strokes = [], fills = [];
         const noop = () => {};
         drawFxLayer('ground', {
             globalAlpha: 1, save: noop, restore: noop, beginPath: noop, closePath: noop,
-            setLineDash: noop, stroke: () => strokes++,
+            setLineDash: noop,
+            stroke() { strokes.push(this.strokeStyle); },
+            fill(rule) { fills.push([this.fillStyle,rule]); },
             moveTo: (x, y) => points.push({ x, y }), lineTo: (x, y) => points.push({ x, y })
         }, 300);
-        return { points, strokes };
+        return { points, strokes, fills };
     }
 
     try {
-        assert.equal(draw(null).strokes, 0);
-        assert.equal(draw(other).strokes, 0);
+        state.hoveredTile = source;
+        assert.equal(draw(null).strokes.length, 0, 'Hover does not show the signal');
+        assert.equal(draw(other).strokes.length, 0);
         const enemySource = draw(source);
-        assert.equal(enemySource.strokes, 2);
-        assert.equal(enemySource.points.length, 10, 'Two real hexes have ten exterior edges');
-        assert.deepEqual(draw(drone), enemySource);
+        assert.deepEqual(enemySource.strokes, ['rgba(255, 130, 120, 0.84)','rgba(240, 252, 255, 0.60)']);
+        assert.deepEqual(enemySource.fills, [['#ff4636','evenodd']]);
+        assert.equal(enemySource.points.length,20,'Two real hexes have ten exterior edges in each path pass');
+        assert.deepEqual(enemySource.points.slice(0,10),enemySource.points.slice(10));
+        assert.equal(draw(drone).strokes.length,0);
         state.currentCamp = player2;
-        assert.deepEqual(draw(drone), enemySource);
+        assert.equal(draw(drone).strokes.length,0);
+        assert.deepEqual(draw(source).fills,[['#28d97c','evenodd']]);
+        state.cardTargeting = {cardId:'air_command_bombing'};
+        assert.equal(draw(source).strokes.length,0,'Do not overlay carrier/airport manual targeting with a signal ring');
+        state.cardTargeting = null;
         state.currentCamp = player1;
         state.skirmishFog = true;
         state.visibleTiles.player1 = new Set(['1,0']);
-        assert.equal(draw(drone).strokes, 0, 'A visible drone does not reveal its hidden commander');
+        assert.equal(draw(drone).strokes.length, 0, 'A visible drone does not reveal its hidden commander');
+        assert.equal(draw(source).strokes.length,0,'A stale hidden selection does not reveal the commander');
         state.visibleTiles.player1.add('0,0');
-        assert.deepEqual(draw(drone), enemySource);
-        assert.equal(draw(null).strokes, 0);
+        assert.deepEqual(draw(source), enemySource);
+        assert.equal(draw(drone).strokes.length, 0);
+        assert.equal(draw(null).strokes.length, 0);
     } finally {
         clearFxLayers();
         engine.resetGameState();

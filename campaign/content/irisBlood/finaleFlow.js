@@ -7,7 +7,7 @@ import { updateUI, clearselection, logMessage, notify } from '../../../js/state.
 import { getMovableTiles, getAttackableTiles, moveUnit, attackUnit, attackCityTile,
     recalcAllFlankingMorale, updateDistrictColor } from '../../../js/gameLogic.js';
 import { hexDistance, invalidateBoard } from '../../../js/config.js';
-import { enqueueFloatText } from '../../../js/floatTexts.js';
+import { enqueueFloatText, enqueueResultFloatText } from '../../../js/floatTexts.js';
 import { COMMANDER_WINDUP_MS, presentCommanderWindup } from '../../../js/commanderImpactFx.js';
 import { spawnRecruitEffect } from '../../../js/effects.js';
 import { playSound, stopBattleBGM } from '../../../js/audio.js';
@@ -26,7 +26,7 @@ import { palaceWalkDistances, palaceWallsInArea, breakPalaceWalls } from './pala
 import { nextRegentThreshold, pickRegentRaidSite, regentDistrictTiles, regentPillarBurstTiles,
     REGENT_MAJOR_BURST_POWER, REGENT_PILLAR_BURST_POWER, resolveRegentBurstDamage } from './regencyPhaseThree.js';
 import { planRegentRupture } from './regentRuptureFx.js';
-import { at, alive, PHASES, TREASURY_REWARD, selectTargets, applyWhisperHits, edictSplashTiles, resetPalaceMorale, planBodyguard,
+import { at, alive, PHASES, TREASURY_REWARD, REGENT_WHISPER_DAMAGE_RATIO, selectTargets, applyWhisperHits, edictSplashTiles, resetPalaceMorale, planBodyguard,
     markRegentPressure, turnToRegent, clearRegentPressure,
     relocate, setPhase, takeTreasury, reinforceWings, springPalaceAmbushes, absorbPetraAfterCato } from './palaceRules.js';
 
@@ -144,15 +144,16 @@ export function createFinaleFlow(state,api) {
         }
     }
 
-    function dealRegentSpellDamage(unit, fraction, effect) {
+    function dealRegentSpellDamage(unit, fraction, effect, source='effect') {
         if (!valid() || defeated || !unit || unit.hp<=0 || unit.tile?.unit!==unit
             || (unit.camp!==crown() && unit.camp!==petra())) return;
-        const {x,y}=unit.tile, before=unit.hp;
+        const {x,y,q,r}=unit.tile, damageResult={};
         unit.applyDamage(Math.max(1,Math.round(unit.maxHp*fraction)),{
-            source:'effect',attacker:boss,sourceCampKey:guard().id,effect
+            source,attacker:boss,sourceCampKey:guard().id,effect,damageResult
         });
-        if(before>unit.hp) {
-            enqueueFloatText({x,y,value:before-unit.hp,kind:'damage',timeLeft:900},{gs:state});
+        if(damageResult.amount>0) {
+            enqueueResultFloatText({x,y,amount:damageResult.amount,result:'damage',timeLeft:900,
+                ...(source==='true' && {q,r,damageType:damageResult.damageType})},{gs:state});
             invalidateBoard();
         }
     }
@@ -165,13 +166,13 @@ export function createFinaleFlow(state,api) {
             if(!unit || unit===boss || unit.hp<=0 || touched.has(unit)
                 || unit._constructionScaffold || unit._engineerScaffold)continue;
             touched.add(unit);
-            const before=unit.hp, opposing=unit.camp!==guard();
+            const damageResult={}, opposing=unit.camp!==guard();
             unit.applyDamage(resolveRegentBurstDamage(boss,unit,attackPower),{
-                source:'ranged',attacker:opposing?boss:null,sourceCampKey:opposing?guard().id:null,effect
+                source:'ranged',attacker:opposing?boss:null,sourceCampKey:opposing?guard().id:null,effect,damageResult
             });
-            if(before>unit.hp) {
+            if(damageResult.amount>0) {
                 const {x,y,q,r}=tile;
-                enqueueFloatText({x,y,q,r,value:before-unit.hp,kind:'damage',timeLeft:900},{gs:state});
+                enqueueResultFloatText({x,y,q,r,amount:damageResult.amount,result:'damage',timeLeft:900},{gs:state});
             }
         }
     }
@@ -192,10 +193,10 @@ export function createFinaleFlow(state,api) {
         });
     }
 
-    async function chargeRegent(target=boss.tile) {
+    async function chargeRegent(target=boss.tile, abilityName='') {
         if(!valid() || defeated || !boss.tile || boss._campaignHidden)return false;
         const source=boss.tile;
-        presentCommanderWindup('regent',{sourceUnit:boss,sourceId:boss.id,
+        presentCommanderWindup('regent',{sourceUnit:boss,sourceId:boss.id,abilityName,
             fromX:source.x,fromY:source.y,x:target.x,y:target.y,q:target.q,r:target.r,still:quietSky()});
         await delay(COMMANDER_WINDUP_MS,signal);
         return valid() && !defeated && boss.tile===source && !boss._campaignHidden;
@@ -209,16 +210,17 @@ export function createFinaleFlow(state,api) {
             if (announceBetrayal) await talk(battleLines.betrayal);
             return;
         }
-        if(!charged && !await chargeRegent(targets[0].tile))return;
+        if(!charged && !await chargeRegent(targets[0].tile,PHASES[phase].ability))return;
         logMessage('塞维鲁【'+PHASES[phase].ability+'】 · '+targets.map(u=>u.commanderName||u.config.name).join('、'));
         if (phase===1) {
             await fx.whisper(targets,()=>{
                 if (!valid() || defeated) return;
                 const affected=applyWhisperHits(state,targets);
                 recalcAllFlankingMorale();
+                if (affected.length) playSound('lightning',{requireReady:true});
                 for (const unit of affected) {
                     emit('fx:morale',{unit});
-                    dealRegentSpellDamage(unit,.10,'regentWhisper');
+                    dealRegentSpellDamage(unit,REGENT_WHISPER_DAMAGE_RATIO,'regentWhisper','true');
                 }
             });
             if (valid() && !whispered) {
@@ -406,7 +408,7 @@ export function createFinaleFlow(state,api) {
             if(phase===3) {
                 // Do not ignite the board under the interlude. Keep control
                 // locked until the returning camera and actual hits finish.
-                if(!await chargeRegent(throne))return;
+                if(!await chargeRegent(throne,PHASES[3].ability))return;
                 const view={...camera.view};
                 const reveal=quietSky() ? delay(880,signal) : animate(880,t=>camera.pan(view,camera.home,t/880),signal);
                 await Promise.all([startRegentRupture(throne),reveal]);
@@ -477,7 +479,7 @@ export function createFinaleFlow(state,api) {
             invalidateBoard();updateUI();
         });
         try {
-            if(landed && await chargeRegent(site))
+            if(landed && await chargeRegent(site,PHASES[3].ability))
                 await Promise.all([startRegentRupture(site),passive({raid:true,charged:true})]);
         } finally { restoreView(); }
     }

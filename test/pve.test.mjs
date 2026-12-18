@@ -214,12 +214,15 @@ export async function run(browser, { quick = false } = {}) {
         gameState._soulMarks.push({ q: t.q, r: t.r });
         await new Promise(r => setTimeout(r, 6000));
         gameState._soulMarks.pop();
+        const livingPaladins = new Set(gameState.tiles.map(t=>t.unit)
+            .filter(u=>u?.hp>0 && u.commander==='paladin').map(u=>u.id));
         const counts = {
             blood: fx.bloodDrains.length, gongxin: fx.gongxinRipples.length,
             beams: fx.goldenBeams.length, chains: fx.healingChains.length,
             rings: fx.ministerRings.length, coins: fx.coinParticles.length,
             airstrike: fx.airstrikeEffects.length, airlift: fx.airliftEffects.length,
-            soul: fx.soulRecallEffects.length, orbit: fx.paladinOrbitBeams.length,
+            soul: fx.soulRecallEffects.length,
+            orbit: fx.paladinOrbitBeams.filter(b=>!livingPaladins.has(b.unitId)).length,
             proj: fx.paladinBeamProjectiles.length,
         };
         // 恢复本局正确的按需注册
@@ -229,7 +232,7 @@ export async function run(browser, { quick = false } = {}) {
     }, FX_MANIFEST);
     const leaks = Object.entries(drain).filter(([, v]) => v > 0);
     R.assert(leaks.length === 0,
-        leaks.length === 0 ? 'FX 管线排空：所有模块的特效播放后归零（含无主环绕剑剔除）'
+        leaks.length === 0 ? 'FX 管线排空：临时特效播放后归零（含无主环绕剑剔除）'
             : `FX 管线泄漏: ${leaks.map(([k, v]) => `${k}=${v}`).join(', ')}`);
 
     // ── 4. 部署将领 + 逐回合推进 ──

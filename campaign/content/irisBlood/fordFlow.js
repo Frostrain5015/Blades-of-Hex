@@ -10,7 +10,7 @@ import { clearselection, updateUI } from '../../../js/state.js';
 import { attackUnit, getAttackableTiles, getMovableTiles, moveUnit, recalcAllFlankingMorale } from '../../../js/gameLogic.js';
 import { settings } from '../../../js/settingsRuntime.js';
 import { invalidateBoard } from '../../../js/config.js';
-import { enqueueFloatText } from '../../../js/floatTexts.js';
+import { enqueueResultFloatText } from '../../../js/floatTexts.js';
 import { stopBattleBGM } from '../../../js/audio.js';
 import { waitForFactionSynergyPresentations } from '../../../js/factionSynergyPresentation.js';
 import { CAMPAIGN_RESULT_BOARD_HOLD_MS } from '../../runtime/resultTiming.js';
@@ -140,9 +140,9 @@ export function createFordFlow(state,api,objectives) {
             field.previousHits.add(unit.id);
             if(unit.rollDodge?.(state)) {unit._triggerDodge?.(state);return;}
             chargedByUnit.set(unit.id,charged+damage);
-            const was=unit.hp;
-            unit.applyDamage(damage,{source:'ranged',attacker:gun,sourceCampKey:regency.id,effect:'fordBarrage'});
-            if(was>unit.hp)enqueueFloatText({x:tile.x,y:tile.y,value:was-unit.hp,kind:'damage',timeLeft:850},{gs:state});
+            const damageResult={};
+            unit.applyDamage(damage,{source:'ranged',attacker:gun,sourceCampKey:regency.id,effect:'fordBarrage',damageResult});
+            if(damageResult.amount>0)enqueueResultFloatText({x:tile.x,y:tile.y,amount:damageResult.amount,result:'damage',timeLeft:850},{gs:state});
             invalidateBoard();
         }
         await playFordBattery({state,signal,plan,
@@ -281,16 +281,16 @@ export function createFordFlow(state,api,objectives) {
             unit.remainingMP=Math.max(0,unit.remainingMP-2);
         }
         unit.displaySpeed=unit.getEffectiveSpeed();
-        const was=unit.hp;
+        const damageResult={};
         const impactDelayMs=at-now;
         if(impactDelayMs>0) {
             unit._hpBarDelayUntil=Math.max(at,unit._hpBarDelayUntil||0);
             unit._deferImpactFxUntil=Math.max(at,unit._deferImpactFxUntil||0);
         }
         unit.applyDamage(Math.max(1,Math.round(unit.maxHp*FORD_BINDING_HP_FRACTION)),{
-            source:'effect',sourceCampKey:guard().id,effect:'fordBinding',impactDelayMs
+            source:'effect',sourceCampKey:guard().id,effect:'fordBinding',impactDelayMs,damageResult
         });
-        if(was>unit.hp)enqueueFloatText({x:rune.x,y:rune.y,value:was-unit.hp,kind:'damage',timeLeft:850,delayMs:impactDelayMs},{gs:state});
+        if(damageResult.amount>0)enqueueResultFloatText({x:rune.x,y:rune.y,amount:damageResult.amount,result:'damage',timeLeft:850,delayMs:impactDelayMs},{gs:state});
         invalidateBoard();updateUI();
     }
 

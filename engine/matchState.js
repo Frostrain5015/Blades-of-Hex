@@ -27,6 +27,7 @@ import { createRng } from '../core/rng.js';
 import { getCounter, setCounter } from '../js/uid.js';
 import { DEFAULT_STANDARD_MAP_ID } from '../rules/standardMaps.js';
 import { FACTION_RULE_MODES, normalizeFactionRuleMode } from '../rules/cultures.js';
+import { normalizeLegacyFortifications } from '../rules/fortificationReadiness.js';
 
 let resetSeedCounter = 0;
 
@@ -117,6 +118,8 @@ export function createMatchState() {
     return {
         tiles: [],
         tileMap: new Map(),
+        // Local presentation identity: snapshots can replace tiles inside the same match.
+        _floatTextBoardToken: {},
         boardLayout: 'hex',
         // Sparse authored surface/hydrography plus exact derived topology.
         // Maps and topology are rebuilt from serializable specs on restore.
@@ -253,6 +256,7 @@ export function resetMatchState(match) {
     const standard = createStandardRuntime(2);
     match.tiles = [];
     match.tileMap = new Map();
+    match._floatTextBoardToken = {};
     match.boardLayout = 'hex';
     match.surfaceMap = new Map();
     match.coastEdges = [];
@@ -593,6 +597,7 @@ export function serializeMatchState(match) {
             droneCampKey: t.unit._droneCampKey || null,
             droneBornAt: t.unit._droneBornAt || 0,
             constructionScaffold: t.unit._constructionScaffold ? { ...t.unit._constructionScaffold } : null,
+            fortificationReadyRound: t.unit._fortificationReadyRound ?? null,
             fieldRepairCooldown: t.unit._fieldRepairCooldown || 0,
             engineerFieldRepairReadyRound: Number.isFinite(t.unit._engineerFieldRepairReadyRound)
                 ? t.unit._engineerFieldRepairReadyRound
@@ -1121,6 +1126,8 @@ export function restoreMatchState(match, data, deps) {
             unit._engineerScaffold = td.unit.engineerScaffold ? { ...td.unit.engineerScaffold } : null;
             unit._engineerBunkerCD = td.unit.engineerBunkerCD || 0;
             unit._constructionScaffold = td.unit.constructionScaffold ? { ...td.unit.constructionScaffold } : null;
+            unit._fortificationReadyRound = Number.isFinite(td.unit.fortificationReadyRound) ? td.unit.fortificationReadyRound : null;
+            if (unit._fortificationReadyRound != null) unit.canAct = false;
             unit._fieldRepairCooldown = td.unit.fieldRepairCooldown || 0;
             unit._engineerFieldRepairReadyRound = Number.isFinite(td.unit.engineerFieldRepairReadyRound)
                 ? td.unit.engineerFieldRepairReadyRound
@@ -1173,6 +1180,7 @@ export function restoreMatchState(match, data, deps) {
             };
         }
     }
+    normalizeLegacyFortifications(match);
     match.surfaceMap = new Map(match.tiles.filter(isWaterTile).map(tile => [tileCoordinateKey(tile), tile.surface]));
     match.coastEdges = buildCoastTopology(match.tiles, match.tileMap);
     match.portTiles = new Map();

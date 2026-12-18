@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'vite';
 import { launchBrowser, skipGriffinPrologue } from './lib/helpers.mjs';
 
-const vite=await createServer({mode:'iris14-review',cacheDir:'.tmp-iris/vite-griffin-dodge',
+const vite=await createServer({mode:'iris14-review',cacheDir:'.tmp-iris/vite-griffin-ward-block',
     server:{port:0,host:'127.0.0.1',hmr:false},logLevel:'error'});
 await vite.listen();
 let browser;
@@ -28,14 +28,16 @@ try {
         const {hexDistance}=await import('/rules/hex.js');
         const {canUnitOccupyTile}=await import('/rules/movement.js');
         const {damageCityPool,getCityPoolTile}=await import('/rules/citySiege.js');
-        const {campaignProtected,withCampaignCombatAction,damageCampaignStructure}=await import('/rules/campaignCombat.js');
+        const {campaignBlocksAttack,campaignProtected,withCampaignCombatAction,damageCampaignStructure}=await import('/rules/campaignCombat.js');
         const {canTargetWithSingleAirCommand,getAirCommandRange}=await import('/rules/airCommands.js');
         const {resolveTargetingPreview,isResolvedTargetingCandidate}=await import('/rules/targeting.js');
         const gate=s._griffinGate, outer=gate.sites.outwork, barracks=gate.sites.barracks;
         const check=(ok,label)=>{if(!ok)throw Error(label);};
         const find=id=>s.tiles.find(t=>t.unit?.id===id)?.unit;
-        const visibleDodge=[],shieldCues=[];
+        const visibleDodge=[],shieldCues=[],shieldEvents=[];
+        const blocks=()=>s._pendingFloatTexts.filter(f=>f.wardBlock);
         on('fx:dodge',e=>visibleDodge.push(e));
+        on('fx:shieldBlock',e=>shieldEvents.push(e));
         on('audio:play',e=>{if(e.soundName==='shield')shieldCues.push(performance.now());});
         function position(attacker,tile,{outside=null,atRange=0}={}) {
             const start=s.tiles.find(t=>!t.unit&&t!==tile&&canUnitOccupyTile(attacker,t,s)
@@ -53,20 +55,21 @@ try {
         const shotFrom=position(gun,defender.tile,{outside:outer,atRange:2});
         const meleeFrom=position(militia,city,{atRange:1});
         const rng=s.rng.getState();
-        check(campaignProtected(s,defender.tile,defender)&&campaignProtected(s,city),'expected active ward');
+        check(campaignBlocksAttack(s,defender.tile,defender)&&campaignBlocksAttack(s,city),'expected active ward');
         check(gl.getAttackableTiles(gun).includes(defender.tile)&&gl.getAttackableTiles(militia).includes(city),'ward hid lawful target');
         gl.attackUnit(gun,defender);
         const cityOrder=gl.attackCityTile(militia,city);
-        const struck=visibleDodge.slice();
-        check(struck.length===2,'missing native dodge event(s)');
-        check(struck[0].unitId===defender.id&&struck[0].delayMs>35&&struck[0].x===defender.tile.x,'unit dodge not synced to cannon');
-        check(struck[1].x===city.x&&struck[1].y===city.y&&!('unitId' in struck[1])&&struck[1].delayMs>0,'empty hex needs native dodge without a fake unit');
+        const struck=blocks();
+        check(struck.length===2,'missing native block result(s)');
+        check(struck.every(f=>f.text==='格挡' && f.shieldImpact && !f.sign && !f.dodgeMotion),'ward mixed with a dodge or numeric feedback');
+        check(struck[0].delayMs>35&&struck[0].x===defender.tile.x,'unit block not synced to cannon');
+        check(struck[1].x===city.x&&struck[1].y===city.y&&struck[1].delayMs>0,'empty hex needs a block without a fake unit');
         check(s.rng.getState()===rng,'ward consumed normal damage/dodge RNG');
         check(fx.projectiles.some(p=>p.fromX===shotFrom.x&&p.toX===defender.tile.x&&p.toY===defender.tile.y),'no cannon launch');
         check(fx.charges.some(c=>c.unitId===militia.id),'no melee charge');
         check(cityOrder&&!gun.canAct&&!militia.canAct,'attempt did not consume action');
         check(militia.tile===meleeFrom&&!city.unit&&defender.hp===guardHp&&outer.hp===cityHp,'ward allowed damage or move');
-        check(s.logHistory.filter(m=>m.includes('闪避')).every(m=>!m.includes('天佑女王')),'wrong Royal attribution');
+        check(!s.logHistory.some(m=>m.includes('闪避'))&&visibleDodge.length===0,'ward presented as a dodge');
 
         const launch=s.tiles.find(t=>!t.unit&&!t._campaignReservedForTower&&!t.isCity&&!t.isUrban
             && canUnitOccupyTile('infantry',t,s)&&hexDistance(t,city)<=getAirCommandRange(t)
@@ -77,7 +80,7 @@ try {
         s.playerGold.crown=100;
         check(canTargetWithSingleAirCommand(city,s.factions.crown,s),'ward air target blocked');
         check(gl.executeAirCommand('strafe',launch,city)&&s.playerGold.crown<100,'ward airforce did not spend cost');
-        check(visibleDodge.length===3&&visibleDodge[2].delayMs>0&&!('unitId'in visibleDodge[2]),'airforce did not display ward dodge');
+        check(blocks().length===3&&blocks()[2].delayMs>0&&blocks()[2].x===city.x,'airforce did not report a ward block');
         check(outer.hp===cityHp&&!city.unit,'ward city affected by airstrike');
         check(defender.morale>0 && !isResolvedTargetingCandidate(
             resolveTargetingPreview(s,{cardId:'imprison',targeting:'enemyUnit'}),defender.tile),'direct control selected warded guard');
@@ -86,21 +89,21 @@ try {
         defender.destroy(); // Source-less scripts must not bypass an active ward.
         damageCityPool(city,999,s.tileMap);
         check(defender.hp===guardHp&&defender.tile.unit===defender&&outer.hp===cityHp,'direct damage or destruction bypassed ward');
-        window.wardAudit={fx,gl,gate,barracks,defender,city,gun,shieldCues,launch,outer,cityHp,
-            guardHp,visibleDodge,demolish:()=>withCampaignCombatAction(s,'attack',()=>{
+        window.wardAudit={fx,gl,gate,barracks,defender,city,gun,shieldCues,shieldEvents,launch,outer,cityHp,
+            guardHp,visibleDodge,blocks,demolish:()=>withCampaignCombatAction(s,'attack',()=>{
                 for(const t of gate.towers) damageCampaignStructure(s,t.tile,999,{attacker:gun});
             })};
-        return visibleDodge.map(e=>!!e.unitId);
+        return blocks().length;
     });
-    assert.deepEqual(result,[true,false,false]);
+    assert.equal(result,5);
     await page.waitForFunction(()=>{
         const a=wardAudit;
         return a.fx.iconEffects.some(fx=>fx.kind==='shield'&&fx.glyph==='🛡'&&fx.x===a.city.x&&fx.y<a.city.y)
-            && s.shieldTexts.some(t=>t.text==='闪避'&&t.x===a.city.x&&t.y===a.city.y);
+            && s.shieldTexts.some(t=>t.text==='格挡'&&t.x===a.city.x&&t.y===a.city.y);
     });
-    await page.waitForFunction(()=>wardAudit.shieldCues.length>0);
+    await page.waitForFunction(()=>wardAudit.shieldCues.length>0 && wardAudit.shieldEvents.length>0);
     const probe=await page.evaluate(async()=>{
-        const {gl,defender,guardHp,visibleDodge,launch,outer,cityHp,barracks}=wardAudit;
+        const {gl,defender,guardHp,visibleDodge,blocks,launch,outer,cityHp,barracks}=wardAudit;
         const {resolveAirViewState}=await import('/rules/airView.js');
         const {resolveAntiAirCoverage}=await import('/rules/antiAir.js');
         const {resolveTargetingPreview}=await import('/rules/targeting.js');
@@ -143,11 +146,11 @@ try {
         if (!used || defender.hp!==guardHp || outer.hp!==cityHp || defender.fireSea) throw Error('bombing bypass');
         s.playerHands.crown=['lightning','poison'];
         s.playerUsesThisTurn.crown=0;
-        const count=visibleDodge.length;
+        const count=blocks().length;
         gl.executeTacticalCard('lightning',defender.tile);
         gl.executeTacticalCard('poison',defender.tile);
-        if(s.playerHands.crown.length || visibleDodge.length!==count+2 || defender._poison)
-            throw Error('warded attack cards: did not consume/dodge');
+        if(s.playerHands.crown.length || blocks().length!==count+2 || defender._poison || visibleDodge.length)
+            throw Error('warded attack cards: did not consume/block');
         defender._poison={remainingTicks:2,lastResolvedTurnCounter:null,sourceCampKey:me.id};
         const spread=gl.resolvePoisonAtTurnStart(defender.camp);
         if(spread.infected || defender.hp!==guardHp || defender._poison.remainingTicks!==1)
@@ -166,19 +169,20 @@ try {
     await page.waitForFunction(()=>!s._campaignSequence&&!s._campaignInputLock);
     const open=await page.evaluate(async()=>{
         const {campaignProtected}=await import('/rules/campaignCombat.js');
-        const {gl,gate,gun,defender,guardHp,barracks,visibleDodge,outer}=wardAudit;
+        const {gl,gate,gun,defender,guardHp,barracks,visibleDodge,blocks,outer}=wardAudit;
         const {resolveAirViewState}=await import('/rules/airView.js');
         const view=resolveAirViewState(s,s.factions.crown);
         if(view.hostileCells.some(c=>c.tile===outer&&c.reduction===1)
             || !view.hostileCells.some(c=>c.tile===barracks&&c.reduction===1)
             || view.hostileCells.filter(c=>c.reduction===1).length!==7)throw Error('stale split ward in air view');
         gun.canAct=true;
+        const count=blocks().length;
         gl.attackUnit(gun,defender);
-        return [gate.closed,campaignProtected(s,barracks),defender.hp<guardHp,visibleDodge.length];
+        return [gate.closed,campaignProtected(s,barracks),defender.hp<guardHp,blocks().length===count,visibleDodge.length];
     });
-    assert.deepEqual(open,[false,true,true,probe[2]]);
+    assert.deepEqual(open,[false,true,true,true,0]);
     assert.deepEqual(errors,[]);
-    console.log('✓ native ward dodge + shield cue: melee, artillery, strafe, bombing, lightning, poison/ticks, orbital, two air-view wards (28→7), no Crown immunity; actual damage after breach');
+    console.log('✓ infinite ward blocks with a shield cue: melee, artillery, strafe, bombing, lightning, poison/ticks, orbital, two air-view wards (28→7), no Crown immunity; actual damage after breach');
 } finally {
     await browser?.close();
     await vite.close();

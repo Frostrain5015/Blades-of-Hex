@@ -1,3 +1,4 @@
+import { presentConversion } from '../../../js/conversionFeedback.js';
 import { REGENT_PHASE3_HP_CAP } from './regencyPhaseThree.js';
 import { HEX_NEIGHBORS, hexDistance } from '../../../rules/hex.js';
 import { getRound, getRoundIndex } from '../../../rules/turns.js';
@@ -7,13 +8,14 @@ import { retirePetraToCrown } from './petraSuccession.js';
 import { UNIT_CONFIG } from '../../../rules/units.js';
 
 export const TREASURY_REWARD = 15;
+export const REGENT_WHISPER_DAMAGE_RATIO = 0.10;
 export const PHASES = Object.freeze([
     null,
     {
         name:'窃座惑众之言', ability:'窃座惑众之言', maxHp:400, guards:[],
         passive:{
             id:'regent-phase-1', name:'窃座惑众之言', emoji:'⚜️',
-            desc:'每回合蛊惑至多 3 个敌方单位，使其士气下降。'
+            desc:`每回合蛊惑至多 3 个敌方单位，使其士气下降，并造成其最大生命值 ${Math.round(REGENT_WHISPER_DAMAGE_RATIO*100)}% 的魔法伤害。`
         }
     },
     {
@@ -100,6 +102,7 @@ export function turnToRegent(state,unit) {
     if (!canBeTurned(state,unit) || !unit._campaignEffects.some(e=>e.id===PRESSURE)) return;
     unit._irisRegencyCamp=unit.camp;
     unit.camp=state.factions.guard;
+    presentConversion(unit,unit._irisRegencyCamp,state);
     unit.morale=2;
     unit.moralePenaltyUntil=unit.moraleBoostUntil=0;
     unit.canAct=state.currentCamp===unit.camp && !unit._imprisoned && unit._campaignCanAct!==false;

@@ -15,7 +15,7 @@ try {
         const errors=[];
         page.on('pageerror',error=>errors.push(error.message));
         await page.addInitScript(()=>performance.setResourceTimingBufferSize(4096));
-        await page.goto(new URL('/iris-blood?stage=iris-'+stage,root).href);
+        await page.goto(new URL('/iris-blood?stage=iris-'+stage,root).href,{waitUntil:'domcontentloaded',timeout:45000});
         if(stage===14) await skipGriffinPrologue(page);
         else {
             await page.locator('.iris-theatre[data-scene="palace"] .skip').click();
@@ -142,10 +142,8 @@ try {
             const next=s.rng.next;
             const origin=ally.tile;
             const beforeIcons=iconEffects.slice();
-            const deflectionAt=u=>iconEffects.find(fx=>fx.kind==='shield'&&fx.x===u.tile.x&&fx.y<u.tile.y);
-            const shieldStyle=(fx,u)=>fx&&[fx.glyph,fx.duration,fx.y-u.tile.y];
             const old={hp:ally.hp,shield:ally._shield,action:ally.canAct,mp:ally.remainingMP,kingHp:king.hp};
-            let rolls=0,random=.32999;
+            let rolls=0,random=.15999;
             s.rng.next=()=>{rolls++;return random;};
             const damage=(u,source,attacker,sourceCampKey)=>{
                 const start=u.hp, snapshot=rolls;
@@ -175,23 +173,24 @@ try {
                 s._pendingFloatTexts=[];
                 const aura=paint();
                 const self=damage(king,'melee',foe);
-                const irisShield=shieldStyle(deflectionAt(king),king);
+                const irisShield=s._pendingFloatTexts.some(e=>e.x===king.tile.x&&e.y===king.tile.y&&e.shieldImpact);
                 foe.commander='ironGuard';
                 foe._shield=40;
                 const nativeShieldDamage=damage(foe,'melee',king);
-                const ironShield=shieldStyle(deflectionAt(foe),foe);
+                const ironShield=s._pendingFloatTexts.some(e=>e.x===foe.tile.x&&e.y===foe.tile.y&&e.shieldImpact);
                 foe.commander=null;
                 const splash=damage(ally,'ranged',foe);
                 const air=damage(ally,'air',null,s.factions.guard.id);
                 const scheduledAir=damage(ally,'ranged',null,s.factions.guard.id);
-                random=.33;
+                random=.16;
                 const boundary=damage(ally,'ranged',foe);
                 random=0;
                 const sources=[damage(ally,'true',foe),damage(ally,'effect',foe),
                     damage(ally,'ranged',king),damage(ally,'ranged',ally),damage(ally,'ranged',null)];
                 ally._shield=12;
                 const shield=damage(ally,'ranged',foe);
-                if(ally._shield!==0) throw Error('Native shield should absorb before remaining HP loss');
+                if(ally._shield!==12) throw Error('True evasions must not consume existing shields');
+                ally._shield=0;
                 s._campaignCombat={...policy,protects:(tile,unit)=>unit===king};
                 const ward=damage(king,'ranged',foe);
                 s._campaignCombat=policy;
@@ -202,8 +201,9 @@ try {
                 const far=[damage(ally,'ranged',foe),fx(ally),inside-ally.getEffectiveSpeed(),ally.remainingMP];
                 move(ally,origin);
                 const back=[ally.remainingMP,!!fx(ally)];
-                const dodges=s._pendingFloatTexts.filter(e=>e.text?.includes('闪避')).map(e=>e.text);
-                return {stats,normalBoard,aura,self,splash,air,scheduledAir,boundary,sources,shield,ward,far,back,dodges,irisShield,ironShield,nativeShieldDamage};
+                const dodges=s._pendingFloatTexts.filter(e=>e.kind==='dodge').map(e=>e.text);
+                const auraResults=s._pendingFloatTexts.filter(e=>['获得闪避','失去闪避','行动力上限提高','行动力上限降低'].includes(e.text)).map(e=>e.text);
+                return {stats,normalBoard,aura,self,splash,air,scheduledAir,boundary,sources,shield,ward,far,back,dodges,auraResults,irisShield,ironShield,nativeShieldDamage};
             } finally {
                 if (ally.tile!==origin) move(ally,origin);
                 ally.hp=ally.displayHp=old.hp;
@@ -214,23 +214,23 @@ try {
                 s._campaignCombat=policy;
             }
         });
-        const hud=['鸢尾血脉','行动力上限+2且受到敌人攻击时有33%概率闪避50%的伤害'];
+        const hud=['鸢尾血脉','行动力上限+2且受到敌人攻击时有16%概率闪避全部伤害'];
         assert.deepEqual(bloodline.stats,[hud,hud,null]);
         assert.equal(bloodline.normalBoard,stage===14);
         assert.equal(bloodline.aura.length,1,'one floor crest on each board type');
         assert.ok(bloodline.aura[0][3]>.2);
-        for(const hit of [bloodline.self,bloodline.splash,bloodline.air,bloodline.scheduledAir])assert.deepEqual(hit,[20,1]);
+        for(const hit of [bloodline.self,bloodline.splash,bloodline.air,bloodline.scheduledAir])assert.deepEqual(hit,[0,1]);
         assert.deepEqual(bloodline.boundary,[40,1]);
         assert.deepEqual(bloodline.sources,[[40,0],[40,0],[40,0],[40,0],[40,0]]);
-        assert.deepEqual(bloodline.shield,[8,1],'half hit reaches shield then remaining HP');
+        assert.deepEqual(bloodline.shield,[0,1],'evasion bypasses shield and HP entirely');
         assert.deepEqual(bloodline.ward,[0,0],'full ward blocks before any dodge roll');
         assert.deepEqual(bloodline.dodges,Array(5).fill('闪避'),'ordinary dodge cue, not a new UI concept');
         assert.deepEqual(bloodline.nativeShieldDamage,[0,0]);
-        assert.ok(bloodline.irisShield&&bloodline.ironShield&&bloodline.irisShield[0]==='🛡');
-        assert.equal(bloodline.irisShield[1],bloodline.ironShield[1],'one shared Iron Guard shield animation');
-        assert.ok(Math.abs(bloodline.irisShield[2]-bloodline.ironShield[2])<.001);
+        assert.equal(bloodline.irisShield,false,'true evasion does not use a shield cue');
+        assert.equal(bloodline.ironShield,true,'shield absorption still has a shield cue');
         assert.deepEqual(bloodline.far,[[40,0],undefined,2,1]);
         assert.deepEqual(bloodline.back,[3,true],'moving out and back preserves spent movement');
+        assert.deepEqual(bloodline.auraResults,['行动力上限降低','失去闪避','行动力上限提高','获得闪避']);
         if(process.env.IRIS_WATCHER_SHOTS) await page.screenshot({path:'.tmp-iris/iris-bloodline-floor-'+stage+'.png'});
         const click=async key=>{
             const {x,y}=await page.evaluate(key=>qa.mousePos(qa[key].tile),key);

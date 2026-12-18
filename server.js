@@ -10,6 +10,7 @@ const protocolReady = import('./protocol/messages.js');
 const flagRulesReady = import('./rules/diplomacy.js');
 const campRulesReady = import('./rules/camps.js');
 const cultureRulesReady = import('./rules/cultures.js');
+const privateFloatRulesReady=import('./rules/concealmentVisibility.js');
 const { createPlayerProfileStore, normalizeProfile } = require('./server/playerProfileStore.js');
 const { AI_DRIVER_ROLE, isValidAiDifficulty, aiSlotCount, humanCapacity, isRoomFull, firstFreeRole, takenRoles } = require('./server/roomAi.js');
 
@@ -454,8 +455,7 @@ const PLAYER_FACTION_COLORS = new Set(['red', 'orange', 'yellow', 'green', 'cyan
 const DEFAULT_ROLE_COLORS = { player1: 'red', player2: 'blue', player3: 'green' };
 const STANDARD_FLAG_EMOJIS = new Set(['⚜️', '🦅', '🦁', '🐺', '🐉', '⚔️', '🛡️', '👑', '☀️', '🌙', '🔥', '🌿', '⚓', '🔆', '⚖️']);
 const DEFAULT_ROLE_FLAG_EMOJIS = { player1: '⚜️', player2: '🛡️', player3: '🦅' };
-const STANDARD_MAP_IDS = new Set(['crown-ring', 'uncharted-passage', 'river-valley']);
-const TWO_PLAYER_ONLY_MAP_IDS = new Set(['river-valley']);
+const STANDARD_MAP_IDS = new Set(['crown-ring', 'uncharted-passage']);
 
 function rollNetworkTurnOrder(roles) {
     const histories = Object.fromEntries(roles.map(role => [role, []]));
@@ -744,10 +744,7 @@ async function handleMessage(ws, rawData) {
             const doubleCommanderMode = msg.doubleCommanderMode || false;
             const { normalizeFactionRuleMode } = await cultureRulesReady;
             const factionRuleMode = normalizeFactionRuleMode(msg.factionRuleMode);
-            const requestedMapId = STANDARD_MAP_IDS.has(msg.standardMapId) ? msg.standardMapId : 'crown-ring';
-            const standardMapId = (maxPlayers === 3 && TWO_PLAYER_ONLY_MAP_IDS.has(requestedMapId))
-                ? 'crown-ring'
-                : requestedMapId;
+            const standardMapId = STANDARD_MAP_IDS.has(msg.standardMapId) ? msg.standardMapId : 'crown-ring';
             const room = {
                 id: roomId,
                 players: new Map(),
@@ -1115,6 +1112,7 @@ async function handleMessage(ws, rawData) {
         case 'action': {
             const room = ws._room;
             if (!room || !room.gameStarted) break;
+            const {createPrivateFloatFilter}=await privateFloatRulesReady;
             const validation = protocol.validateActionMessage(msg);
             if (!validation.ok) {
                 sendAuthoritativeSnapshot(ws, room, validation.reason);
@@ -1191,9 +1189,12 @@ async function handleMessage(ws, rawData) {
                 originRole: senderRole
             };
             sendJson(ws, { type: 'actionAccepted', revision: authority.revision });
-            for (const [playerWs] of room.players) {
+            const filterFloats=createPrivateFloatFilter(canonicalAction.effects,authority.state,canonicalAction.actionType);
+            for (const [playerWs, playerInfo] of room.players) {
                 if (playerWs !== ws && playerWs.readyState === WebSocket.OPEN) {
-                    sendJson(playerWs, canonicalAction);
+                    const recipient=protocol.roleToCampKey(playerInfo.role,authority.state);
+                    const effects=filterFloats(recipient);
+                    sendJson(playerWs,effects===canonicalAction.effects?canonicalAction:{...canonicalAction,effects});
                 }
             }
             break;

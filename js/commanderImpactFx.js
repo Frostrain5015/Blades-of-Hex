@@ -12,6 +12,8 @@ const palettes = {
     smite: { gold: '255,197,62', core: '255,248,198', edge: '255,146,36' },
     pursuit: { gold: '255,171,81', core: '255,237,190', edge: '255,112,58' },
     qixue: { gold: '223,49,75', core: '255,170,154', edge: '198,31,66' },
+    decree: { gold: '255,217,102', core: '255,246,205', edge: '224,160,46' },
+    orbitalAuthorization: { gold:'98,210,251', core:'223,252,255', edge:'45,119,240' },
     regent: { gold: '195,94,255', core: '243,206,255', edge: '144,37,255' }
 };
 const cap = x => Math.max(0, Math.min(1, x));
@@ -21,10 +23,12 @@ const hash = n => { const v = Math.sin(n * 25.13 + 41.7) * 54974.157; return v -
 const col = (v, a) => 'rgba(' + v + ',' + cap(a) + ')';
 // Intakes stay near the badge, unlike the arena-wide Varo charge.
 const intake = {
-    smite: { reach: 87, curve: .82, wave: .39, y: .77, ring: .6 },
-    pursuit: { reach: 75, curve: -.62, wave: .32, y: .72, ring: .52 },
-    qixue: { reach: 81, curve: 1.19, wave: .43, y: .67, ring: .50 },
-    regent: { reach: 94, curve: 1.11, wave: .40, y: .72, ring: .63 }
+    smite: { reach: 87, curve: .82, wave: .39, ring: .6 },
+    pursuit: { reach: 75, curve: -.62, wave: .32, ring: .52 },
+    qixue: { reach: 81, curve: 1.19, wave: .43, ring: .50 },
+    decree: { reach: 81, curve: .77, wave: .41, ring: .61 },
+    orbitalAuthorization: { reach:86, curve:.72, wave:.43, ring:.60 },
+    regent: { reach: 94, curve: 1.11, wave: .40, ring: .63 }
 };
 const tau = Math.PI * 2;
 const motes = Array.from({length: 27}, (_, i) => ({
@@ -45,7 +49,10 @@ function add(kind, phase, spec) {
     const gatherMs = windupMs - holdMs;
     const duration = phase === 'windup' ? windupMs + 30
         : kind === 'smite' ? 355 : kind === 'pursuit' ? windupMs + 276 : COMMANDER_CONTACT_HOLD_MS;
+    const title = { pursuit: '乘胜', qixue: '泣血', smite: spec.charged ? '至圣斩·誓约' : '至圣斩',
+        decree: '真王敕令', orbitalAuthorization:'天基打击', regent: spec.abilityName || '' }[kind];
     const mark = { ...spec, kind, phase, at, duration, windupMs, gatherMs, holdMs,
+        title: phase === 'windup' ? title : '',
         impactAt: phase === 'contact' ? at : at + windupMs };
     marks.push(mark);
     if (marks.length > MAX_BEATS) marks.shift();
@@ -59,6 +66,15 @@ function add(kind, phase, spec) {
 export const presentCommanderWindup = (kind, spec) => add(kind,'windup',spec);
 export const presentCommanderContact = (kind, spec) => add(kind,'contact',spec);
 export function clearCommanderImpact() { marks.length = 0; }
+
+export function getCommanderWindupEnd(now = performance.now()) {
+    let end = now;
+    for (const mark of marks) {
+        if (mark.phase === 'windup' && !mark.signal?.aborted && mark.at <= now && mark.impactAt > end)
+            end = mark.impactAt;
+    }
+    return end;
+}
 
 export function getCommanderBadgeScale(unitId, now, still) {
     if (still || unitId == null) return null;
@@ -80,8 +96,8 @@ function halo(ctx,x,y,r,color,alpha) {
     grad.addColorStop(.63,col(color,alpha*.11)); grad.addColorStop(1,col(color,0));
     ctx.fillStyle=grad; disk(ctx,x,y,r);
 }
-function arc(ctx,x,y,r,angle,width,color,squash=.60,length=1.62) {
-    ctx.beginPath(); ctx.ellipse(x,y,r,r*squash,0,angle,angle+length);
+function chargeArc(ctx,x,y,r,angle,width,color,length) {
+    ctx.beginPath(); ctx.arc(x,y,r,angle,angle+length);
     ctx.strokeStyle=color; ctx.lineWidth=width; ctx.stroke();
 }
 function pointPath(ctx, pts, end=pts.length-1, tail=0) {
@@ -98,18 +114,60 @@ function focus(ctx, marks, now, still) {
     layer.setTransform(1,0,0,1,0,0);layer.clearRect(0,0,w,h);
     const greatest = Math.max(...marks.map(m => {
         const t = now-m.at;
-        return cap(t/70)*fade(m.windupMs-(m.holdMs ? 0 : 108),m.windupMs+30,t)*(m.kind==='pursuit'? .69 : 1);
+        const intensity = m.title ? .47 : m.kind==='pursuit' ? .26 : .38;
+        return cap(t/70)*fade(m.windupMs-(m.holdMs ? 0 : 108),m.windupMs+30,t)*intensity;
     }));
-    layer.fillStyle='rgba(13,8,20,'+(still?.19:.38)*greatest+')';
+    layer.fillStyle='rgba(13,8,20,'+(still?.5:1)*greatest+')';
     layer.fillRect(0,0,w,h); layer.globalCompositeOperation='destination-out';
     layer.setTransform(mat.a*.42,mat.b*.42,mat.c*.42,mat.d*.42,mat.e*.42,mat.f*.42);
-    for(const m of marks) for(const [x,y,r] of [[m.sourceX,m.sourceY,intake[m.kind].reach+9],[m.x,m.y,53]]) {
-        const grad=layer.createRadialGradient(x,y-7,r*.37,x,y-7,r);
+    const uncover=(x,y,r,alpha=1)=>{
+        layer.globalAlpha=alpha;
+        const grad=layer.createRadialGradient(x,y,r*.37,x,y,r);
         grad.addColorStop(0,'#fff');grad.addColorStop(.23,'#fff');grad.addColorStop(1,'#ffffff00');
-        layer.fillStyle=grad;disk(layer,x,y-7,r);
+        layer.fillStyle=grad;disk(layer,x,y,r);
+    };
+    for(const m of marks) {
+        uncover(m.sourceX,m.sourceY-7,intake[m.kind].reach+9);
+        if(m.title)uncover(m.sourceX,m.pennantTop+21,46);
+        // Hold attention on the portrait as the lettering settles. Lift the
+        // target gradually as it leaves (healing / impact becomes the focus).
+        const reveal=m.title ? .08+.92*slow((now-m.at-m.windupMs*.56)/(m.windupMs*.44)) : 1;
+        uncover(m.x,m.y-7,53,reveal);
     }
-    layer.globalCompositeOperation='source-over';
+    layer.globalAlpha=1;layer.globalCompositeOperation='source-over';
     ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.drawImage(mask,0,0,canvas.width,canvas.height);ctx.restore();
+}
+// A local inscription, never a new HUD element. Project the caster onto the board
+// surface first: zooming out should shrink the army, not make its cast unreadable.
+function drawCastTitle(ctx,m,t,still) {
+    const p=t/m.windupMs;
+    if (p<=.045 || p>=1) return;
+    const mat=ctx.getTransform(), c=ctx.canvas, px=c.clientWidth ? c.width/c.clientWidth : 1;
+    const w=c.width/px,h=c.height/px,zoom=Math.hypot(mat.a,mat.b)/px;
+    const project=(x,y)=>[(mat.a*x+mat.c*y+mat.e)/px,(mat.b*x+mat.d*y+mat.f)/px];
+    const [cx,top]=project(m.sourceX,m.pennantTop);
+    const [,cy]=project(m.sourceX,m.sourceY);
+    if(cx<0 || cx>w || cy<0 || top>h || w<120 || h<90)return;
+    const enter=slow((p-.045)/.255), exit=cap((p-.753)/.247)**2.3;
+    const alpha=cap((p-.045)/.10)*fade(.91,1,p);
+    const size=Math.min(34,Math.max(24,26*zoom)), rgb=palettes[m.kind];
+    ctx.save();ctx.setTransform(px,0,0,px,0,0);ctx.globalCompositeOperation='source-over';
+    const face='"Noto Serif SC","Noto Serif CJK SC","Source Han Serif SC","Songti SC",SimSun,serif';
+    ctx.font='800 '+size+'px '+face;
+    ctx.letterSpacing=Math.round(size*.12)+'px';
+    ctx.textAlign='center';ctx.textBaseline='bottom';
+    const width=ctx.measureText(m.title).width;
+    const fit=2*(Math.min(cx,w-cx)-5)/width, fontSize=Math.max(19,size*Math.min(1,fit));
+    if(fontSize!==size){ ctx.font='800 '+fontSize+'px '+face;ctx.letterSpacing=Math.round(fontSize*.12)+'px'; }
+    // Pure typography. Travel is horizontal, with a completely still beat
+    // over the portrait; only vertical viewport clipping may lift the line.
+    const edge=width/2+16;
+    const x=still ? cx : cx*enter-edge*(1-enter)+exit*(w+edge-cx);
+    const y=Math.max(fontSize+3,top-7);
+    ctx.globalAlpha=alpha;
+    ctx.shadowColor='rgba(12,6,16,.98)';ctx.shadowOffsetY=1.5*px;ctx.shadowBlur=4*px;
+    ctx.fillStyle=col(rgb.core,1);ctx.fillText(m.title,x,y);
+    ctx.restore();
 }
 function drawIntake(ctx,m,t,still) {
     const style=intake[m.kind], rgb=palettes[m.kind], p=cap(t/m.gatherMs);
@@ -124,15 +182,15 @@ function drawIntake(ctx,m,t,still) {
     halo(ctx,x,y-3,25+9*slow(p),rgb.core,power*(still?.21:.31));
     for(let i=0;i<3;i++){
         const r=25+(1-p)*(10+i*5)+i*3, a=aim+turn+i*tau/3;
-        arc(ctx,x,y,r,a,2.3,col(rgb.gold,power*style.ring),.65,1.58);
-        arc(ctx,x,y,r,a+.34,1.5,col(rgb.core,power*.82),.65,.61);
+        chargeArc(ctx,x,y,r,a,2.3,col(rgb.gold,power*style.ring),1.58);
+        chargeArc(ctx,x,y,r,a+.34,1.5,col(rgb.core,power*.82),.61);
     }
     if (m.holdMs && p>=.8) {
         // A small steady core is left when the strands have all arrived.
         // No extra pulse or expanding ring: the stillness is the cue.
         const seal=slow((p-.8)/.2)*power;
         halo(ctx,x,y-5,25,rgb.core,.64*seal);
-        arc(ctx,x,y,21,aim-.71,2.25,col(rgb.core,seal*.86),.66,1.37);
+        chargeArc(ctx,x,y,21,aim-.71,2.25,col(rgb.core,seal*.86),1.37);
     }
     if(still || p>=1)return;
     for(let i=0;i<motes.length;i++){
@@ -146,12 +204,12 @@ function drawIntake(ctx,m,t,still) {
         const mid=mote.angle+aim*.27+style.curve*cap(flow-.10);
         const tail=base-(base-final)*cap(flow-.23);
         const r=base-(base-final)*flow;
-        const px=x+Math.cos(a)*r,py=y+Math.sin(a)*r*style.y;
+        const px=x+Math.cos(a)*r,py=y+Math.sin(a)*r;
         const tt=mote.angle+aim*.27+style.curve*cap(flow-.23);
         const opacity=power*slow(progress/.16)*fade(.78,1,progress);
         const wide=1.45+mote.weight*.8;
-        ctx.beginPath();ctx.moveTo(x+Math.cos(tt)*tail,y+Math.sin(tt)*tail*style.y);
-        ctx.quadraticCurveTo(x+Math.cos(mid)*(r+tail)*.5,y+Math.sin(mid)*(r+tail)*.5*style.y,px,py);
+        ctx.beginPath();ctx.moveTo(x+Math.cos(tt)*tail,y+Math.sin(tt)*tail);
+        ctx.quadraticCurveTo(x+Math.cos(mid)*(r+tail)*.5,y+Math.sin(mid)*(r+tail)*.5,px,py);
         ctx.strokeStyle=col(rgb.edge,opacity*.45);ctx.lineWidth=wide+3.1;ctx.stroke();
         ctx.strokeStyle=col(rgb.gold,opacity*.86);ctx.lineWidth=wide;ctx.stroke();
         ctx.fillStyle=col(rgb.core,opacity*.91);disk(ctx,px,py,wide*.73);
@@ -159,14 +217,17 @@ function drawIntake(ctx,m,t,still) {
     const closing=slow((p-.68)/.26)*power;
     if(closing>0){
         halo(ctx,x,y-4,26,rgb.core,closing*.42);
-        arc(ctx,x,y,27-5*closing,aim-.87,2.2,col(rgb.core,closing*.78),.66,1.29);
+        chargeArc(ctx,x,y,27-5*closing,aim-.87,2.2,col(rgb.core,closing*.78),1.29);
     }
 }
 function blast(ctx,m,t,rgb,still) {
     const x=m.x,y=m.y+yBase,p=cap(t/270), a=fade(22,270,t);
     if(a<=0) return;
     halo(ctx,x,y,62,rgb.gold,a*(1-p)*.62);
-    arc(ctx,x,y,13+42*slow(p),0,3*fade(20,200,t)+.7,col(rgb.gold,a*.63),.57,Math.PI*2);
+    // The impact burst sits on the ground; only the badge-level charge is round.
+    const radius=13+42*slow(p);
+    ctx.beginPath();ctx.ellipse(x,y,radius,radius*.57,0,0,tau);
+    ctx.strokeStyle=col(rgb.gold,a*.63);ctx.lineWidth=3*fade(20,200,t)+.7;ctx.stroke();
     if(still)return;
     for(let i=0;i<24;i++){
         const angle=hash(i+73)*Math.PI*2, r=8+hash(i+3)*65*slow(p);
@@ -219,13 +280,15 @@ function drawPursuit(ctx,m,t,still) {
 
 export function drawCommanderImpacts(ctx,now,still=false,sourcePosition) {
     if(!marks.length)return;
-    for(let i=marks.length-1;i>=0;i--)if(now>marks[i].at+marks[i].duration)marks.splice(i,1);
+    for(let i=marks.length-1;i>=0;i--)if(marks[i].signal?.aborted || now>marks[i].at+marks[i].duration)marks.splice(i,1);
     const active=marks.filter(m=>now>=m.at);
     const drawingIntake=active.filter(m=>m.windupMs && now-m.at<m.windupMs+24);
     for (const m of drawingIntake) {
         const live=sourcePosition?.(m.sourceUnit);
         m.sourceX=live?.x ?? m.fromX;
         m.sourceY=live?.y ?? m.fromY;
+        m.pennantTop=live?.pennantTop ?? m.sourceY-69;
+        m.titleVisible=live?.titleVisible !== false;
     }
     focus(ctx,drawingIntake,now,still || drawingIntake.every(m=>m.still));
     for(const m of active) {
@@ -235,4 +298,6 @@ export function drawCommanderImpacts(ctx,now,still=false,sourcePosition) {
         else if(m.phase==='contact' && m.kind==='pursuit')drawPursuit(ctx,m,t,still);
         ctx.restore();
     }
+    const lead=drawingIntake.findLast(m=>m.title && m.titleVisible);
+    if(lead)drawCastTitle(ctx,lead,now-lead.at,still || lead.still);
 }

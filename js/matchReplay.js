@@ -17,6 +17,7 @@ import {
 } from '../rules/diplomacy.js';
 import { isWaterSurface } from '../rules/surfaces.js';
 import { normalizeFactionRuleMode } from '../rules/cultures.js';
+import { MAGIC_DAMAGE } from '../rules/damageTypes.js';
 import { getStandardMap } from '../rules/standardMaps.js';
 import { applyHistoricalNeutralAppearance } from '../rules/historicalNeutral.js';
 import { syncCityHpMirrors } from '../rules/citySiege.js';
@@ -95,12 +96,13 @@ function createReplayUnit(u, tile, state, UnitClass) {
     unit._smiteCharged = u.smiteCharged === true;
     unit._healingAura = Number(u.healingAura || 0);
     unit.fireSea = Number(u.fireSea || 0);
-    if (Number(u.poisonTurns || 0) > 0) unit._poison = { turns: Number(u.poisonTurns) };
+    if (Number(u.poisonTurns || 0) > 0) unit._poison = { remainingTicks: Number(u.poisonTurns) };
     if (u.followsCity) unit._followsCity = { ...u.followsCity };
     if (u.guerrillaHiddenThroughRound !== undefined) unit._guerrillaHiddenThroughRound = u.guerrillaHiddenThroughRound;
     if (Number.isFinite(u.banzaiReadyRound)) unit._banzaiReadyRound = u.banzaiReadyRound;
     if (Number.isFinite(u.guerrillaReadyRound)) unit._guerrillaReadyRound = u.guerrillaReadyRound;
     if (u.constructionScaffold) unit._constructionScaffold = { ...u.constructionScaffold };
+    unit._fortificationReadyRound = u.fortificationReadyRound ?? null;
     return unit;
 }
 
@@ -353,6 +355,7 @@ export function buildReplayInitialState(log, state, deps) {
                 tile.installation = {
                     type: site.installation,
                     status: site.installationStatus || 'ready',
+                    operationalFromRound: site.installationOperationalFromRound ?? null,
                     campKey: site.campKey || null,
                     airCommandReadyRound: {}
                 };
@@ -609,13 +612,14 @@ function applyChangesBucket(changes, step, state, deps, preUnits, impactDelay, f
         if (c.smiteCharged) unit._smiteCharged = !!c.smiteCharged.after;
         if (c.healingAura) unit._healingAura = Number(c.healingAura.after || 0);
         if (c.fireSea) unit.fireSea = Number(c.fireSea.after || 0);
-        if (c.poisonTurns) unit._poison = c.poisonTurns.after > 0 ? { turns: c.poisonTurns.after } : null;
+        if (c.poisonTurns) unit._poison = c.poisonTurns.after > 0 ? { remainingTicks: c.poisonTurns.after } : null;
         if (c.isNewRecruit) unit.isNewRecruit = !!c.isNewRecruit.after;
         if (c.displaySpeed) unit.displaySpeed = Number(c.displaySpeed.after || unit.displaySpeed);
         if (c.guerrillaHiddenThroughRound) unit._guerrillaHiddenThroughRound = c.guerrillaHiddenThroughRound.after ?? null;
         if (c.banzaiReadyRound) unit._banzaiReadyRound = Number(c.banzaiReadyRound.after || 0);
         if (c.guerrillaReadyRound) unit._guerrillaReadyRound = Number(c.guerrillaReadyRound.after || 0);
         if (c.constructionScaffold) unit._constructionScaffold = c.constructionScaffold.after ? { ...c.constructionScaffold.after } : null;
+        if (c.fortificationReadyRound) unit._fortificationReadyRound = c.fortificationReadyRound.after ?? null;
     }
 
     const deathGhostMs = impactDelay > 0
@@ -669,11 +673,12 @@ function applyChangesBucket(changes, step, state, deps, preUnits, impactDelay, f
                 : null;
             invalidateBoard?.();
         }
-        if (c.installation || c.installationStatus) {
+        if (c.installation || c.installationStatus || c.installationOperationalFromRound) {
             const nextType = c.installation ? c.installation.after : tile.installation?.type;
             const nextStatus = c.installationStatus ? c.installationStatus.after : (tile.installation?.status || 'ready');
             tile.installation = nextType
-                ? { ...(tile.installation || {}), type: nextType, status: nextStatus, campKey: campToKey(tile.camp) }
+                ? { ...(tile.installation || {}), type: nextType, status: nextStatus, campKey: campToKey(tile.camp),
+                    ...(c.installationOperationalFromRound && {operationalFromRound:c.installationOperationalFromRound.after}) }
                 : null;
         }
     }
@@ -684,7 +689,8 @@ function applyChangesBucket(changes, step, state, deps, preUnits, impactDelay, f
         const next = fc.after;
         tile.fortification = next?.type || null;
         tile.fieldFortification = next?.type
-            ? { type: next.type, campKey: next.campKey || null, ownerKnown: next.ownerKnown === true }
+            ? { type: next.type, campKey: next.campKey || null, ownerKnown: next.ownerKnown === true,
+                operationalFromRound: next.operationalFromRound ?? null }
             : null;
         tile._minePlanted = !!next?.mine;
         tile._mineCampKey = next?.mineCampKey || null;
@@ -883,15 +889,21 @@ function buildEnrichedPayload(step, state, preUnits, fxMeta, impactDelay) {
     }
 
     const recordedFloats = step.outcome?.floatTexts;
+    const wasLegacyFireSeaTick = (q,r,value) => (p.fireSeaTicks || []).some(t =>
+        t.q === q && t.r === r && (t.resolvedDamage ?? t.dmg) === value);
     if (Array.isArray(recordedFloats) && recordedFloats.length > 0) {
         const hasHeavyCannon = p.attackerType === 'fr_heavy_cannon' || p.counterType === 'fr_heavy_cannon' || p.heavyCannonVolleys?.length;
         const oldImpactMs = LEGACY_HEAVY_CANNON_IMPACT_MS + (p.cardId === 'forceMarch' ? CARD_PRESENTATION_MS : 0);
         p.floatTexts = recordedFloats.map(ft => ({
             ...ft,
+            ...(!ft.damageType && (ft.kind === 'damage' || !ft.kind) && !ft.text && wasLegacyFireSeaTick(ft.q,ft.r,ft.value)
+                ? {damageType:MAGIC_DAMAGE} : {}),
+            ...(Number.isFinite(ft.x) && Number.isFinite(ft.y)
+                ? {} : resolveCoordXY(state, ft.q, ft.r, p.x, p.y)),
             ...(hasHeavyCannon && Math.round(ft.delayMs) === oldImpactMs
                 ? { delayMs: ft.delayMs + HEAVY_CANNON_IMPACT_MS - LEGACY_HEAVY_CANNON_IMPACT_MS } : {}),
             timeLeft: Number.isFinite(ft.timeLeft) ? ft.timeLeft : (ft.kind === 'damage' || !ft.kind ? 900 : 1000)
-        }));
+        })).filter(ft=>Number.isFinite(ft.x) && Number.isFinite(ft.y));
     } else {
         const synthesized = [];
         const emittedUnitIds = new Set();
@@ -914,6 +926,8 @@ function buildEnrichedPayload(step, state, preUnits, fxMeta, impactDelay) {
             const counterDelay = isCounterTarget
                 ? (p.counterType === 'ru_katyusha' ? 750 : p.counterType === 'fr_heavy_cannon' ? HEAVY_CANNON_IMPACT_MS : p.counterType === 'us_marine' ? 260 : impactDelay)
                 : impactDelay;
+            const magic = hd.delta < 0 && ((p.cardId === 'lightning' && p.q === hd.q && p.r === hd.r)
+                || wasLegacyFireSeaTick(hd.q,hd.r,Math.abs(hd.delta)));
             pushFloat({
                 kind: hd.delta > 0 ? 'heal' : 'damage',
                 x: hd.x,
@@ -921,7 +935,7 @@ function buildEnrichedPayload(step, state, preUnits, fxMeta, impactDelay) {
                 q: hd.q,
                 r: hd.r,
                 value: Math.round(Math.abs(hd.delta)),
-                isCrit: isCounterTarget ? Boolean(p.counterIsCrit) : Boolean(p.isCrit || p.attackIsCrit),
+                ...(magic ? {damageType:MAGIC_DAMAGE} : {isCrit: isCounterTarget ? Boolean(p.counterIsCrit) : Boolean(p.isCrit || p.attackIsCrit)}),
                 ...(counterDelay > 0 ? { delayMs: counterDelay } : {})
             });
         }
@@ -982,7 +996,8 @@ function buildEnrichedPayload(step, state, preUnits, fxMeta, impactDelay) {
                     r: removed?.r ?? pre?.r,
                     value: Math.round(dmgVal),
                     isCrit: crit,
-                    isTrueDmg: trueDmg,
+                    ...(trueDmg || wasLegacyFireSeaTick(removed?.q ?? pre?.q,removed?.r ?? pre?.r,dmgVal)
+                        ? {damageType:MAGIC_DAMAGE} : {}),
                     ...(dMs > 0 ? { delayMs: dMs } : {})
                 });
             }
@@ -1027,7 +1042,7 @@ function buildEnrichedPayload(step, state, preUnits, fxMeta, impactDelay) {
                 q: p.q,
                 r: p.r,
                 value: Math.round(p.smiteDmg),
-                isTrueDmg: true,
+                damageType: MAGIC_DAMAGE,
                 delayMs: impactDelay + 120
             });
         }

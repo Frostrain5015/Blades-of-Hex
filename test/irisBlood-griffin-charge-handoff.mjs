@@ -21,6 +21,7 @@ try {
             const gl=await import('/js/gameLogic.js');
             const {on}=await import('/js/eventBus.js');
             const {drawFxLayer}=await import('/js/fxRegistry.js');
+            const {getCityPoolTile}=await import('/rules/citySiege.js');
             const {campaignProtected,damageCampaignStructure,withCampaignCombatAction}
                 =await import('/rules/campaignCombat.js');
             const gate=s._griffinGate,{crown,guard}=s.factions;
@@ -70,7 +71,9 @@ try {
                 drawFxLayer('ground',ctx,performance.now());
                 return wideIntakes;
             };
-            window.handoff={s,gate,liveState,rounds,cuts,flights,breach,intake,
+            const wardRows=(text)=>(s._pendingFloatTexts||[]).filter(f=>f.text===text&&f.kind==='shield'&&f.value===0);
+            const occupy=centre=>s.tiles.filter(t=>t.unit?.hp>0&&getCityPoolTile(t,s.tileMap)===centre);
+            window.handoff={s,gate,liveState,rounds,cuts,flights,breach,intake,wardRows,occupy,
                 firstDefeat:()=>gate.boss.applyDamage(gate.boss.hp,{source:'true',sourceCampKey:'crown'}),
                 takeGate:()=>gl.updateDistrictColor(outwork,crown),
                 end:()=>{void gl.endTurn({skipConfirmation:true});}};
@@ -84,7 +87,17 @@ try {
                 return gate.round===n&&s.currentCamp===s.factions.crown&&!s._campaignSequence;
             },round);
         };
-        await page.evaluate(()=>handoff.breach());
+        const shatter=await page.evaluate(()=>{
+            const {gate,wardRows,occupy,breach}=handoff;
+            const expected=occupy(gate.sites.outwork).map(({q,r})=>q+','+r).sort();
+            const offset=wardRows('护盾失效').length;
+            breach();
+            const actual=wardRows('护盾失效').slice(offset);
+            return {expected,actual:actual.map(({q,r})=>q+','+r).sort(),
+                stagger:actual.every((f,i)=>i===0||f.delayMs>actual[i-1].delayMs)};
+        });
+        assert.ok(shatter.expected.length>1 && shatter.stagger);
+        assert.deepEqual(shatter.actual,shatter.expected,'phase-one barracks stays protected');
         await idle();
         await turn(2);
         await turn(3);
@@ -107,6 +120,8 @@ try {
             assert.deepEqual([(await snap()).inner,(await snap()).closed],[false,false]);
         }
         await turn(4);
+        assert.ok(await page.evaluate(()=>handoff.wardRows('护盾').filter(f=>f.delayMs>=650).length>=2),
+            'recast reports the newly covered occupants in the tower-scan window');
         const first=await page.evaluate(()=>{
             const {rounds,cuts,flights,liveState}=handoff;
             return {petra:rounds.find(e=>e.round===3&&e.camp==='petra'),

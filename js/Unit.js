@@ -1,7 +1,11 @@
+import { getAttackReadyEffects } from '../rules/attackReadyEffects.js';
 import { getStrafeMissingHpAttack } from '../rules/strafe.js';
-import { applyWatcherDefense, WATCHER_MOVEMENT_REDUCTION, campaignDodgesAttack, campaignProtected } from '../rules/campaignCombat.js';
+import { applyWatcherDefense, WATCHER_MOVEMENT_REDUCTION, campaignBlocksAttack, campaignProtected } from '../rules/campaignCombat.js';
+import { presentCampaignWardBlock } from './wardBlockPresentation.js';
+import { resultDamageType } from '../rules/damageTypes.js';
+import { isDefenseBuildingOperational, isFieldFortificationOperational } from '../rules/fortificationReadiness.js';
 import { presentCombatDodge } from './dodgePresentation.js';
-import { hasIrisBloodline, rollIrisBloodlineDamage } from '../rules/irisBloodline.js';
+import { hasIrisBloodline, rollIrisBloodlineDodge } from '../rules/irisBloodline.js';
 import { getIrisNavalMedalBonus, getIrisArtillerySiegeBonus, getIrisAirDamageBonus } from '../rules/irisBloodMedals.js';
 import { CAMP, campToKey } from '../rules/camps.js';
 import {
@@ -9,6 +13,7 @@ import {
     COUNTER_RELATION,
     chooseDefaultSpecialization,
     getSpecializationAbilityValue,
+    getSpecialization,
     getMachineGunDamageBonus,
     getAttackRangeCap,
     getMinimumAttackRange,
@@ -45,6 +50,7 @@ import {
     COLONEL_ANTI_AIR_PIERCE,
     getMountedCommanderAirAttackBonus
 } from '../rules/airCommands.js';
+import { presentBloodRageHpChange, readBloodRageHpChanges } from './bloodRageFeedback.js';
 import { areCommanderMechanicsSuppressed, canUnitOccupyTile, getTransportBaseDefense, getUnitCombatRange, getUnitMovementDomain, isBoardWallBetween, isEmbarkableLandUnit, TRANSPORT_RULES, TRANSPORT_SPEED_CAP } from '../rules/movement.js';
 import { isWaterTile } from '../rules/surfaces.js';
 import { canUnitTargetUnit, getCrossDomainDamageBonus, getMarineAssaultDamageBonus, getRoyalEscortBonus, ROYAL_ESCORT_DODGE } from '../rules/naval.js';
@@ -68,7 +74,7 @@ import {
     resolveEagleDamageCreditCampKey,
     resolveEagleDamageTakenCampKey
 } from '../rules/eagle.js';
-import { enqueueFloatText, adjustLatestDamageText, isFloatTextCaptureSuppressed } from './floatTexts.js';
+import { enqueueFloatText, enqueueResultFloatText, adjustLatestDamageText, isFloatTextCaptureSuppressed } from './floatTexts.js';
 import { resolveAiDifficultyProfile } from '../ai/difficulty.js';
 
 // 延迟引用，由游戏逻辑设置(避免循环依赖)
@@ -118,9 +124,11 @@ function _triggerFrenchFreeResistance(victim, state) {
         const nb = state.tileMap.get(`${victim.tile.q + dq},${victim.tile.r + dr}`);
         const ally = nb?.unit;
         if (!ally || ally.hp <= 0 || !isFriendly(state, ally.camp, victim.camp)) continue;
+        const shieldBefore = ally.activeShield;
         ally._freeResistanceUntilTurn = getFreeResistanceTurnDeadline(state, ally.camp);
         ally._freeResistanceShield = FREE_RESISTANCE_EFFECT.shield;
-        affected.push({ q: ally.tile.q, r: ally.tile.r, x: ally.tile.x, y: ally.tile.y });
+        affected.push({ q: ally.tile.q, r: ally.tile.r, x: ally.tile.x, y: ally.tile.y,
+            shieldBefore, shieldAfter: ally.activeShield });
     }
     if (affected.length) {
         readyRounds[key] = round + FREE_RESISTANCE_EFFECT.cooldownRounds;
@@ -350,16 +358,7 @@ export class Unit {
             });
         }
 
-        if (this._berserkerQixue) {
-            const balance = COMMANDER_CONFIG.berserker.balance;
-            const stacks = Math.min(balance.maxStacks, Math.floor(((this.maxHp - this.hp) / this.maxHp) / balance.hpLossPerStackPct));
-            effects.push({
-                label: '泣血',
-                desc: COMMANDER_CONFIG.berserker.definition.activeSkill.desc,
-                color: '#d63c3c',
-                status: '当前生效 攻击力提高' + Math.round(stacks * balance.statBonusPerStackPct * 100) + '%，防御力提高' + Math.round(stacks * balance.statBonusPerStackPct * 100) + '%'
-            });
-        }
+        if (this._berserkerQixue || this._smiteReady) effects.push(...getAttackReadyEffects(this));
 
         const aureliaOathRemaining = getAureliaOathRemainingRounds(this, gameState);
         if (aureliaOathRemaining > 0) {
@@ -484,7 +483,7 @@ export class Unit {
         return true;
     }
 
-    chooseSpecialization(specializationKey, fromUI = false) {
+    chooseSpecialization(specializationKey, fromUI = false, {silent = false} = {}) {
         if (this._rankLocked || this._rank < 1 || this.specializationKey) return false;
         if (!isValidSpecialization(this.type, specializationKey)) return false;
         // 防守：人类阵营单位只能经玩家显式点击的 UI 路径晋级专精（联机中玩家席位一律视为人类），
@@ -497,6 +496,12 @@ export class Unit {
         if (!fromUI && !_allowAutoSpecialization(this) && !(_gameState?.aiActing && this.camp === _gameState.currentCamp)) return false;
         this.specializationKey = specializationKey;
         this._rebuildRankProfile();
+        if (!silent && this.tile && _gameState) {
+            const {x,y,q,r}=this.tile;
+            enqueueResultFloatText({
+                result:'specialization', name:getSpecialization(this.type,this.specializationKey)?.name,x,y,q,r
+            },{gs:_gameState});
+        }
         emit('match:unitSpecialized', {
             unit: this,
             unitId: this.id,
@@ -771,7 +776,8 @@ export class Unit {
         let defSum = transportedDefender ? getTransportBaseDefense(defender) : (TERRAIN_CONFIG[defender.tile?.terrain]?.defenseBonus || 0);
         // 工事定向减伤：战壕挡近战（步/骑）与炮击（炮/碉堡/舰炮）；高射机枪只挡空军。
         // 空军(isAirDamage，含无人机)不吃工事定向加成，改由下方防空层处理。
-        const fortification = isMechanicEnabled(_gameState, 'fortifications') && defender.tile.fortification ? FORTIFICATION_CONFIG[defender.tile.fortification] : null;
+        const fortification = isMechanicEnabled(_gameState,'fortifications') && defender.tile.fortification
+            && isFieldFortificationOperational(defender.tile.fieldFortification) ? FORTIFICATION_CONFIG[defender.tile.fortification] : null;
         if (!transportedDefender && fortification && !isAirDamage) {
             const isMeleeAtk = attackerBase === 'infantry' || attackerBase === 'cavalry';
             const isBombardmentAtk = attackerBase === 'archer' || attackerBase === 'mgNest' || attacker?.config?.movementDomain === 'naval';
@@ -849,22 +855,35 @@ export class Unit {
     }
 
     rollDodge(gs = _gameState) {
-        if (campaignDodgesAttack(gs, this.tile, this)) return true;
         const chance = getRoyalEscortBonus(this, gs) > 0 ? ROYAL_ESCORT_DODGE : 0;
         return chance > 0 && Boolean(gs?.rng) && gs.rng.next() < chance;
     }
 
-    _triggerDodge(gs = _gameState, delayMs = 0) {
-        const ward = campaignDodgesAttack(gs, this.tile, this);
-        const result = presentCombatDodge(gs, this.tile, delayMs, this.id, ward);
-        const source = ward ? '护盾' : '天佑女王';
+    _triggerDodge(gs = _gameState, delayMs = 0, { source = '天佑女王', durationMs } = {}) {
+        const result = presentCombatDodge(gs, this.tile, delayMs, this.id, durationMs);
         _logMessage?.(`${this.camp.name} ${this.config.name}触发【${source}】闪避了本次攻击！`);
         return result;
     }
 
+    tryIrisBloodlineDodge(gs, { impactDelayMs = 0, durationMs, ...attack } = {}) {
+        if (this.godMode || campaignProtected(gs, this.tile, this)
+            || !rollIrisBloodlineDodge(gs, this, attack)) return null;
+        return this._triggerDodge(gs, impactDelayMs, { source: '鸢尾血脉', durationMs });
+    }
+
     calculateDamage(targetUnit, textDelayMs = 0, options = {}) {
-        if (targetUnit?.rollDodge?.(_gameState)) return targetUnit._triggerDodge(_gameState, textDelayMs);
+        if (campaignBlocksAttack(_gameState, targetUnit?.tile, targetUnit)) {
+            return presentCampaignWardBlock(_gameState, targetUnit.tile, textDelayMs);
+        }
+        if (targetUnit?.rollDodge?.(_gameState)) {
+            return targetUnit._triggerDodge(_gameState, textDelayMs, {durationMs:options.dodgeDurationMs});
+        }
         const gs = _gameState;
+        const irisDodge = targetUnit?.tryIrisBloodlineDodge?.(gs, {
+            source: this.type === 'carrier' || this._isDrone ? 'air' : isRangedCombatAttack(this) ? 'ranged' : 'melee',
+            attacker: this, impactDelayMs: textDelayMs, durationMs:options.dodgeDurationMs
+        });
+        if (irisDodge) return irisDodge;
 
         if (this.type === 'carrier') {
             const colonelActive = this.commander === 'colonel' && !areCommanderMechanicsSuppressed(this);
@@ -905,7 +924,7 @@ export class Unit {
                     antiAirFlatPierce: colonelActive ? COLONEL_ANTI_AIR_PIERCE : 0
                 }
             );
-            this._pushDamageTextDelayed(gs, {
+            if (options.showDamageText !== false) this._pushDamageTextDelayed(gs, {
                 x: targetUnit.tile.x, y: targetUnit.tile.y, value: result.dmg, isCrit: result.isCrit,
                 isAirDamage: true, timeLeft: 900
             }, textDelayMs);
@@ -915,7 +934,7 @@ export class Unit {
         // 无人机机枪射击：走标准四大乘区，空军伤害（受防空减免），克制关系由 COUNTER_RELATION.drone 决定
         if (this._isDrone) {
             const result = this._resolveDamage(this, targetUnit, 1, 0, false, false, true);
-            enqueueFloatText({
+            if (options.showDamageText !== false) enqueueFloatText({
                 x: targetUnit.tile.x,
                 y: targetUnit.tile.y,
                 value: result.dmg,
@@ -985,10 +1004,10 @@ export class Unit {
         return result;
     }
 
-    calculateCounterDamage(attackerUnit, textDelayMs = 0, { showDamageText = true } = {}) {
+    calculateCounterDamage(attackerUnit, textDelayMs = 0, { showDamageText = true, dodgeDurationMs } = {}) {
         const gs = _gameState;
 
-        if (this.type === 'carrier' || attackerUnit?.type === 'carrier' || this.type === 'fr_heavy_cannon'
+        if (!isDefenseBuildingOperational(this) || this.type === 'carrier' || attackerUnit?.type === 'carrier' || this.type === 'fr_heavy_cannon'
             || this.counterAttackCount >= 1 || this._campaignNoCounter
             || (isMechanicEnabled(_gameState, 'morale') && this.morale === 0)) {
             return { dmg: 0, isCrit: false };
@@ -1018,7 +1037,15 @@ export class Unit {
             return { dmg: 0, isCrit: false };
         }
 
-        if (attackerUnit?.rollDodge?.(gs)) return attackerUnit._triggerDodge(gs, textDelayMs);
+        if (campaignBlocksAttack(gs, attackerUnit?.tile, attackerUnit)) {
+            return presentCampaignWardBlock(gs, attackerUnit.tile, textDelayMs);
+        }
+        if (attackerUnit?.rollDodge?.(gs)) return attackerUnit._triggerDodge(gs, textDelayMs, {durationMs:dodgeDurationMs});
+        const irisDodge = attackerUnit?.tryIrisBloodlineDodge?.(gs, {
+            source: counterIsRanged ? 'ranged' : 'melee', attacker:this,
+            impactDelayMs:textDelayMs, durationMs:dodgeDurationMs
+        });
+        if (irisDodge) return irisDodge;
         const result = this._resolveDamage(this, attackerUnit, COMBAT_BALANCE.float.counter.baseMultiplier, 0, true, false, this._isDrone);
         const counterReduction = attackerUnit.getSpecializationAbility?.('counterDamageReduction') || 0;
         if (counterReduction > 0) result.dmg *= 1 - counterReduction;
@@ -1046,24 +1073,13 @@ export class Unit {
     // source 来源标签决定结算规则：
     //   'melee'  近战攻击                          —— 吸收护盾；触发铁卫转移/圣骑士誓言
     //   'ranged' 远程攻击(炮兵/碉堡/空袭对策卡)    —— 同上
-    //   'true'   真实伤害(雷击/至圣斩/殉道自爆/灼烧) —— 绕过护盾和全部乘区；不触发铁卫转移/誓言
+    //   'true'   魔法伤害(雷击/至圣斩/毒发等) —— 绕过护盾和全部乘区；不触发铁卫转移/誓言
     // opts:
     //   attacker     击杀记功单位（缺省不计 killCount）
     //   skipAura     强制跳过铁卫转移/圣骑士誓言（不跳过阵营协同的致命救援）
     //   ignoreShield 覆写护盾规则（缺省由 source 决定）
     //   minHp        生命下限，伤害不致死（堕天使灼烧=1）
     // 返回 true 表示目标死亡
-    mitigateIrisBloodlineDamage(damage, options) {
-        const reduced = rollIrisBloodlineDamage(_gameState, this, damage, options);
-        if (reduced < damage && this.tile) {
-            const {x,y}=this.tile;
-            enqueueFloatText({kind:'shield',x,y,text:'闪避',value:0,timeLeft:680,
-                delayMs:options.impactDelayMs}, {gs:_gameState});
-            emit('fx:shieldBlock',{x,y,delayMs:options.impactDelayMs});
-        }
-        return reduced;
-    }
-
     applyDamage(dmg, opts = {}) {
         const {
             source = 'true',
@@ -1079,8 +1095,32 @@ export class Unit {
         const log = _logMessage;
         const oldHp = this.hp;
         const effectiveMinHp = Math.max(minHp, Number(this._campaignMinHp) || 0);
+        const rageFeedback=(unit,before,delayMs=Math.max(impactDelayMs,(unit._deferImpactFxUntil || 0)-performance.now()))=>
+            presentBloodRageHpChange(_gameState,unit,before,{delayMs,defer:opts.deferBloodRage});
+        // Optional presentation readback; the boolean death contract and HP
+        // accounting (including overkill truncation) are unchanged.
+        const damageResult = opts.damageResult;
+        if (damageResult) {
+            damageResult.amount = 0;
+            damageResult.dodged = false;
+            damageResult.damageType = resultDamageType(source,effect);
+        }
 
-        if (this.godMode || campaignProtected(_gameState,this.tile,this)) return false;
+        if (campaignProtected(_gameState,this.tile,this)) {
+            if (dmg > 0 && campaignBlocksAttack(_gameState,this.tile,this)) {
+                const delayMs = Math.max(impactDelayMs || 0,(this._deferImpactFxUntil || 0) - performance.now());
+                presentCampaignWardBlock(_gameState,this.tile,delayMs);
+            }
+            return false;
+        }
+        if (this.godMode) return false;
+        if (dmg > 0 && !opts.skipIrisBloodline && this.tryIrisBloodlineDodge(_gameState, {
+            source, attacker, sourceCampKey, durationMs:opts.dodgeDurationMs,
+            impactDelayMs:Math.max(impactDelayMs || 0, (this._deferImpactFxUntil || 0) - performance.now())
+        })) {
+            if (damageResult) damageResult.dodged = true;
+            return false;
+        }
 
         const linked = getKmtLinkedUnits(this, _gameState);
         if (linked.length && dmg > 0) {
@@ -1093,11 +1133,7 @@ export class Unit {
             emit('fx:kmtStrongholdImpact', event);
         }
 
-        // This is mitigation, not a full miss: wards have already short-circuited.
-        // Half the hit reaches the native shield and HP pipeline.
-        let actualDmg = opts.skipIrisBloodline ? dmg : this.mitigateIrisBloodlineDamage(dmg, {
-            source, attacker, sourceCampKey, impactDelayMs
-        });
+        let actualDmg = dmg;
 
         // 天鹰特遣队【天基支援协议】：空军/要塞来源的伤害计入战功计量（轨道补给），
         // 敌来源伤害计入受创计量（天基打击授权）。护盾吸收的部分同样算"造成/受到"；
@@ -1124,17 +1160,21 @@ export class Unit {
                 gameState: _gameState
             });
             if (eagleTakenCampKey) {
-                const takenEvent = accrueEagleDamageTaken(_gameState, eagleTakenCampKey, eagleCredited, { deferred: eagleDeferred });
+                const takenEvent = accrueEagleDamageTaken(_gameState, eagleTakenCampKey, eagleCredited, {
+                    deferred: eagleDeferred, triggerUnit: this,
+                    delayMs: Math.max(0, impactDelayMs || 0, (this._deferImpactFxUntil || 0) - performance.now())
+                });
                 if (takenEvent) emit('fx:eagleSynergy', takenEvent);
             }
             // 计量每次变动都通知表现层刷新 HUD（延迟结算路径不在常规 updateUI 节拍上）
             if (eagleCampKey || eagleTakenCampKey) emit('fx:eagleMeterChanged');
         }
 
-        // 护盾优先吸收伤害（真实伤害绕过）
+        // 护盾优先吸收伤害（魔法伤害沿用对应来源的原有绕盾规则）
         const suppressedIronGuardShield = areCommanderMechanicsSuppressed(this) && this.commander === 'ironGuard' && this._shieldTurns >= 999;
         if (!ignoreShield && this.activeShield > 0 && actualDmg > 0) {
-            const rallyShield = this.activeShield - this._shield;
+            const shieldBefore = this.activeShield;
+            const rallyShield = shieldBefore - this._shield;
             const rallyAbsorbed = Math.min(rallyShield, actualDmg);
             const regularAbsorbed = suppressedIronGuardShield ? 0 : Math.min(this._shield, actualDmg - rallyAbsorbed);
             const absorbed = rallyAbsorbed + regularAbsorbed;
@@ -1144,15 +1184,12 @@ export class Unit {
             if (absorbed > 0 && this.tile) {
                 // 鱼雷等飞行中攻击：护盾跳字同样等弹体抵达再跳出（_deferImpactFxUntil
                 // 由攻击流程在 takeDamage 前设置；即时攻击/落弹时刻结算时该时间戳已过期→0）
-                const shieldDelayMs = Math.max(0, (this._deferImpactFxUntil || 0) - performance.now());
-                if (this.commander === 'ironGuard' && regularAbsorbed > 0) {
-                    emit('fx:shieldBlock',{x:this.tile.x,y:this.tile.y,delayMs:Math.max(impactDelayMs,shieldDelayMs)});
-                }
-                enqueueFloatText({
-                    kind: 'shield', sign: '-',
-                    x: this.tile.x, y: this.tile.y,
-                    shieldImpact: this.commander === 'ironGuard' && _gameState?._campaignCombat?.showProtectedAttackDodge,
-                    value: absorbed, timeLeft: 1000, delayMs: shieldDelayMs
+                const shieldDelayMs = Math.max(0, impactDelayMs || 0, (this._deferImpactFxUntil || 0) - performance.now());
+                enqueueResultFloatText({
+                    result: 'shield', before: shieldBefore, after: this.activeShield,
+                    x: this.tile.x, y: this.tile.y, q: this.tile.q, r: this.tile.r,
+                    shieldImpact: true,
+                    timeLeft: 1000, delayMs: shieldDelayMs
                 }, { gs: _gameState });
             }
             if (actualDmg <= 0) return false;
@@ -1167,7 +1204,7 @@ export class Unit {
                 const leftover = Math.max(0, getCommanderAllyAuraDamage(this, actualDmg, ironGuard));
                 // 同步友军头顶伤害数字：全部吸收则移除，部分吸收则改为实际承受值
                 // （活动数组、pending 队列与待广播捕获副本三处同步改写）
-                adjustLatestDamageText(this.tile.x, this.tile.y, leftover, _gameState);
+                if (!damageResult) adjustLatestDamageText(this.tile.x, this.tile.y, leftover, _gameState);
                 actualDmg = leftover;
                 if (actualDmg <= 0) return false;
             }
@@ -1176,6 +1213,12 @@ export class Unit {
         // Per-hit HP loss is bounded after absorption, before lethal checks.
         if (actualDmg > 0 && this._campaignHpLossCapRatio > 0) {
             actualDmg = Math.min(actualDmg, Math.floor(this.maxHp * this._campaignHpLossCapRatio));
+        }
+        if (damageResult) {
+            const capped = effectiveMinHp > 0
+                ? Math.min(actualDmg, (linked.length ? linked.reduce((sum, unit) => sum + unit.hp, 0) : this.hp) - effectiveMinHp)
+                : actualDmg;
+            damageResult.amount = Math.max(0, Math.round(capped));
         }
 
         // 圣骑士誓言：友军受击概率获得誓言
@@ -1203,6 +1246,7 @@ export class Unit {
             emit('fx:healFlash', { x: this.tile.x, y: this.tile.y });
             emit('fx:healParticles', { x: this.tile.x, y: this.tile.y });
             emit('fx:commanderSkill', { x: this.tile.x, y: this.tile.y, glyph: '\u{1F54A}\u{FE0F}', label: '临终迸发' });
+            rageFeedback(this,oldHp);
             log(`${this.camp.name}${this.config.name}的【治愈灵光】临终迸发，从致命一击中幸存（+${burst}HP）`);
             return false;
         }
@@ -1222,6 +1266,9 @@ export class Unit {
                 const rescuedHpAfter = Math.max(1, Math.round(this.maxHp * AURELIA_FACTION_PASSIVE.rescuedMaxHpPct));
                 const rescuerHpAfter = Math.max(1, Math.round(rescuer.hp * (1 - AURELIA_FACTION_PASSIVE.rescueCurrentHpCostPct)));
                 const expiresAtRound = getRoundIndex(_gameState) + AURELIA_OATH_EFFECT.durationRounds;
+                const newBlessingRecipients=[this,rescuer]
+                    .filter(unit=>!hasAureliaOathEffect(unit,_gameState))
+                    .map(({tile:{x,y,q,r}})=>({x,y,q,r}));
                 spendAureliaOath(this,_gameState);
                 this.hp = rescuedHpAfter;
                 rescuer.hp = rescuerHpAfter;
@@ -1258,7 +1305,10 @@ export class Unit {
                     rescuerHpAfter,
                     rescuedHpBefore,
                     rescuedHpAfter,
-                    expiresAtRound
+                    bloodRageChanges: [readBloodRageHpChanges(rescuer,rescuerHpBefore),
+                        readBloodRageHpChanges(this,rescuedOriginalHp)].filter(Boolean),
+                    expiresAtRound,
+                    newBlessingRecipients
                 };
                 if (!Array.isArray(_gameState._pendingAureliaOathEvents)) {
                     _gameState._pendingAureliaOathEvents = [];
@@ -1288,7 +1338,10 @@ export class Unit {
                     value: previous - hp, timeLeft: 900, delayMs: Math.max(0, delayUntil - performance.now())
                 }, { gs: _gameState });
             }
-            for (const { unit, hp } of changes) if (hp <= 0) unit.destroy(attacker, sourceCampKey);
+            for (const { unit, hp, oldHp: previous } of changes) {
+                if (hp <= 0) unit.destroy(attacker, sourceCampKey);
+                else rageFeedback(unit,previous);
+            }
             return this.hp <= 0;
         }
         this.hp = Math.round(Math.max(effectiveMinHp, this.hp - actualDmg));
@@ -1296,6 +1349,7 @@ export class Unit {
             unit: this, unitId: this.id, oldHp, newHp: this.hp, delta: this.hp - oldHp,
             source, sourceUnit: attacker, sourceUnitId: attacker?.id || null, sourceCampKey, effect
         });
+        rageFeedback(this,oldHp);
         if (actualDmg > 0 && _gameState) {
             if (this.type === 'submarine') markSubmarineDamagedWhileExposed(this);
             if (isCrit && this.hp < oldHp && this.hp > 0) _triggerFrenchFreeResistance(this, _gameState);
@@ -1325,7 +1379,7 @@ export class Unit {
     // 单位死亡统一出口：将领效果清除、离场、击杀计数、阵亡特效
     // （殉道者自爆的自毁也走这里，保证 commanderP1/P2/P3 引用被清除）
     destroy(attackerUnit = null, sourceCampKey = null, { force = false } = {}) {
-        if (!force && (campaignDodgesAttack(_gameState, this.tile, this)
+        if (!force && (campaignBlocksAttack(_gameState, this.tile, this)
             || ((attackerUnit || sourceCampKey) && campaignProtected(_gameState, this.tile, this)))) return false;
         const log = _logMessage;
         if (this._campaignDeathEmitted) return;
@@ -1490,7 +1544,8 @@ export class Unit {
         if (attackerUnit) source = isRangedCombatAttack(attackerUnit) ? 'ranged' : 'melee';
         return this.applyDamage(dmg, {
             source, attacker: attackerUnit, skipAura: _skipAura, isCrit: Boolean(opts?.isCrit),
-            impactDelayMs: opts?.impactDelayMs, skipIrisBloodline: opts?.skipIrisBloodline
+            impactDelayMs: opts?.impactDelayMs, skipIrisBloodline: opts?.skipIrisBloodline,
+            damageResult: opts?.damageResult, deferBloodRage: opts?.deferBloodRage
         });
     }
 
@@ -1522,9 +1577,11 @@ export class Unit {
             for (const { unit, hp, oldHp } of changes) {
                 if (hp <= oldHp) continue;
                 enqueueFloatText({
-                    kind: 'heal', x: unit.tile.x, y: unit.tile.y, q: unit.tile.q, r: unit.tile.r,
+                    kind: opts.structureRepair ? 'damage' : 'heal', isCityHeal: opts.structureRepair,
+                    x: unit.tile.x, y: unit.tile.y, q: unit.tile.q, r: unit.tile.r,
                     value: hp - oldHp, timeLeft: 1000, delayMs: opts.delayMs
                 }, { gs });
+                presentBloodRageHpChange(gs,unit,oldHp,{delayMs:opts.delayMs,afterHeal:true});
                 if (!opts.delayMs) {
                     emit('fx:healFlash', { x: unit.tile.x, y: unit.tile.y });
                     emit('fx:healParticles', { x: unit.tile.x, y: unit.tile.y });
@@ -1543,13 +1600,16 @@ export class Unit {
                 source: 'heal', sourceUnit: null, sourceUnitId: null
             });
             gs && enqueueFloatText({
-                kind: 'heal',
+                kind: opts.structureRepair ? 'damage' : 'heal', isCityHeal: opts.structureRepair,
                 x: this.tile.x,
                 y: this.tile.y,
+                q: this.tile.q,
+                r: this.tile.r,
                 value: actualHeal,
                 timeLeft: 1000,
                 delayMs: opts.delayMs
             }, { gs });
+            presentBloodRageHpChange(gs,this,oldHp,{delayMs:opts.delayMs,afterHeal:true});
             if (!opts.delayMs) {
                 emit('fx:healFlash', { x: this.tile.x, y: this.tile.y });
                 emit('fx:healParticles', { x: this.tile.x, y: this.tile.y });
@@ -1590,7 +1650,7 @@ export class Unit {
                 _autoSpecializationPolicy(this)
             );
             if (defaultSpecialization) {
-                this.chooseSpecialization(defaultSpecialization);
+                this.chooseSpecialization(defaultSpecialization, false, {silent});
                 if (this.camp && campToKey(this.camp) !== 'neutral') {
                     _onAutoSpecialized?.(this, defaultSpecialization);
                 }

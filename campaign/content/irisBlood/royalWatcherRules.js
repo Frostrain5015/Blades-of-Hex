@@ -1,4 +1,5 @@
-import { setWatcherMovement } from '../../../rules/campaignCombat.js';
+import { enqueueResultFloatText } from '../../../js/floatTexts.js';
+import { setWatcherMovement, WATCHER_DEFENSE_REDUCTION } from '../../../rules/campaignCombat.js';
 import { isFriendly, isHostile } from '../../../rules/diplomacy.js';
 import { hexDistance } from '../../../rules/hex.js';
 import { isTileVisible, isUnitVisibleToCamp } from '../../../rules/visibility.js';
@@ -59,9 +60,15 @@ export function createRoyalWatcherRules(state,adrian,enabled=()=>true,{stance=fa
             if(!canMark(unit))return false;
             clear();
             target=unit;
+            const oldCap=unit.getEffectiveSpeed?.();
             if(stance) {
                 adrian.canAct=false;adrian.remainingMP=0;adrian._specializationAttackSpent=true;
             } else setWatcherMovement(unit,true);
+            const {x,y,q,r}=unit.tile;
+            const point={x,y,q,r,result:'statReduced'};
+            const cap=unit.getEffectiveSpeed?.();
+            if (!stance) enqueueResultFloatText({...point,stat:'actionCap',before:oldCap,after:cap},{gs:state});
+            enqueueResultFloatText({...point,stat:'defense',before:0,after:-WATCHER_DEFENSE_REDUCTION},{gs:state});
             usedTurn=state.turnCounter;
             return true;
         },

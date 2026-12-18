@@ -1,4 +1,4 @@
-import { campaignDodgesAttack, campaignProtected, canTargetCampaignStructure } from './campaignCombat.js';
+import { campaignBlocksAttack, campaignProtected, canTargetCampaignStructure } from './campaignCombat.js';
 // rules/targeting.js — 对策卡与主动技能选点的唯一纯规则入口。
 //
 // 该模块只派生本地预览 DTO，不修改对局状态、不访问 DOM，也不发送协议动作。
@@ -149,7 +149,7 @@ function isBaseTargetingCandidate(gameState, cardTargeting, tile, myCamp, source
     const { cardId, targeting } = cardTargeting;
     const unit = tile.unit;
     if (campaignProtected(gameState,tile,unit) && (cardId === 'imprison'
-        || (['lightning','poison','diveStrafe'].includes(cardId) && !campaignDodgesAttack(gameState,tile,unit)))) return false;
+        || (['lightning','poison','diveStrafe'].includes(cardId) && !campaignBlocksAttack(gameState,tile,unit)))) return false;
     if (cardId === 'heal' && unit && !unit._poison && isHealingBlocked(unit, gameState)) return false;
 
     if (cardId?.startsWith('air_command_')) {

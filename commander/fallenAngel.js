@@ -1,6 +1,6 @@
 // 堕天使 —— 堕落（双形态转换）
 import { COMMANDER_CONFIG } from '../rules/commanders.js';
-import { enqueueFloatText } from '../js/floatTexts.js';
+import { enqueueResultFloatText } from '../js/floatTexts.js';
 
 const { definition: DEFINITION, balance: BALANCE } = COMMANDER_CONFIG.fallenAngel;
 
@@ -27,9 +27,10 @@ export default {
 
       if (u._fallen) {
         const burn = Math.max(1, Math.round(u.hp * BALANCE.blackHpLossPct));
-        u.applyDamage(burn, { source: 'true', minHp: 1 });
-        enqueueFloatText({
-          x: tile.x, y: tile.y, value: burn, timeLeft: 800
+        const damageResult = {};
+        u.applyDamage(burn, { source: 'true', minHp: 1, damageResult });
+        if (damageResult.amount > 0) enqueueResultFloatText({
+          x: tile.x, y: tile.y, result:'damage', amount:damageResult.amount, damageType:damageResult.damageType, timeLeft: 800
         }, { gs: gameState });
       } else {
         if (u.hp < u.maxHp) {

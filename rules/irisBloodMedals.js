@@ -2,6 +2,7 @@
 import { sanitizeIrisMedals } from '../campaign/irisMedalData.js';
 import { campToKey } from './camps.js';
 import { getRoundIndex } from './turns.js';
+import { presentAureliaBlessingGain } from '../js/aureliaBlessingFeedback.js';
 
 export function hasIrisMedal(state, medalId, camp) {
     return Boolean(state?.campaignMode && state.campaignId === 'iris-blood' && state.localPlayerCampKey
@@ -39,7 +40,9 @@ export function applyIrisSecondAction(state, unit) {
     const round = getRoundIndex(state);
     if (unit._irisSecondActionRound === round) return false;
     unit._irisSecondActionRound = round;
+    const alreadyProtected = (unit._aureliaOathUntilRound || 0)>round;
     unit._aureliaOathUntilRound = Math.max(unit._aureliaOathUntilRound || 0, round + 1);
+    if (!alreadyProtected) presentAureliaBlessingGain(unit.tile,{state});
     return true;
 }
 

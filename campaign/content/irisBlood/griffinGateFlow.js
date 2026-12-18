@@ -5,7 +5,7 @@ import { getBoardCamera } from '../../../js/boardCamera.js';
 import { invalidateBoard } from '../../../js/config.js';
 import { spawnRecruitEffect } from '../../../js/effects.js';
 import { emit } from '../../../js/eventBus.js';
-import { enqueueFloatText } from '../../../js/floatTexts.js';
+import { enqueueResultFloatText } from '../../../js/floatTexts.js';
 import { playSound, stopBattleBGM } from '../../../js/audio.js';
 import { settings } from '../../../js/settingsRuntime.js';
 import { clearselection, logMessage, updateUI } from '../../../js/state.js';
@@ -29,6 +29,7 @@ import {
     createGriffinClock, chooseGriffinTowerSites, griffinTowerMatchesPhase, canAdvanceGriffin, isGriffinRoute, persistedGriffinRoute
 } from './griffinGateRules.js';
 import { createGriffinGateFx } from './griffinGateFx.js';
+import { presentGriffinWardChanges } from './griffinWardFeedback.js';
 import { createPetraSalvo } from './griffinPetraSalvo.js';
 import {
     playGriffinOpening, playGriffinBreach, playGriffinOuterTaken, playGriffinBattleLine, playGriffinEnding
@@ -74,7 +75,7 @@ export function createGriffinGateFlow(state,api) {
     const wardCaptives=new Set();
     const spoken=new Set();
     let garrison,salvo;
-    let outerTiles=[],barracksTiles=[],outerSet,barracksSet;
+    let outerTiles=[],barracksTiles=[],outerSet,barracksSet,previousWardTiles=null;
     const crown=()=>state.factions.crown, guard=()=>state.factions.guard, petra=()=>state.factions.petra;
     const live=()=>active && !failed && !signal.aborted && !state.gameOver;
     const fighting=()=>live() && !closing;
@@ -168,9 +169,15 @@ export function createGriffinGateFlow(state,api) {
                 tower.tile._campaignStructure=tower;
             } else forgetTower(tower);
         }
-        if (fx && visible) fx.update({...clock.view,coverOuter,coverBarracks,feedTiles,
-            coveredTiles:[...coverOuter,...coverBarracks],outerBroken:stage.outerBroken,
-            recharge:stage.recharge&&bossAlive(),towerLayoutVersion:stage.towerLayoutVersion,reveal});
+        if (fx && visible) {
+            const coveredTiles=[...coverOuter,...coverBarracks];
+            fx.update({...clock.view,coverOuter,coverBarracks,feedTiles,coveredTiles,
+                outerBroken:stage.outerBroken,recharge:stage.recharge&&bossAlive(),
+                towerLayoutVersion:stage.towerLayoutVersion,reveal});
+            const next=new Set(coveredTiles);
+            presentGriffinWardChanges(state,previousWardTiles,next,{quiet:quiet()||settings.performanceProfile==='low',recast:reveal==='recast'});
+            previousWardTiles=next;
+        }
         invalidateBoard();
     }
     function airWardAt(tile) {
@@ -275,7 +282,10 @@ export function createGriffinGateFlow(state,api) {
             delete boss._campaignRefilling;
             if(arrived) {
                 boss.hp=boss.displayHp=boss.maxHp;
+                const shieldBefore=boss.activeShield;
                 boss._shield=boss._shieldMax=boss._displayShield=GRIFFIN_PERSONAL_SHIELD;
+                const {x,y,q,r}=boss.tile;
+                enqueueResultFloatText({result:'shield',before:shieldBefore,after:boss.activeShield,x,y,q,r},{gs:state});
                 boss._shieldTurns=999;
                 // Only the second life uses the Iron Guard's own shield and aura.
                 boss._campaignBossPassives=COMMANDER_CONFIG.ironGuard.definition.skills.map(skill=>
@@ -290,8 +300,12 @@ export function createGriffinGateFlow(state,api) {
         if(!bossAlive() || !stage.varoRetreated)return;
         const boss=stage.boss, gained=Math.min(GRIFFIN_RECOVERY,GRIFFIN_PERSONAL_SHIELD-boss._shield);
         if (!(gained>0))return;
+        const before=boss.activeShield;
         boss._shield+=gained;
-        if(floating)enqueueFloatText({kind:'shield',sign:'+',x:boss.tile.x,y:boss.tile.y,value:gained,timeLeft:850},{gs:state});
+        if(floating) {
+            const {x,y,q,r}=boss.tile;
+            enqueueResultFloatText({result:'shield',before,after:boss.activeShield,x,y,q,r,timeLeft:850},{gs:state});
+        }
     }
     function warnAboutReclosure() {
         const placeName=stage.outerBroken
@@ -668,7 +682,7 @@ export function createGriffinGateFlow(state,api) {
 
     return {
         onLevelStarted() {
-            stage=state._griffinGate;camera=getBoardCamera(state);
+            stage=state._griffinGate;camera=getBoardCamera(state);previousWardTiles=null;
             stage.outerBroken=false;stage.outerCapturedRound=Infinity;stage.outerRaidRecaptured=false;stage.outerRejoined=false;stage.recharge=false;
             stage.varoRetreated=false;stage.varoRetreating=false;
             outerTiles=guardsIn(stage.sites.outwork);outerSet=new Set(outerTiles);
@@ -686,7 +700,7 @@ export function createGriffinGateFlow(state,api) {
             salvo=createPetraSalvo(state,{api,sequence,fighting,finishAction,round:()=>clock.view.round});
             unbind=installCampaignCombat(state,{protects,airWardAt,canDamageStructure:canDamage,damageStructure:damageTower,
                 airWardSignature:()=>Number(outerWard())+2*Number(barracksWard()),
-                skill:salvo,showProtectedAttackDodge:true,
+                skill:salvo,showProtectedAttackBlock:true,
                 queueStructureImpacts:steps=>sequence.run(async s=>{
                     const began=now();
                     for(const {at,run} of steps) {

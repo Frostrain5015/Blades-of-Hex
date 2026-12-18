@@ -21,7 +21,10 @@ import { meta as optioMeta } from '../ai/optio.js';
 import { meta as legatusMeta } from '../ai/legatus.js';
 import { meta as hybridMeta } from '../ai/hybrid.js';
 import { ORBITAL_STRIKE_TICK_DELAYS_MS } from '../rules/cards.js';
-import { damageCityPool, getCityPoolTile } from '../rules/citySiege.js';
+import { getCityPoolTile } from '../rules/citySiege.js';
+import { damageCityWithFeedback } from './cityDamageFeedback.js';
+import { getSpecialization } from '../rules/units.js';
+import { MAGIC_DAMAGE, isMagicDamageFloat } from '../rules/damageTypes.js';
 import { preloadPortraits, reloadPortraits } from './portraitLoader.js';
 import {
     triggerTurnFlash, screenShake,
@@ -40,7 +43,7 @@ import {
     spawnHealParticles,
     spawnReinforceEffect,
     clearTransientEffects,
-    HEAVY_CANNON_IMPACT_MS, KATYUSHA_IMPACT_MS, KATYUSHA_IMPACT_TIMES, stageKatyushaHealth, spawnHeavyCannonShell, spawnKatyushaBarrage, spawnBanzaiDash, spawnShieldBlockEffect
+    HEAVY_CANNON_IMPACT_MS, KATYUSHA_IMPACT_MS, KATYUSHA_IMPACT_TIMES, stageKatyushaHealth, spawnHeavyCannonShell, spawnKatyushaBarrage, spawnBanzaiDash
 } from './effects.js';
 import { beginFogPresentationHold, isTileVisible, updateAllFogOfWar } from './fogOfWar.js';
 import { HexTile, computeCampBorders, computeDistrictBorders } from './HexTile.js';
@@ -49,7 +52,7 @@ import './unitPresentationAdapter.js';
 import { playSound, initAudio, setMuted, startBattleBGM, stopBattleBGM, stopLobbyBGM } from './audio.js';
 import { loadCommanderFx } from './commanderFx.js';
 import { emit, on } from './eventBus.js';
-import { replayFloatTexts, setFloatTextsSuppressed, setFloatTextCaptureSuppressed } from './floatTexts.js';
+import { enqueueResultFloatText, replayFloatTexts, setFloatTextsSuppressed, setFloatTextCaptureSuppressed } from './floatTexts.js';
 import { createHeroCarousel } from './heroCarousel.js';
 import { createPreparationController } from './preparationController.js';
 import { initChat, updateChatAvailability, initEmblemChatClicks, addChatMessage, openChat, isChatViewing } from './chatController.js';
@@ -70,7 +73,7 @@ import {
 } from '../rules/cultures.js';
 import { FACTION_RULE_MODE_LABELS } from '../rules/factionLabels.js';
 import { rollFactionTurnOrder } from '../rules/turns.js';
-import { downloadCurrentMatchLog, downloadCurrentMatchReview, getCurrentMatchLog, recordCommittedAction, resolvePendingLocalAction, startMatchRecording } from './matchRecorder.js';
+import { downloadCurrentMatchLog, downloadCurrentMatchReview, getCurrentMatchLog, recordCommittedAction, recordDeferredDamageText, recordDeferredResultFloatText, resolvePendingLocalAction, startMatchRecording } from './matchRecorder.js';
 import { createReplaySession } from './matchReplay.js';
 import { initMatchStatsPanel } from './matchStatsView.js';
 import { AIRSTRIKE_FLIGHT, AIRSTRIKE_TARGET_PROGRESS, ATTACK_PRESENTATION, CARRIER_STRAFE_IMPACT_MS, classifyAttackPresentation, getDiveStrafeMuzzlePosition } from '../rules/attackPresentation.js';
@@ -3438,7 +3441,7 @@ async function handleRemoteAction(msg) {
         }
         const heavyTargets = [];
         for (const hv of heavyVolleys) {
-            if (hv.dodged) continue;
+            if (hv.dodged || hv.wardBlocked) continue;
             for (const hit of [{ q: hv.toQ, r: hv.toR, killed: hv.killed }, ...(hv.splash || [])]) {
                 const unit = gameState.tileMap.get(`${hit.q},${hit.r}`)?.unit;
                 if (unit && (hit.unitId == null || hit.unitId === unit.id)) heavyTargets.push({ unit, hit });
@@ -3446,7 +3449,7 @@ async function handleRemoteAction(msg) {
         }
         const airImpactDelay = msg.actionType === 'airCommand' ? AIR_COMMAND_IMPACT_DELAY_MS[msg.effects?.kind] : undefined;
         const airTargets = Number.isFinite(airImpactDelay) ? (msg.effects.results || []).flatMap(hit => {
-            if (hit.dodged || hit.isCitySiege || hit.unitId == null) return [];
+            if (hit.dodged || hit.wardBlocked || hit.isCitySiege || hit.unitId == null) return [];
             const unit = gameState.tileMap.get(`${hit.q},${hit.r}`)?.unit;
             return unit?.id === hit.unitId ? [{ unit, hit }] : [];
         }) : [];
@@ -3467,7 +3470,7 @@ async function handleRemoteAction(msg) {
         if (msg.actionType === 'cultureStrike') {
             for (const hit of attackEffects?.results || []) {
                 const unit = gameState.tileMap.get(`${hit.q},${hit.r}`)?.unit;
-                if (unit?.id === hit.unitId && !hit.dodged) delayedTargets.push({ unit, hit, delayMs: hit.delayMs });
+                if (unit?.id === hit.unitId && !hit.dodged && !hit.wardBlocked) delayedTargets.push({ unit, hit, delayMs: hit.delayMs });
             }
             const hit = attackEffects?.landingMine;
             const caster = hit && gameState.tiles.find(tile => tile.unit?.id === hit.unitId)?.unit;
@@ -3475,7 +3478,7 @@ async function handleRemoteAction(msg) {
         }
         const healingTarget = msg.actionType === 'tacticalCard' && attackEffects?.cardId === 'heal' && attackEffects.healAmt > 0
             ? gameState.tileMap.get(`${attackEffects.q},${attackEffects.r}`)?.unit : null;
-        if (attackImpactDelay && !attackEffects.dodged) {
+        if (attackImpactDelay && !attackEffects.dodged && !attackEffects.wardBlocked) {
             const hits = msg.actionType === 'banzaiCharge'
                 ? [{ q: attackEffects.targetQ, r: attackEffects.targetR, unitId: attackEffects.targetUnitId, killed: attackEffects.killed }]
                 : [...(attackEffects.isCitySiege ? [] : [{ q: attackEffects.q, r: attackEffects.r, killed: attackEffects.killed,
@@ -3635,11 +3638,8 @@ async function handleRemoteAction(msg) {
             if (msg.actionType === 'endTurn') {
                 for (const hv of heavyVolleys) {
                     spawnHeavyCannonShell(hv.fromX, hv.fromY, hv.toX, hv.toY, hv.isCrit, null, {
-                        startedAt: volleyStartedAt, dodged: hv.dodged, splash: hv.splash
+                        startedAt: volleyStartedAt, dodged: hv.dodged, wardBlocked: hv.wardBlocked, splash: hv.splash
                     });
-                    if (hv.dodged && Number.isFinite(hv.toX) && Number.isFinite(hv.toY)) {
-                        setTimeout(() => spawnShieldBlockEffect(hv.toX, hv.toY), HEAVY_CANNON_IMPACT_MS);
-                    }
                 }
             }
         }
@@ -3655,9 +3655,10 @@ async function handleRemoteAction(msg) {
         renderGame();
     }
 
+    let remoteActionId=null;
     if (remoteStateApplied) {
         const originCamp = roleToCamp(msg.originRole);
-        recordCommittedAction(gameState, {
+        remoteActionId=recordCommittedAction(gameState, {
             actionType: msg.actionType,
             payload: msg.effects,
             actorCampKey: campToKey(originCamp),
@@ -3665,7 +3666,7 @@ async function handleRemoteAction(msg) {
             originRole: msg.originRole || null,
             accepted: true,
             remoteEvents: msg.effects?.matchEvents || null
-        });
+        })?.actionId;
     }
 
     // 三人模式：检查本地玩家是否已投降，显示观战横幅
@@ -3688,7 +3689,7 @@ async function handleRemoteAction(msg) {
 
     const e = msg.effects;
     if (cultureStrikeStartedAt === undefined) {
-        _playActionPresentation(msg.actionType, e, { katyushaStartedAt, heavyVolleys, applyCardSideEffects: true });
+        _playActionPresentation(msg.actionType, e, { katyushaStartedAt, heavyVolleys, applyCardSideEffects: true, remoteActionId });
     }
 
     // 对手 endTurn 把回合推进到中立（或投降直切中立）：驱动方客户端在此接手执行中立 AI
@@ -3700,7 +3701,22 @@ async function handleRemoteAction(msg) {
 // Replays keep their recorded cadence (before or after the held beat).
 const replayWindupMs = ms => [COMMANDER_WINDUP_MS,COMMANDER_GATHER_MS].includes(ms) ? ms : 244;
 
-function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined, heavyVolleys = [], applyCardSideEffects = true, actorCampKey = null } = {}) {
+function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined, heavyVolleys = [], applyCardSideEffects = true, actorCampKey = null, remoteActionId = null } = {}) {
+    const delayedDamageText=(tile,amount,delayMs,flags={})=>{
+        if(!e?.damageResolvedAtImpact)return; // Legacy messages already contain the numbers.
+        const record=enqueueResultFloatText({x:tile.x,y:tile.y,q:tile.q,r:tile.r,result:'damage',amount,...flags},
+            {broadcast:false});
+        recordDeferredDamageText(gameState,remoteActionId,record,delayMs);
+    };
+    const damageSourceCampKey=e?.damageSourceCampKey || actorCampKey;
+    const airCardDamageOptions=damageResult=>{
+        if(!damageResult)return {source:'ranged',eagleAirForceCampKey:campToKey(gameState.currentCamp)};
+        const attacker=gameState.tiles.find(tile=>tile.unit?.commander==='colonel'
+            && tile.unit.hp>0 && campToKey(tile.unit.camp)===damageSourceCampKey)?.unit || null;
+        return {source:'air',attacker,sourceCampKey:damageSourceCampKey,
+            eagleAirForceCampKey:damageSourceCampKey,damageResult};
+    };
+    for (const event of e?.eagleSynergyEvents || []) emit('fx:eagleSynergy',event);
     if (actionType === 'cultureStrike') {
         const startedAt = performance.now();
         presentCultureStrike(gameState, e, startedAt);
@@ -3711,8 +3727,10 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
     if (e?.floatTexts && heavyVolleys.length === 0) {
         const windup = replayWindupMs(e.smiteWindupMs);
         const texts = actionType === 'attack' && e.smiteDmg > 0
-            ? e.floatTexts.map(ft => ({ ...ft, delayMs: ft.isTrueDmg ? windup
-                : windup + (ft.delayMs || 0) }))
+            ? e.floatTexts.map(ft => ({ ...ft,
+                ...(ft.kind === 'dodge' && {evadeImpactDelayMs: windup + (ft.evadeImpactDelayMs ?? ft.delayMs ?? 0)}),
+                ...(Number.isFinite(ft.shieldContactDelayMs) && {shieldContactDelayMs: windup + ft.shieldContactDelayMs}),
+                delayMs: isMagicDamageFloat(ft) ? windup : windup + (ft.delayMs || 0) }))
             : e.floatTexts;
         replayFloatTexts(texts, { startedAt: katyushaStartedAt });
     }
@@ -3753,8 +3771,7 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
             if (!applyCardSideEffects) {
                 for (const volley of e?.heavyCannonVolleys || []) {
                     if (!volley || !Number.isFinite(volley.fromX) || !Number.isFinite(volley.toX)) continue;
-                    const onImpact = volley.dodged ? () => spawnShieldBlockEffect(volley.toX, volley.toY) : null;
-                    spawnHeavyCannonShell(volley.fromX, volley.fromY, volley.toX, volley.toY, volley.isCrit, onImpact, volley);
+                    spawnHeavyCannonShell(volley.fromX, volley.fromY, volley.toX, volley.toY, volley.isCrit, null, volley);
                 }
             }
             playSound('turnEnd');
@@ -3814,7 +3831,7 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
                 for (const h of e.bloodMoonBleeds) {
                     if (h.x == null) continue;
                     gameState.damageTexts.push({
-                        x: h.x, y: h.y, value: h.dmg, isTrueDmg: true,
+                        x: h.x, y: h.y, value: h.resolvedDamage ?? h.dmg, damageType: MAGIC_DAMAGE,
                         timeLeft: 1000, lastUpdate: performance.now()
                     });
                 }
@@ -3858,13 +3875,17 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
                         case 'lightning': {
                             const lt = e.q != null ? gameState.tileMap.get(`${e.q},${e.r}`) : gameState.tiles.find(t => t.x === e.x && t.y === e.y);
                             if (applyCardSideEffects && lt && lt.unit && e.dmg) {
-                                // 统一伤害入口：真实伤害绕过护盾，击杀清理由 applyDamage 处理。
+                                // 统一伤害入口：魔法伤害绕过护盾，击杀清理由 applyDamage 处理。
                                 // 伤害数字由 e.floatTexts 重放；弹着派生跳字（临终迸发/殉道等）
                                 // 两端各自推导（仅显示，不进广播捕获，避免漏进下次广播变幽灵跳字）
                                 setFloatTextCaptureSuppressed(true);
                                 try {
                                     const dc = lt.unit.camp;
-                                    const killed = lt.unit.applyDamage(e.dmg, { source: 'true' });
+                                    const damageResult=e.damageResolvedAtImpact ? {} : undefined;
+                                    const killed = lt.unit.applyDamage(e.dmg, damageResult
+                                        ? {source:'true',sourceCampKey:damageSourceCampKey,damageResult}
+                                        : {source:'true'});
+                                    if (damageResult) delayedDamageText(lt,damageResult.amount,BURN_MS,{damageType:damageResult.damageType,timeLeft:1000});
                                     if (killed) {
                                         const dck = campToKey(dc);
                                         gameState.killCount[dck] = (gameState.killCount[dck] || 0) + 1;
@@ -3884,12 +3905,24 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
                                 spawnHealParticles(e.x, e.y);
                                 triggerHealFlash(e.x, e.y);
                             }
-                            if (e.purifiedPoison) spawnCommanderSkillEffect(e.x, e.y, '✨', '净化中毒');
+                            if (e.purifiedPoison && !e.floatTexts?.some(t=>t.tone==='statusRemoved'&&t.text==='解除中毒')) {
+                                enqueueResultFloatText({
+                                    result:'statusRemoved',status:'poison',x:e.x,y:e.y,q:e.q,r:e.r
+                                },{gs:gameState,broadcast:false});
+                            }
                             break;
                         }
                         case 'poison':
-                            spawnCommanderSkillEffect(e.x, e.y, '☣️', '中毒');
-                            spawnExplosionParticles(e.x, e.y, '#6ea52c', 14);
+                            if (e.wardBlocked) break;
+                            if (e.poisoned !== false) {
+                                // Old recordings do not have a serialized poison result.
+                                if (!e.floatTexts?.some(t=>t.kind==='status'&&t.tone==='poison')) {
+                                    enqueueResultFloatText({
+                                        result:'statusApplied',status:'poison',before:0,after:1,x:e.x,y:e.y,q:e.q,r:e.r
+                                    },{broadcast:false});
+                                }
+                                spawnExplosionParticles(e.x, e.y, '#6ea52c', 14);
+                            }
                             break;
                         case 'shield': {
                             const st = e.q != null ? gameState.tileMap.get(`${e.q},${e.r}`) : gameState.tiles.find(t => t.x === e.x && t.y === e.y);
@@ -3898,7 +3931,6 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
                                 st.unit._shieldMax = Math.max(st.unit._shieldMax, st.unit._shield);
                                 st.unit._shieldTurns = 3;
                             }
-                            spawnCommanderSkillEffect(e.x, e.y, '🛡️', '护盾');
                             break;
                         }
                         case 'mgNest': {
@@ -3917,15 +3949,11 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
                                 fm.unit.canAct = true;
                                 fm.unit.remainingMP += 2;
                             }
-                            spawnCommanderSkillEffect(e.x, e.y, '🏃', '强行军');
                             for (const hv of e.heavyCannonVolleys || []) {
                                 if (!hv || !Number.isFinite(hv.fromX) || !Number.isFinite(hv.toX)) continue;
                                 spawnHeavyCannonShell(hv.fromX, hv.fromY, hv.toX, hv.toY, hv.isCrit, null, {
-                                    dodged: hv.dodged, splash: hv.splash
+                                    dodged: hv.dodged, wardBlocked: hv.wardBlocked, splash: hv.splash
                                 });
-                                if (hv.dodged && Number.isFinite(hv.toX) && Number.isFinite(hv.toY)) {
-                                    setTimeout(() => spawnShieldBlockEffect(hv.toX, hv.toY), HEAVY_CANNON_IMPACT_MS);
-                                }
                             }
                             break;
                         }
@@ -3933,6 +3961,7 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
                             const oResults = e.orbitalStrikeResults || [];
                             // 与本地同一节拍：光束压制三段小额 + 光环落地引爆主伤害
                             const ORBITAL_STRIKE_START_DELAY_MS = BURN_MS;
+                            const orbitalEvasions = new Map();
                             const applyRemoteOrbitalTick = (tickIndex, isFinal) => {
                                 // 分段伤害数字由 e.floatTexts 重放；弹着派生跳字两端各自推导（仅显示，不进广播捕获）
                                 setFloatTextCaptureSuppressed(true);
@@ -3943,8 +3972,19 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
                                         const tickDmg = r.ticks?.[tickIndex] || 0;
                                         if (tickDmg <= 0) continue;
                                         if (applyCardSideEffects && tile.unit) {
-                                            const dc = tile.unit.camp;
-                                            const killed = tile.unit.applyDamage(tickDmg, { source: 'ranged' });
+                                            const victim=tile.unit, dc=victim.camp;
+                                            const damageResult=e.damageResolvedAtImpact ? {} : undefined;
+                                            if (damageResult && !orbitalEvasions.has(victim.id)) {
+                                                orbitalEvasions.set(victim.id, Boolean(victim.tryIrisBloodlineDodge(gameState,{
+                                                    source:'ranged',sourceCampKey:damageSourceCampKey,
+                                                    durationMs:ORBITAL_STRIKE_TICK_DELAYS_MS.at(-1)-ORBITAL_STRIKE_TICK_DELAYS_MS[tickIndex]+250
+                                                })));
+                                            }
+                                            const killed = !orbitalEvasions.get(victim.id) && victim.applyDamage(tickDmg, damageResult
+                                                ? {source:'ranged',sourceCampKey:damageSourceCampKey,skipIrisBloodline:true,damageResult}
+                                                : {source:'ranged'});
+                                            if (damageResult) delayedDamageText(tile,damageResult.amount,
+                                                BURN_MS+ORBITAL_STRIKE_TICK_DELAYS_MS[tickIndex],{isCrit:isFinal,timeLeft:isFinal?1000:800});
                                             if (killed) {
                                                 const dck = campToKey(dc);
                                                 gameState.killCount[dck] = (gameState.killCount[dck] || 0) + 1;
@@ -3953,7 +3993,13 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
                                         // 远端重放：无驻军的城市/城郭格在最终段结算结构伤害
                                         if (applyCardSideEffects && r.isCitySiege && isFinal && !tile.unit
                                             && (tile.isCity || tile.isUrban) && (Number(tile.hp) || 0) > 0) {
-                                            damageCityPool(tile, r.dmg, gameState.tileMap);
+                                            const pool=getCityPoolTile(tile,gameState.tileMap)||tile, before=pool.hp;
+                                            if(damageCityWithFeedback(tile,r.dmg,gameState,{broadcast:false,
+                                                onDisabled:(entry,beat)=>recordDeferredResultFloatText(gameState,remoteActionId,entry,
+                                                    BURN_MS+ORBITAL_STRIKE_TICK_DELAYS_MS[tickIndex]+beat)
+                                            })<before)
+                                                delayedDamageText(tile,r.dmg,BURN_MS+ORBITAL_STRIKE_TICK_DELAYS_MS[tickIndex],
+                                                    {isCityDamage:true,isCrit:true,timeLeft:1000});
                                         }
                                         spawnExplosionParticles(tile.x, tile.y, isFinal ? '#7fd0ff' : '#9fe0ff', isFinal ? 18 : 5);
                                         if (isFinal) {
@@ -4011,7 +4057,9 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
                                         const dc = dt.unit.camp;
                                         const _isCmdR = !!dt.unit.commander;
                                         // 鹰链：上校空军卡为延迟结算路径，出卡方即当前回合阵营
-                                        const killed = dt.unit.applyDamage(e.dmg, { source: 'ranged', eagleAirForceCampKey: campToKey(gameState.currentCamp) });
+                                        const damageResult=e.damageResolvedAtImpact ? {} : undefined;
+                                        const killed = dt.unit.applyDamage(e.dmg, airCardDamageOptions(damageResult));
+                                        if (damageResult) delayedDamageText(dt,damageResult.amount,BURN_MS+1200,{timeLeft:900});
                                         if (killed) {
                                             const dck = campToKey(dc);
                                             gameState.killCount[dck] = (gameState.killCount[dck] || 0) + 1;
@@ -4045,7 +4093,9 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
                                             const dc = tile.unit.camp;
                                             const _isCmdR = !!tile.unit.commander;
                                             // 鹰链：上校空军卡为延迟结算路径，出卡方即当前回合阵营
-                                            const killed = tile.unit.applyDamage(r.dmg, { source: 'ranged', eagleAirForceCampKey: campToKey(gameState.currentCamp) });
+                                            const damageResult=e.damageResolvedAtImpact ? {} : undefined;
+                                            const killed = tile.unit.applyDamage(r.dmg, airCardDamageOptions(damageResult));
+                                            if (damageResult) delayedDamageText(tile,damageResult.amount,BURN_MS+1200,{timeLeft:900});
                                             if (killed) {
                                                 const dck = campToKey(dc);
                                                 gameState.killCount[dck] = (gameState.killCount[dck] || 0) + 1;
@@ -4071,12 +4121,6 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
                                 }
                             }
                             break;
-                        case 'scout': {
-                            // 侦察揭示数据已通过 state 同步（scoutReveals + visibleTiles）
-                            // 远端仅重放视觉特效，不再修改数据避免阵营错配
-                            spawnCommanderSkillEffect(e.x, e.y, '🔭', '侦察');
-                            break;
-                        }
                         case 'commanderDeploy':
                             playSound('recruit');
                             spawnCommanderSkillEffect(e.x, e.y);
@@ -4090,6 +4134,7 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
             }
             break;
         case 'attack': {
+            const attackPrevented = e?.dodged || e?.wardBlocked;
             const windupAt = performance.now();
             const qixueWindup = replayWindupMs(e?.qixueWindupMs), smiteWindup = replayWindupMs(e?.smiteWindupMs);
             const caster = (e?.berserkerQixue || e?.smiteDmg > 0 || e?.pursuitContactMs != null)
@@ -4102,11 +4147,11 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
                 : 0;
             if (qixueRelease && spec) {
                 presentCommanderWindup('qixue', { ...spec, at: windupAt, windupMs: qixueWindup });
-                if (!e.dodged) presentCommanderContact('qixue', { ...spec, at: windupAt + (e.qixueImpactMs || qixueWindup) });
+                if (!attackPrevented) presentCommanderContact('qixue', { ...spec, at: windupAt + (e.qixueImpactMs || qixueWindup) });
             }
             const pursuitRelease=e?.pursuitContactMs != null && e?.pursuitReleaseMs===COMMANDER_PURSUIT_RELEASE_MS
                 && e.pursuitContactMs>=e.pursuitReleaseMs ? e.pursuitReleaseMs : 0;
-            if (spec && e?.pursuitContactMs != null && !e.dodged) {
+            if (spec && e?.pursuitContactMs != null && !attackPrevented) {
                 if(pursuitRelease) presentCommanderWindup('pursuit',{...spec,at:windupAt});
                 presentCommanderContact('pursuit',{ ...spec, at: windupAt + e.pursuitContactMs,
                     pursuitReleaseMs:pursuitRelease ? 0 : e.pursuitReleaseMs===COMMANDER_PURSUIT_RELEASE_MS
@@ -4114,11 +4159,6 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
             }
             const actionBoard = gameState.tiles;
             const later = (fn, ms) => ms ? setTimeout(() => { if (gameState.tiles === actionBoard) fn(); }, ms) : fn();
-            // 天鹰【鹰链红利】：同步结算路径的事件随广播 relay（含攻城分支）；
-            // 金币已随快照同步，这里只负责表现层，presentationEventId 去重防双播。
-            for (const eagleEvent of e?.eagleSynergyEvents || []) {
-                emit('fx:eagleSynergy', eagleEvent);
-            }
             // 地面/海军攻城：状态已随快照同步，这里只重放轻量的爆炸/伤害数字，不进普通单位对战的整套重放逻辑。
             if (e?.isCitySiege) {
                 // 攻城开火动画需与攻击方本地表现一致（鱼雷/炮击/扫射/近战），此前只弹一个通用爆炸，
@@ -4210,7 +4250,7 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
 
                 const _execAttackFx = () => {
                 if (e?.ambushFx) emit('fx:guerrillaAmbush', e.ambushFx);
-                const pursuitAudio = e?.pursuitContactMs != null && !e.dodged;
+                const pursuitAudio = e?.pursuitContactMs != null && !attackPrevented;
                 if (pursuitAudio) {
                     if (_rmPresentation === ATTACK_PRESENTATION.ASSAULT && pursuitRelease) _rmDeferImpact(() => playSound('crit'));
                     else playSound('crit');
@@ -4227,7 +4267,7 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
                 }
                 if (e) {
                     if (_rmPresentation === ATTACK_PRESENTATION.FIRE_TORPEDO) {
-                        spawnTorpedo(e.fromX ?? e.x, e.fromY ?? e.y, e.x, e.y, e.isCrit);
+                        spawnTorpedo(e.fromX ?? e.x, e.fromY ?? e.y, e.x, e.y, e.isCrit, null, {noImpact:attackPrevented});
                     } else if (_rmPresentation === ATTACK_PRESENTATION.FIRE_AIR_STRAFE) {
                         spawnAirstrikeEffect(e.x, e.y, [{ q: e.q, r: e.r, dmg: e.attackDmg }], 'diveStrafe', e.q, e.r, null, null, null, performance.now(), { antiAir: e.antiAir });
                         setTimeout(() => {
@@ -4243,32 +4283,32 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
                             triggerScreenShake(e.isCrit ? 6 : 3, e.isCrit ? 200 : 120);
                         }, 780);
                     } else if (_rmPresentation === ATTACK_PRESENTATION.FIRE_TRACER) {
-                        (e.attackerType === 'cpc_guerrilla' ? spawnGuerrillaBullet : spawnDroneProjectile)(_rmFromX, _rmFromY, e.x, e.y, e.isCrit, e.dodged ? null : () => {
+                        (e.attackerType === 'cpc_guerrilla' ? spawnGuerrillaBullet : spawnDroneProjectile)(_rmFromX, _rmFromY, e.x, e.y, e.isCrit, attackPrevented ? null : () => {
                             triggerAttackFlash(e.x, e.y, e.isCrit);
                             spawnDirectionalParticles(_rmFromX, _rmFromY, e.x, e.y, '#ff8844', e.isCrit ? 4 : 2);
-                        }, { muteFire: pursuitAudio });
+                        }, { muteFire: pursuitAudio, noImpact:attackPrevented });
                     } else if (_rmPresentation === ATTACK_PRESENTATION.FIRE_CANNON) {
                         if (e.attackerType === 'ru_katyusha') {
-                            spawnKatyushaBarrage(_rmFromX, _rmFromY, e.x, e.y, e.isCrit, e.dodged ? null : () => {
+                            spawnKatyushaBarrage(_rmFromX, _rmFromY, e.x, e.y, e.isCrit, attackPrevented ? null : () => {
                                 triggerAttackFlash(e.x, e.y, e.isCrit);
                                 triggerRecoil(_rmFromX, _rmFromY, e.x, e.y);
                                 spawnDirectionalParticles(_rmFromX, _rmFromY, e.x, e.y, '#ff8844', e.isCrit ? 8 : 4);
                                 triggerScreenShake(e.isCrit ? 6 : 3, e.isCrit ? 200 : 120);
-                            }, { startedAt: katyushaStartedAt, splash: e.specializationSplashResults, dodged: e.dodged, muteFire: pursuitAudio });
+                            }, { startedAt: katyushaStartedAt, splash: e.specializationSplashResults, dodged: e.dodged, wardBlocked: e.wardBlocked, muteFire: pursuitAudio });
                         } else if (e.attackerType === 'fr_heavy_cannon') {
                             spawnHeavyCannonShell(_rmFromX, _rmFromY, e.x, e.y, e.isCrit, null, {
-                                dodged: e.dodged, splash: e.specializationSplashResults, muteFire: pursuitAudio
+                                dodged: e.dodged, wardBlocked: e.wardBlocked, splash: e.specializationSplashResults, muteFire: pursuitAudio
                             });
                         } else {
-                            spawnProjectile(_rmFromX, _rmFromY, e.x, e.y, e.isCrit);
-                            if (!e.dodged) {
+                            spawnProjectile(_rmFromX, _rmFromY, e.x, e.y, e.isCrit, null, {noImpact:attackPrevented});
+                            if (!attackPrevented) {
                                 triggerAttackFlash(e.x, e.y, e.isCrit);
                                 triggerRecoil(_rmFromX, _rmFromY, e.x, e.y);
                                 spawnDirectionalParticles(_rmFromX, _rmFromY, e.x, e.y, '#ff8844', e.isCrit ? 8 : 4);
                             }
                         }
-                    } else if (!e.dodged && !e.ambushFx) {
-                        later(()=>{
+                    } else if (!e.ambushFx) {
+                        if (!attackPrevented) later(()=>{
                             triggerAttackFlash(e.x, e.y, e.isCrit);
                             if (!e.berserkerQixue) {
                                 spawnDirectionalParticles(_rmFromX, _rmFromY, e.x, e.y, '#ff8844', e.isCrit ? 22 : 10);
@@ -4280,7 +4320,7 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
                             if (qixueRelease || e.pursuitContactMs != null) holdChargeAtPeak(e.attackerUnitId, COMMANDER_CONTACT_HOLD_MS);
                         }
                     }
-                    if (!e.dodged && !e.ambushFx && !e.berserkerQixue && !_rmCulturalImpactMs && _rmPresentation !== ATTACK_PRESENTATION.FIRE_TORPEDO
+                    if (!attackPrevented && !e.ambushFx && !e.berserkerQixue && !_rmCulturalImpactMs && _rmPresentation !== ATTACK_PRESENTATION.FIRE_TORPEDO
                         && _rmPresentation !== ATTACK_PRESENTATION.FIRE_AIR_STRAFE
                         && _rmPresentation !== ATTACK_PRESENTATION.FIRE_TRACER) {
                         triggerScreenShake(e.isCrit ? 6 : 3, e.isCrit ? 200 : 120);
@@ -4312,7 +4352,7 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
                         });
                     }
                     // 与本地攻击共用同一扇面演出；伤害数字仍由 e.floatTexts 统一重放。
-                    if (e.berserkerQixue && !e.dodged) emit('fx:qixueSlash', { ...e, qixueImpactAt: windupAt + (e.qixueImpactMs || 0) });
+                    if (e.berserkerQixue && !attackPrevented) emit('fx:qixueSlash', { ...e, qixueImpactAt: windupAt + (e.qixueImpactMs || 0) });
                     if (e.cityCaptured) {
                         spawnExplosionParticles(e.x, e.y, '#ffd700', 12);
                         // 远端强制播放行政区渐变动画
@@ -4357,11 +4397,30 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
                     // 伤害数字（攻击/攻城连带/反击/至圣斩/治疗）统一由 e.floatTexts 重放，
                     // 时序与本地一致（飞行类攻击的条目自带弹着延迟）
                     later(()=>{
-                    if (e.katyushaCounterDodged) {
-                        spawnKatyushaBarrage(e.x, e.y, e.counterX, e.counterY, false, null, { startedAt: katyushaStartedAt, dodged: true });
-                    } else if (e.marineCounterDodged) {
+                    if (e.katyushaCounterDodged || e.katyushaCounterWardBlocked) {
+                        spawnKatyushaBarrage(e.x, e.y, e.counterX, e.counterY, false, null, { startedAt: katyushaStartedAt, dodged: !!e.katyushaCounterDodged, wardBlocked: !!e.katyushaCounterWardBlocked });
+                    } else if (e.marineCounterDodged || e.marineCounterWardBlocked) {
                         playSound('machinegun');
-                        spawnDroneProjectile(e.x, e.y, e.counterX, e.counterY, false);
+                        spawnDroneProjectile(e.x, e.y, e.counterX, e.counterY, false, null, {noImpact:true});
+                    } else if (e.counterDodged || e.counterWardBlocked) {
+                        const shot = classifyAttackPresentation({ attackerType: e.counterType, attackerIsDrone:e.counterIsDrone });
+                        if (!e.counterIsRanged) {
+                            playSound('attack');
+                            if (e.targetUnitId != null) triggerCharge(e.targetUnitId, e.x, e.y, e.counterX, e.counterY);
+                        } else if (shot === ATTACK_PRESENTATION.FIRE_TORPEDO) {
+                            spawnTorpedo(e.x,e.y,e.counterX,e.counterY,false,null,{noImpact:true});
+                        } else if (shot === ATTACK_PRESENTATION.FIRE_TRACER || e.counterUsesDroneProjectile) {
+                            if (e.counterType !== 'cpc_guerrilla') playSound('machinegun');
+                            (e.counterType === 'cpc_guerrilla' ? spawnGuerrillaBullet : spawnDroneProjectile)
+                                (e.x,e.y,e.counterX,e.counterY,false,null,{noImpact:true});
+                        } else if (e.counterType === 'fr_heavy_cannon') {
+                            spawnHeavyCannonShell(e.x,e.y,e.counterX,e.counterY,false,null,
+                                {areaImpact:false,dodged:!!e.counterDodged,wardBlocked:!!e.counterWardBlocked});
+                        } else {
+                            playSound('cannon');
+                            triggerRecoil(e.x, e.y, e.counterX, e.counterY);
+                            spawnProjectile(e.x,e.y,e.counterX,e.counterY,false,null,{noImpact:true});
+                        }
                     } else if (e.counterDmg > 0 && e.counterIsRanged) {
                         const counterPresentation = classifyAttackPresentation({
                             attackerType: e.counterType,
@@ -4390,7 +4449,7 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
                         }
                     }
                     },pursuitRelease ? _pursuitFlight+COMMANDER_CONTACT_HOLD_MS : 0);
-                    // 至圣斩真伤数字由 e.floatTexts 重放；此处只放光束/特效/震屏
+                    // 至圣斩魔法伤害数字由 e.floatTexts 重放；此处只放光束/特效/震屏
                     if (e.smiteDmg > 0) {
                         triggerAttackFlash(e.x, e.y, true);
                         presentCommanderContact('smite',spec);
@@ -4404,11 +4463,6 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
                         }
                     }
                 }
-                    for (const ft of e?.floatTexts || []) {
-                        if (ft?.text !== '闪避' || !Number.isFinite(ft.x) || !Number.isFinite(ft.y)) continue;
-                        if (ft.delayMs > 0) setTimeout(() => spawnShieldBlockEffect(ft.x, ft.y), ft.delayMs);
-                        else spawnShieldBlockEffect(ft.x, ft.y);
-                    }
                 }; // _execAttackFx
 
                 if (_rmSmite) {
@@ -4456,10 +4510,8 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
             const impactDelay = AIR_COMMAND_IMPACT_DELAY_MS[e.kind];
             if (Number.isFinite(impactDelay)) {
                 playAirCommandImpact(e.kind, e.results || [], gameState.tileMap, impactDelay, {
-                    showDodges: true,
                     detonatedMines: e.detonatedMines || []
                 });
-                for (const event of e.eagleSynergyEvents || []) emit('fx:eagleSynergy', event);
             }
             break;
         }
@@ -4472,9 +4524,6 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
             if (e) emit('fx:guerrillaConcealment', e);
             break;
         case 'riverGateSwitch':
-            if (e && Number.isFinite(e.x) && Number.isFinite(e.y)) {
-                spawnCommanderSkillEffect(e.x, e.y, '🌊', e.openLane === 'north' ? '开启北桥' : '开启南渡口');
-            }
             playSound('commanderSkill');
             logMessage(`🌊 ${getRiverGateSwitchMessage()}`);
             invalidateBoard();
@@ -4502,25 +4551,34 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
                 if (Number.isFinite(e.fromX) && Number.isFinite(e.toX)) {
                     spawnBanzaiDash(e.fromX, e.fromY, e.toX, e.toY, {
                         killed: e.killed, healAmt: e.healAmt, followup: e.followup, destX: e.destX, destY: e.destY,
-                        dodged: e.dodged, showDodge: true, delayMs: e.impactDelay
+                        dodged: e.dodged, wardBlocked: e.wardBlocked, delayMs: e.impactDelay
                     });
                 }
             }
             break;
         case 'buildFortification':
         case 'buildBunker':
+        case 'engineerBunkerStart':
         case 'buildAirfield':
         case 'fieldRepair': {
             if (!e) break;
-            const target = e.targetId
-                ? gameState.tiles.find(tile => tile.unit?.id === e.targetId)
-                : gameState.tileMap.get(`${e.q},${e.r}`);
-            if (target) spawnCommanderSkillEffect(target.x, target.y, actionType === 'fieldRepair' ? '🛠️' : '🏗️', actionType === 'fieldRepair' ? '战地抢修' : '建设');
+            const target = gameState.tileMap.get(`${e.q},${e.r}`);
+            if (target && (actionType === 'buildBunker' || actionType === 'engineerBunkerStart'
+                || e.kind === 'bunker' || e.kind === 'shoreBattery')) {
+                spawnRecruitEffect(target.x,target.y);
+                triggerRecruitFlash(target.x,target.y);
+            }
             break;
         }
         case 'chooseSpecialization': {
             const unit = e?.unitId ? gameState.tiles.find(tile => tile.unit?.id === e.unitId)?.unit : null;
-            if (unit?.tile) spawnCommanderSkillEffect(unit.tile.x, unit.tile.y, '✦', '专精');
+            if (unit?.tile && !e.floatTexts?.some(entry=>entry.tone==='specialization')) {
+                const {x,y,q,r}=unit.tile;
+                enqueueResultFloatText({
+                    result:'specialization',name:getSpecialization(unit.type,e.specializationKey || unit.specializationKey)?.name,
+                    x,y,q,r
+                },{gs:gameState,broadcast:false});
+            }
             break;
         }
         case 'droneDeploy':
@@ -4532,10 +4590,6 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
             if (e) {
                 spawnDroneDive(e.fromX, e.fromY, e.x, e.y, e.campKey || 'p1');
                 // 自爆伤害数字由 e.floatTexts 统一重放
-                // 天鹰【鹰链红利】：自爆为同步结算路径，事件随广播 relay
-                for (const eagleEvent of e.eagleSynergyEvents || []) {
-                    emit('fx:eagleSynergy', eagleEvent);
-                }
             }
             break;
         case 'recruit':
@@ -4571,7 +4625,7 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
                             }
                             skillUnit.activeSkillDur = cmdCfg.activeSkill.duration;
                             skillUnit.activeSkillCD = cmdCfg.activeSkill.cooldown;
-                        } else if (skillUnit.tile) {
+                        } else if (skillUnit.tile && skillUnit.commander!=='berserker' && skillUnit.commander!=='paladin') {
                             spawnCommanderSkillEffect(skillUnit.tile.x, skillUnit.tile.y, undefined, cmdCfg.activeSkill.name);
                         }
                     }
@@ -4679,7 +4733,7 @@ function startMatchReplay(log) {
                     if (tile?.unit) startAirdropPresentation(tile, { delayMs: BURN_MS });
                 }
                 for (const unit of fxMeta?.moraleChangedUnits || []) {
-                    spawnMoraleEffect(unit);
+                    if (!effects?.floatTexts?.some(entry=>entry.confusionUnitId===unit.id)) spawnMoraleEffect(unit);
                 }
                 const isKatyushaStep = step.actionType === 'attack'
                     && (effects?.attackerType === 'ru_katyusha' || effects?.counterType === 'ru_katyusha');

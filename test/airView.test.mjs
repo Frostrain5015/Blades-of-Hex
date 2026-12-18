@@ -114,7 +114,7 @@ test('resolveAirViewState separates friendly/hostile/neutral airfields, AA level
         view.airfields.map(a => [a.key, a.isFriendly, a.status, a.range]),
         [
             ['-2,0', true, 'ready', AIRFIELD_BASE_RANGE + COLONEL_AIR_RANGE_BONUS],
-            ['-2,1', true, 'building', AIRFIELD_BASE_RANGE],
+            ['-2,1', true, 'inactive', AIRFIELD_BASE_RANGE],
             ['3,0', false, 'ready', AIRFIELD_BASE_RANGE]
         ]
     );

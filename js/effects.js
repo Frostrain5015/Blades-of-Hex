@@ -1,3 +1,4 @@
+import { enqueueResultFloatText } from './floatTexts.js';
 import { clearCommanderImpact } from './commanderImpactFx.js';
 import { HEX_SIZE, LOGICAL_W, settings, TACTICAL_CARD_CONFIG, COLONEL_CARDS, MORALE_CONFIG } from './config.js';
 import { playSound } from './audio.js';
@@ -402,21 +403,27 @@ export function spawnCommanderSkillEffect(x, y, glyph = '🎖️', label = '', s
 }
 
 // 士气变化：大图标弹出 + 文字标签（士气上升/下降/混乱）→ 缩小飞回右上士气角
+function spawnMoraleMark({unitId,x,y,morale}) {
+    const existing = iconEffects.findIndex(effect => effect.kind === 'morale' && effect.unitId === unitId);
+    if (existing !== -1) iconEffects.splice(existing,1);
+    const mc=MORALE_CONFIG[morale];
+    if (!mc || morale===2) return;
+    spawnIconEffect(x,y,{kind:'morale',unitId,glyph:mc.icon,color:mc.color,
+        flyTo:'moraleCorner',morale,duration:1500});
+}
+
+export function spawnConfusionMarker(point) {
+    spawnMoraleMark({...point,morale:0});
+}
+
 export function spawnMoraleEffect(unit) {
-    const existing = iconEffects.findIndex(effect => effect.kind === 'morale' && effect.unitId === unit.id);
-    if (existing !== -1) iconEffects.splice(existing, 1);
-    if (unit.morale === 2) return;
-    const mc = MORALE_CONFIG[unit.morale];
-    spawnIconEffect(unit.tile.x, unit.tile.y, {
-        kind: 'morale',
-        unitId: unit.id,
-        glyph: mc.icon,
-        label: mc.name,
-        color: mc.color,
-        flyTo: 'moraleCorner',
-        morale: unit.morale,
-        duration: 1500
-    });
+    if(!unit?.tile)return;
+    const {x,y,q,r}=unit.tile;
+    const morale=unit.morale;
+    if(morale!==0)spawnMoraleMark({unitId:unit.id,x,y,morale});
+    // Normal morale actions already reproduce this effect from their own replay path.
+    enqueueResultFloatText({result:'morale',amount:morale,x,y,q,r,
+        ...(morale===0 && {confusionUnitId:unit.id})},{broadcast:false});
 }
 
 // 晋升：徽章弹出（无标签、无辉光、无音效）→ 缩小飞回右下军衔角
@@ -489,7 +496,7 @@ export function getProjectileFlightMs(fromX, fromY, toX, toY) {
     return Math.min(190, 90 + Math.hypot(toX - fromX, toY - fromY) * 0.22);
 }
 
-export function spawnProjectile(fromX, fromY, toX, toY, isCrit, onImpact) {
+export function spawnProjectile(fromX, fromY, toX, toY, isCrit, onImpact, { noImpact = false } = {}) {
     const dx = toX - fromX;
     const dy = toY - fromY;
     const dist = Math.sqrt(dx * dx + dy * dy);
@@ -501,7 +508,7 @@ export function spawnProjectile(fromX, fromY, toX, toY, isCrit, onImpact) {
         dist,
         startTime: performance.now(),
         duration,
-        isCrit,
+        isCrit, noImpact,
         impactSpawned: false,
         onImpact: onImpact || null
     });
@@ -535,7 +542,7 @@ export function updateProjectiles(now) {
         // 命中：一次性触发爆炸粒子 + 命中回调（闪光/后坐力/震屏），随即移除弹体
         if (!p.impactSpawned && elapsed >= p.duration) {
             p.impactSpawned = true;
-            spawnCannonImpact(p.toX, p.toY, p.isCrit);
+            if (!p.noImpact) spawnCannonImpact(p.toX, p.toY, p.isCrit);
             if (p.onImpact) p.onImpact();
             projectiles.splice(i, 1);
         }
@@ -626,7 +633,7 @@ export function getTorpedoFlightMs(fromX, fromY, toX, toY) {
     return Math.max(620, Math.min(860, 520 + dist * 1.55));
 }
 
-export function spawnTorpedo(fromX, fromY, toX, toY, isCrit, onImpact) {
+export function spawnTorpedo(fromX, fromY, toX, toY, isCrit, onImpact, { noImpact = false } = {}) {
     const dx = toX - fromX;
     const dy = toY - fromY;
     const dist = Math.sqrt(dx * dx + dy * dy);
@@ -637,7 +644,7 @@ export function spawnTorpedo(fromX, fromY, toX, toY, isCrit, onImpact) {
         dx, dy, dist,
         startTime: performance.now(),
         duration,
-        isCrit,
+        isCrit, noImpact,
         impactSpawned: false,
         onImpact: onImpact || null
     });
@@ -678,7 +685,7 @@ export function updateTorpedoes(now) {
         const torpedo = torpedoes[i];
         if (!torpedo.impactSpawned && now - torpedo.startTime >= torpedo.duration) {
             torpedo.impactSpawned = true;
-            spawnTorpedoImpact(torpedo.toX, torpedo.toY, torpedo.isCrit, now);
+            if (!torpedo.noImpact) spawnTorpedoImpact(torpedo.toX, torpedo.toY, torpedo.isCrit, now);
             if (torpedo.onImpact) torpedo.onImpact();
             torpedoes.splice(i, 1);
         }
@@ -783,16 +790,16 @@ const DRONE_SHOT_INTERVAL_MS = 90;
 const DRONE_SHOT_FLIGHT_MS = 100;
 export const DRONE_PROJECTILE_IMPACT_MS = (DRONE_SHOT_COUNT - 1) * DRONE_SHOT_INTERVAL_MS + DRONE_SHOT_FLIGHT_MS;
 
-export function spawnGuerrillaBullet(fromX, fromY, toX, toY, isCrit, onImpact, { muteFire = false } = {}) {
+export function spawnGuerrillaBullet(fromX, fromY, toX, toY, isCrit, onImpact, { muteFire = false, noImpact = false } = {}) {
     droneProjectiles.push({
         fromX, fromY, toX, toY, startTime: performance.now(), duration: CULTURE_STRIKE_TIMING.normalBullet,
-        isCrit, onImpact, isGuerrillaBullet: true
+        isCrit, noImpact, onImpact, isGuerrillaBullet: true
     });
     spawnDroneMuzzleFlash(fromX, fromY, toX, toY, isCrit);
     if (!muteFire) playSound('guerrillaShot');
 }
 
-export function spawnDroneProjectile(fromX, fromY, toX, toY, isCrit, onImpact) {
+export function spawnDroneProjectile(fromX, fromY, toX, toY, isCrit, onImpact, { noImpact = false } = {}) {
     const now = performance.now();
     for (let b = 0; b < DRONE_SHOT_COUNT; b++) {
         droneProjectiles.push({
@@ -803,7 +810,7 @@ export function spawnDroneProjectile(fromX, fromY, toX, toY, isCrit, onImpact) {
             dist: Math.sqrt((toX - fromX) ** 2 + (toY - fromY) ** 2),
             startTime: now + b * DRONE_SHOT_INTERVAL_MS,
             duration: DRONE_SHOT_FLIGHT_MS,
-            isCrit,
+            isCrit, noImpact,
             impactSpawned: false,
             onImpact: b === DRONE_SHOT_COUNT - 1 ? onImpact : null
         });
@@ -866,7 +873,7 @@ export function updateDroneProjectiles(now) {
             p.impactSpawned = true;
             if (p.onImpact) p.onImpact();
             // 扫射曳光弹不产生命中火花（纯视觉，避免额外粒子开销）
-            if (!p._isStrafeTracer) {
+            if (!p._isStrafeTracer && !p.noImpact) {
                 spawnExplosionParticles(p.toX, p.toY, '#ffaa33', p.isCrit ? 8 : 5);
             }
             droneProjectiles.splice(i, 1);
@@ -1861,18 +1868,15 @@ export function playStukaStrafe(tile, results, camp, options = null) {
     }, 660);
 }
 
-export function playAirCommandImpact(kind, results, tileMap, delayMs, { showDodges = false, detonatedMines = [] } = {}) {
+export function playAirCommandImpact(kind, results, tileMap, delayMs, { detonatedMines = [] } = {}) {
     const strikes = results.map(hit => ({ ...hit, tile: tileMap.get(`${hit.q},${hit.r}`) })).filter(hit => hit.tile);
     const mines = (detonatedMines || []).map(mine => ({ ...mine, tile: tileMap.get(`${mine.q},${mine.r}`) })).filter(mine => mine.tile);
     const isStrafe = kind === 'strafe' || kind === 'stukaDiveBomb';
     setTimeout(() => {
         let impact = false;
         let mineDetonated = false;
-        for (const { tile, dodged } of strikes) {
-            if (dodged) {
-                if (showDodges) spawnShieldBlockEffect(tile.x, tile.y);
-                continue;
-            }
+        for (const { tile, dodged, wardBlocked } of strikes) {
+            if (dodged || wardBlocked) continue;
             impact = true;
             spawnExplosionParticles(tile.x, tile.y, '#ff8800', kind === 'stukaDiveBomb' ? 8 : isStrafe ? 15 : 10);
         }
@@ -2031,6 +2035,7 @@ export function spawnHeavyCannonShell(fromX, fromY, toX, toY, isCrit = false, on
         audio: opts.audio,
         muteFire: opts.muteFire === true,
         dodged: opts.dodged === true,
+        wardBlocked: opts.wardBlocked === true,
         areaImpact: opts.areaImpact !== false,
         still: opts.still === true,
         splash: opts.splash || [],
@@ -2149,7 +2154,7 @@ export function updateHeavyCannonShells(now) {
         }
         if (elapsed >= s.impactDelay) {
             heavyCannonShells.splice(i, 1);
-            if (!s.dodged) {
+            if (!s.dodged && !s.wardBlocked) {
                 if(s.audio?.impact) playSound(s.audio.impact,{requireReady:true});
                 else if(!s.audio) impactSound = true;
                 spawnHeavyCannonImpactDebris(s, now);
@@ -2385,6 +2390,7 @@ export function spawnKatyushaBarrage(fromX, fromY, toX, toY, isCrit = false, onI
                 duration: KATYUSHA_IMPACT_TIMES[0] - Math.min(i, 3) * 11,
                 isCrit,
                 dodged: opts.dodged === true,
+                wardBlocked: opts.wardBlocked === true,
                 muzzle: i === 0 ? { fromX, fromY, toX, toY, muteFire: opts.muteFire === true } : null,
                 onImpact: i === 0 && impactAt === KATYUSHA_IMPACT_MS ? onImpact : null
             });
@@ -2405,7 +2411,7 @@ export function updateKatyushaRockets(now) {
             r.muzzle = null;
         }
         if (elapsed >= r.duration) {
-            if (!r.dodged) spawnExplosionParticles(r.toX, r.toY, '#ff7b29', r.isCrit ? 12 : 8);
+            if (!r.dodged && !r.wardBlocked) spawnExplosionParticles(r.toX, r.toY, '#ff7b29', r.isCrit ? 12 : 8);
             if (r.onImpact) r.onImpact();
             katyushaRockets.splice(i, 1);
         }
@@ -2447,7 +2453,7 @@ export function drawKatyushaRockets(ctx2d, now) {
     }
 }
 
-export function spawnBanzaiDash(fromX, fromY, toX, toY, { killed = false, healAmt = 0, followup = false, destX = toX, destY = toY, dodged = false, showDodge = false, delayMs = 0 } = {}) {
+export function spawnBanzaiDash(fromX, fromY, toX, toY, { killed = false, healAmt = 0, followup = false, destX = toX, destY = toY, dodged = false, wardBlocked = false, delayMs = 0 } = {}) {
     const travelMs = Math.max(180, delayMs || 270);
     banzaiDashes.push({
         fromX, fromY, toX, toY, destX, destY,
@@ -2458,10 +2464,7 @@ export function spawnBanzaiDash(fromX, fromY, toX, toY, { killed = false, healAm
     // 起跳瞬间地面起跃波纹
     spawnRingWave(fromX, fromY, { color: '#fca5a5', maxRadius: 26, duration: 210, lineWidth: 2, glow: '#ef4444' });
     setTimeout(() => {
-        if (dodged) {
-            if (showDodge) spawnShieldBlockEffect(toX, toY);
-            return;
-        }
+        if (dodged || wardBlocked) return;
         spawnMeleeSlash(toX, toY, fromX, fromY, true);
         spawnSlashMarks(toX, toY, fromX, fromY, true);
         spawnDirectionalParticles(fromX, fromY, toX, toY, '#ef4444', 18);
@@ -2577,7 +2580,6 @@ export const guerrillaVeils = [];
 export function spawnGuerrillaConcealmentFx(x, y) {
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
     const now = performance.now();
-    spawnCommanderSkillEffect(x, y, '🌿', '敌后隐匿', false, '#86efac');
     spawnRingWave(x, y, { color: '#4ade80', maxRadius: 48, duration: 540, lineWidth: 3.4, count: 2, glow: '#16a34a' });
     guerrillaVeils.push({ x, y, startTime: now, duration: 760 });
     for (let i = 0; i < 16; i++) {
@@ -2590,21 +2592,18 @@ export function spawnGuerrillaConcealmentFx(x, y) {
 }
 
 /** 游击纵队破隐奇袭：瞬影残像突进 + X形双刃斩光 + 得手烟遁撤离表现 */
-export function spawnGuerrillaAmbushFx(fromX, fromY, toX, toY, { killed = false, dodged = false, retreatMp = 0 } = {}) {
+export function spawnGuerrillaAmbushFx(fromX, fromY, toX, toY, { killed = false, dodged = false, wardBlocked = false, retreatMp = 0 } = {}) {
     if (!Number.isFinite(fromX) || !Number.isFinite(fromY) || !Number.isFinite(toX) || !Number.isFinite(toY)) return;
     const now = performance.now();
     guerrillaAmbushes.push({
         fromX, fromY, toX, toY,
         killed: Boolean(killed),
-        dodged: Boolean(dodged),
+        dodged: Boolean(dodged), wardBlocked: Boolean(wardBlocked),
         startTime: now,
         duration: killed ? 680 : 540
     });
     spawnCommanderSkillEffect(toX, toY, '🗡️', killed ? '奇袭斩杀' : '奇袭', true, killed ? '#fde047' : '#86efac');
-    if (dodged) {
-        spawnShieldBlockEffect(toX, toY);
-        return;
-    }
+    if (dodged || wardBlocked) return;
     triggerAttackFlash(toX, toY, true);
     spawnDirectionalParticles(fromX, fromY, toX, toY, '#fde047', 12);
     spawnDirectionalParticles(fromX, fromY, toX, toY, '#4ade80', 10);
@@ -2743,7 +2742,7 @@ export function drawGuerrillaAmbushes(ctx2d, now) {
         }
 
         // 2. 飞镖命中目标后爆裂 X 形交叉斩光（仅未闪避时爆裂）
-        if (!a.dodged && elapsed >= flightMs - 20) {
+        if (!a.dodged && !a.wardBlocked && elapsed >= flightMs - 20) {
             const slashT = Math.min(1, (elapsed - (flightMs - 20)) / (a.duration - (flightMs - 20)));
             const slashAlpha = Math.max(0, 1 - slashT);
             const bladeLen = 28 + slashT * 14;

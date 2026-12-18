@@ -47,7 +47,7 @@ export const CELESTINE_FACTION_PASSIVE = Object.freeze({
     icon: '🔆',
     type: '阵营被动',
     color: '#f5d76e',
-    description: `场上同时存在≥2名不同身份的圣国将领时激活。【神罚】每整轮对全场攻击力最高的单位降下神罚，造成目标最大生命值${(CELESTINE_ORACLE_BALANCE.stagePercents[0] * 100).toFixed(0)}%~${(CELESTINE_ORACLE_BALANCE.stagePercents[CELESTINE_ORACLE_BALANCE.stagePercents.length - 1] * 100).toFixed(0)}%的真实伤害（随神临阶段递增）；【赐福】对全场防御力最低的单位附加等量护盾。神临阶段：每${CELESTINE_ORACLE_BALANCE.roundsPerStage}回合提升一级。`
+    description: `场上同时存在≥2名不同身份的圣国将领时激活。【神罚】每整轮对全场攻击力最高的单位降下神罚，造成目标最大生命值${(CELESTINE_ORACLE_BALANCE.stagePercents[0] * 100).toFixed(0)}%~${(CELESTINE_ORACLE_BALANCE.stagePercents[CELESTINE_ORACLE_BALANCE.stagePercents.length - 1] * 100).toFixed(0)}%的魔法伤害（随神临阶段递增）；【赐福】对全场防御力最低的单位附加等量护盾。神临阶段：每${CELESTINE_ORACLE_BALANCE.roundsPerStage}回合提升一级。`
 });
 
 export function isCelestineCommanderId(commanderId) {
@@ -175,7 +175,7 @@ export function getOracleStatueAnchor(gameState, campKey) {
  * 神谕脉冲结算（每整轮调用一次）。
  *
  * 失效检测（将领数不足/投降）→ 失效则清零并返回 null。
- * 否则 activeRounds+1，选神罚目标 → 真伤结算 → 选护盾目标 → 附加护盾。
+ * 否则 activeRounds+1，选神罚目标 → 魔法伤害结算 → 选护盾目标 → 附加护盾。
  * 返回脉冲载荷供广播和表现层使用。
  *
  * @param {object} state - gameState
@@ -228,7 +228,8 @@ export function resolveOraclePulse(state, campKey, { impactFxDelayMs = 0 } = {})
             smiteTarget._hpBarDelayUntil = performance.now() + impactFxDelayMs;
             smiteTarget._deferImpactFxUntil = performance.now() + impactFxDelayMs;
         }
-        smiteTarget.applyDamage(dmg, { source: 'true', attacker: null });
+        const damageResult = {};
+        smiteTarget.applyDamage(dmg, { source: 'true', attacker: null, damageResult });
         const hpAfter = Math.max(0, smiteTarget.hp);
         const actualDealt = Math.max(0, hpBefore - hpAfter);
         const killed = hpAfter <= 0;
@@ -237,6 +238,7 @@ export function resolveOraclePulse(state, campKey, { impactFxDelayMs = 0 } = {})
             q: smiteTarget.tile?.q,
             r: smiteTarget.tile?.r,
             dmg: actualDealt,
+            ...(Number.isFinite(damageResult.amount) ? {resolvedDamage:damageResult.amount} : {}),
             killed
         };
 
@@ -251,6 +253,7 @@ export function resolveOraclePulse(state, campKey, { impactFxDelayMs = 0 } = {})
                     performance.now() + impactFxDelayMs + CELESTINE_ORACLE_PULSE_TIMING.shieldFollowMs
                 );
             }
+            const shieldBefore = shieldTarget.activeShield ?? (shieldTarget._shield || 0);
             shieldTarget._shield = (shieldTarget._shield || 0) + actualDealt;
             shieldTarget._shieldMax = Math.max(shieldTarget._shieldMax || 0, shieldTarget._shield);
             shieldTarget._shieldTurns = 1; // 仅当回合有效，下次脉冲即消失
@@ -258,7 +261,8 @@ export function resolveOraclePulse(state, campKey, { impactFxDelayMs = 0 } = {})
                 unitId: shieldTarget.id,
                 q: shieldTarget.tile?.q,
                 r: shieldTarget.tile?.r,
-                amount: actualDealt
+                amount: actualDealt,
+                shieldBefore
             };
         }
 

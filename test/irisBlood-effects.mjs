@@ -380,8 +380,8 @@ try {
     assert.deepEqual(cast.recreatedUnits,purple);
     assert.deepEqual(cast.jumpedEvents,['impact']);
     console.log('✓ P3: pressure, camps and original faction flags change on first contact; live shafts, residual smoke, quiet and dropped-frame handling');
-    // The trigger owns the gameplay effect, not the next RAF. Check during
-    // the same JS stack, including a re-entrant attempt in the heal callback.
+    // The order has one locked charge; all existing effects start together at
+    // release. Include re-entrant attempts on input and in the heal callback.
     const castNow=await p.evaluate(async()=>{
         const {gameState:s}=await import('/js/state.js');
         const {on}=await import('/js/eventBus.js');
@@ -392,35 +392,42 @@ try {
         king.canAct=true; king.remainingMP=king.getEffectiveSpeed();
         target.hp=60; target.remainingMP=0; target.canAct=false;
         bindGeneral(target,3);
-        let casts=0,heals=0,repeated;
-        const offCast=on('input:commanderSkillUsed',e=>{ if (e.skill==='royal-order') casts++; });
+        let casts=0,heals=0,repeated,releaseAt,healedAt,petals=0;
+        const c=document.createElement('canvas').getContext('2d');
+        c.stroke=()=>{
+            const m=c.getTransform();
+            if (c.strokeStyle==='#ffec98' && c.globalAlpha>.4 && Math.hypot(m.e-target.tile.x,m.f-target.tile.y-11)<.01) petals++;
+        };
+        const offCharge=on('fx:commanderImpact',e=>{if(e.kind==='decree')releaseAt=e.releaseAt;});
+        const offCast=on('input:commanderSkillUsed',e=>{
+            if(e.skill!=='royal-order')return;
+            casts++;
+            drawFxLayer('aboveUnits',c,performance.now());
+        });
         const offHeal=on('match:unitHpChanged',e=>{
             if (e.unit!==target || e.source!=='heal') return;
+            healedAt=performance.now();
             if (++heals===1) repeated=s._royalOrder(king,target);
         });
         try {
             const accepted=s._royalOrder(king,target);
-            const c=document.createElement('canvas').getContext('2d');
-            let petals=0;
-            c.stroke=()=>{
-                const m=c.getTransform();
-                if (c.strokeStyle==='#ffec98' && c.globalAlpha>.4 && Math.hypot(m.e-target.tile.x,m.f-target.tile.y-11)<.01) petals++;
-            };
-            drawFxLayer('aboveUnits',c,performance.now());
+            const earlyRepeat=s._royalOrder(king,target);
             const snapshot=()=>[target.hp,target.remainingMP===target.getEffectiveSpeed(),target.canAct,!!target._irisLock,
                 king.canAct,king.remainingMP,casts,heals];
             const now=snapshot(), locked=!!s._campaignInputLock;
             await s._campaignSequence;
-            return {accepted,repeated,locked,petals,now,after:snapshot(),released:!s._campaignInputLock,
+            return {accepted,repeated,earlyRepeat,releaseAt,healedAt,locked,petals,now,after:snapshot(),released:!s._campaignInputLock,
                 blocked:!s._royalOrder(king,target),expected:60+Math.round(.33*target.maxHp)};
-        } finally { offCast(); offHeal(); }
+        } finally { offCharge(); offCast(); offHeal(); }
     });
     assert.ok(castNow.accepted && castNow.locked && castNow.released && castNow.blocked);
-    assert.equal(castNow.repeated,false);
+    assert.equal(castNow.repeated,false);assert.equal(castNow.earlyRepeat,false);
+    assert.ok(castNow.healedAt>=castNow.releaseAt-9);
     assert.equal(castNow.petals,3);
-    assert.deepEqual(castNow.now,[castNow.expected,true,true,false,false,0,1,1]);
-    assert.deepEqual(castNow.after,castNow.now);
-    console.log('✓ Adrian: instant single heal, unlock and action refill, three visible petals before the first RAF');
+    assert.deepEqual(castNow.now,[60,false,false,true,true,castNow.now[5],0,0]);
+    assert.ok(castNow.now[5]>0);
+    assert.deepEqual(castNow.after,[castNow.expected,true,true,false,false,0,1,1]);
+    console.log('✓ Adrian: locked charge, one synchronized heal, unlock, action refill and three visible petals at release');
 
     // With no caster in the presentation object, all light must originate
     // at the receiving tile. Track the current and released motes separately.

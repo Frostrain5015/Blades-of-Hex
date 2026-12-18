@@ -1,13 +1,14 @@
 import { emit } from './eventBus.js';
-import { enqueueFloatText } from './floatTexts.js';
+import { enqueueResultFloatText } from './floatTexts.js';
+import { DODGE_TAIL_MS } from './dodgeMotion.js';
 
-// A unit and an empty protected city use identical float text and shield.
-export function presentCombatDodge(state, tile, delayMs = 0, unitId, shieldImpact = false) {
+// Only a genuine evasion; shields (including Griffin Gate) never enter this route.
+export function presentCombatDodge(state, tile, delayMs = 0, unitId = tile?.unit?.id, durationMs = DODGE_TAIL_MS) {
     if (tile && state) {
-        const { x, y } = tile;
-        enqueueFloatText({ kind: 'shield', x, y, value: 0, text: '闪避', timeLeft: 950, delayMs, shieldImpact },
-            { gs: state, stagger: !shieldImpact });
-        emit('fx:dodge', { x, y, ...(unitId != null && { unitId }), delayMs });
+        const { x, y, q, r } = tile;
+        enqueueResultFloatText({ result: 'dodge', x, y, q, r, delayMs,
+            evadeUnitId: unitId, evadeDurationMs: durationMs }, { gs: state });
+        emit('fx:dodge', { x, y, unitId, delayMs, durationMs });
     }
     return { dmg: 0, isCrit: false, floatMult: 1, dodged: true };
 }

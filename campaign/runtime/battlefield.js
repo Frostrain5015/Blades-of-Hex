@@ -94,7 +94,7 @@ export function buildBattlefieldFromConfig(config, gameState) {
         unit._rebuildRankProfile({ adjustResources: false });
         const controller = gameState.factions?.[spec.camp]?.controller;
         if (unit.pendingSpecialization && controller !== 'human') {
-            unit.chooseSpecialization(chooseDefaultSpecialization(unit, gameState));
+            unit.chooseSpecialization(chooseDefaultSpecialization(unit, gameState), false, {silent:true});
         }
         // 生命值：优先绝对 hp，其次 hpPct（1~100 百分比），默认满血。
         if (typeof spec.hp === 'number') {

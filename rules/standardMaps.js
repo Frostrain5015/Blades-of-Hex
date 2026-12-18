@@ -391,12 +391,6 @@ export const STANDARD_MAP_FAMILIES = deepFreeze([
         name: '无主航路',
         description: '跳岛海战 夺取中央航母',
         maps: { 2: TWO_PLAYER_ARCHIPELAGO, 3: THREE_PLAYER_ARCHIPELAGO }
-    },
-    {
-        id: 'river-valley',
-        name: '河谷防线',
-        description: '争夺水闸 切换渡河路线',
-        maps: { 2: TWO_PLAYER_RIVER_VALLEY }
     }
 ]);
 
@@ -419,8 +413,10 @@ export function normalizeStandardMapFamilyId(mapId) {
 
 export function getStandardMap(playerCount, familyId = DEFAULT_STANDARD_MAP_ID) {
     const normalizedFamilyId = normalizeStandardMapFamilyId(familyId);
+    const seats = Number(playerCount) === 3 ? 3 : 2;
+    // Retired from new matches, but old saves and replay logs still load the original layout.
+    if (normalizedFamilyId === 'river-valley' && seats === 2) return TWO_PLAYER_RIVER_VALLEY;
     const family = STANDARD_MAP_FAMILIES.find(entry => entry.id === normalizedFamilyId)
         || STANDARD_MAP_FAMILIES[0];
-    const seats = Number(playerCount) === 3 ? 3 : 2;
     return family.maps[seats] || STANDARD_MAP_FAMILIES[0].maps[seats];
 }

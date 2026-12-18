@@ -30,18 +30,19 @@ function shieldSetup() {
 }
 
 // 旧硬编码列表（迁移前 gameLogic 中的字符串判定），作为回归基准：
-const OLD_DELAYED = ['lightning', 'mgNest', 'shield', 'orbitalStrike'];
+// 碉堡现场成形；启用回合由独立 readiness 规则控制，不是卡牌演出延迟。
+const DELAYED_IMPACTS = ['lightning', 'shield', 'orbitalStrike'];
 const OLD_NO_DISCARD = ['commanderDeploy', 'orbitalStrike'];
 const OLD_NO_COPY = ['commanderDeploy', 'diveStrafe', 'carpetBomb', 'airlift', 'orbitalStrike'];
 
 const ALL_IDS = new Set([
     ...Object.keys(CARD_FLAGS),
-    ...OLD_DELAYED, ...OLD_NO_DISCARD, ...OLD_NO_COPY
+    ...DELAYED_IMPACTS, 'mgNest', ...OLD_NO_DISCARD, ...OLD_NO_COPY
 ]);
 
-test('CARD_FLAGS.delayed 与旧 isDelayedCard 列表一致', () => {
+test('只有真正延时结算的卡牌进入延时列表，碉堡立即成形', () => {
     for (const id of ALL_IDS) {
-        assert.equal(Boolean(getCardMeta(id).delayed), OLD_DELAYED.includes(id), `delayed 不一致: ${id}`);
+        assert.equal(Boolean(getCardMeta(id).delayed), DELAYED_IMPACTS.includes(id), `delayed 不一致: ${id}`);
     }
 });
 

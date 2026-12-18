@@ -1,3 +1,5 @@
+import { getOrbitalCardGrantPose } from './orbitalAuthorizationFx.js';
+import { isAirfieldOperational, isDefenseBuildingOperational, isFieldFortificationOperational } from '../rules/fortificationReadiness.js';
 import { STRAFE_MISSING_HP_TEXT } from '../rules/strafe.js';
 import { getUndergroundIntelligenceStatus } from '../rules/undergroundIntelligence.js';
 import { CULTURE_STRIKES, cultureStrikeCooldown, cultureStrikeUnavailable, hasCultureStrikeTarget } from '../rules/cultureStrike.js';
@@ -482,7 +484,7 @@ function _collectBoardActions(unit, tile = null) {
     }
     if (setupComplete && isMechanicEnabled(gameState, 'airCommands')) {
         const canOpenAirCommands = tile?.isCity && tile.installation?.type === 'airfield'
-            && tile.installation.status === 'ready' && _isLocalActionCamp(tile.camp);
+            && isAirfieldOperational(tile.installation) && _isLocalActionCamp(tile.camp);
         const active = !!gameState.airViewActive;
         persistentActions.push(canOpenAirCommands ? {
             key: `airCommands:${tile.q}:${tile.r}`,
@@ -938,7 +940,7 @@ function _activateBoardAction(action) {
             return;
         }
         const tile = gameState.tileMap.get(`${action.tileQ},${action.tileR}`);
-        if (tile?.installation?.type !== 'airfield' || tile.installation.status !== 'ready') return;
+        if (!isAirfieldOperational(tile?.installation)) return;
         _showAirCommandChoice(tile);
         return;
     }
@@ -1192,6 +1194,7 @@ function _handleCardCanvasClick(e) {
     // search from top card down
     for (let i = n - 1; i >= 0; i--) {
         const cardEntry0 = hand[i];
+        if(getOrbitalCardGrantPose(gameState,campKey,i,cardEntry0)?.hidden)continue;
         const cardId0 = typeof cardEntry0 === 'object' ? cardEntry0.id : cardEntry0;
         const cfg = TACTICAL_CARD_CONFIG[cardId0] || COLONEL_CARDS[cardId0];
         if (!cfg) continue;
@@ -1498,7 +1501,7 @@ function _getPassiveRuntimeState(unit, skill) {
     if (unit.commander === 'martyr' && skill.name === '殉道') {
         if (unit._martyrPrimed) {
             const balance = COMMANDER_BALANCE_CONFIG.martyr.balance;
-            presentation.desc = '生命锁定为' + balance.triggerHp + '，下回合开始时对' + balance.explosionRange + '格范围内所有非己方单位造成基于攻击力的真实伤害。';
+            presentation.desc = '生命锁定为' + balance.triggerHp + '，下回合开始时对' + balance.explosionRange + '格范围内所有非己方单位造成基于攻击力的范围伤害。';
             presentation.color = '#ff5533';
             presentation.status = '已进入倒计时';
             presentation.active = true;
@@ -1695,18 +1698,19 @@ function _buildEffectItems(tile, unit) {
     const terrainEffect = _getTerrainEffect(tile);
     const items = terrainEffect ? [terrainEffect] : [];
     if (tile.installation?.type === 'airfield') {
-        const ready = tile.installation.status === 'ready';
+        const ready = isAirfieldOperational(tile.installation);
         items.push({
             key: `installation:airfield:${tile.q}:${tile.r}`,
-            icon: ready ? '🛫' : '🏗️',
-            label: ready ? '机场' : '施工中',
-            desc: ready ? '已建成机场设施，可调度空军执行作战指令。' : '正在建设机场，完工后可调度空军执行作战指令。',
+            icon: '🛫',
+            label: '机场',
+            desc: ready ? '可调度空军执行作战指令。' : '尚未启用，不能调度空军。',
             color: ready ? '#9fd7ff' : '#e8c477',
-            status: ready ? '当前生效' : `剩余${tile.installation.turnsRemaining || 1}回合`,
+            status: ready ? '当前生效' : '下个己方回合启用',
             kind: 'effect'
         });
     }
-    const fortType = getFieldFortification(tile)?.type;
+    const field = getFieldFortification(tile);
+    const fortType = field?.type;
     const fortification = FORTIFICATION_CONFIG[fortType];
     if (fortification) {
         items.push({
@@ -1716,7 +1720,7 @@ function _buildEffectItems(tile, unit) {
             desc: tile._campaignStructure && fortType === 'flak'
                 ? `为本塔提供${Math.round(fortification.antiAirReduction * 100)}%防空火力。` : fortification.desc,
             color: '#e8c477',
-            status: '当前生效',
+            status: isFieldFortificationOperational(field) ? '当前生效' : '下个己方回合启用',
             kind: 'effect'
         });
     }
@@ -1844,14 +1848,10 @@ function _buildPassiveItems(unit) {
             kind: 'passive'
         });
     }
-    if (unit._constructionScaffold) {
-        const remain = Number.isFinite(unit._constructionScaffold.readyRound)
-            ? Math.max(0, unit._constructionScaffold.readyRound - getRoundIndex(gameState))
-            : Math.max(1, unit._constructionScaffold.turnsRemaining || 1);
+    if (!isDefenseBuildingOperational(unit)) {
         items.push({
-            key: 'construction:scaffold', icon: '🏗️', label: '碉堡脚手架',
-            desc: '施工期间不能攻击，可被敌军摧毁；完工后建成碉堡。',
-            color: '#e8c477', count: '⏳' + remain, status: `施工中 剩余${remain}回合`, kind: 'effect'
+            key: 'fortification:inactive', icon: '🛡️', label: unit.config.name,
+            desc: '启用前不能攻击或反击。', color: '#e8c477', status: '下个己方回合启用', kind: 'effect'
         });
     }
     // 天衡【日月天衡】暴击加护：释放后本阵营全体（含普通兵）暴击率提升，持续2回合。
@@ -1935,7 +1935,7 @@ function _buildPassiveItems(unit) {
             key: 'faction:celestine-oracle',
             icon: '🔆',
             label: '神谕',
-            desc: '每轮开始时，【祂】对全场攻击力最高的单位降下神罚造成真实伤害，并为全场防御力最低的单位施加等量护盾；伤害与护盾比例随轮次提升。',
+            desc: '每轮开始时，【祂】对全场攻击力最高的单位降下神罚造成魔法伤害，并为全场防御力最低的单位施加等量护盾；伤害与护盾比例随轮次提升。',
             color: '#f5d76e',
             status: `当前神临 ${stageName}`,
             count: '',
@@ -2213,11 +2213,11 @@ function _describeBoardAction(action) {
     } else if (action.kind === 'buildFieldFortification' || action.kind === 'buildBunker') {
         kicker = '建设';
         desc = action.kind === 'buildBunker'
-            ? '在相邻己方空地搭建脚手架，下一次己方回合开始时完工。'
-            : '在当前己方陆地立即修建，消耗建造者本回合全部行动。';
+            ? '在相邻己方空地建成碉堡，下个己方回合启用。'
+            : '立即建成，下个己方回合启用。消耗建造者本回合全部行动。';
     } else if (action.kind === 'fieldRepair') {
         kicker = '工程师技能';
-        desc = '修复相邻己方建筑或碉堡脚手架50%最大生命值。';
+        desc = '为相邻己方建筑恢复50%最大生命值。';
     }
 
     const statusParts = [];
@@ -2896,6 +2896,7 @@ export function initInput() {
             // search from top card (highest index) downward
             let found = -1;
             for (let i = n2 - 1; i >= 0; i--) {
+                if(getOrbitalCardGrantPose(gameState,ck,i,hand2[i])?.hidden)continue;
                 const bx = cxBase2 + (n2 - 1 - i) * peekW2;
                 const by = cyBase2;
                 if (cx >= bx && cx <= bx + cardW2 && cy >= by && cy <= by + cardH2) {
@@ -2944,6 +2945,7 @@ export function initInput() {
                     const hand2 = gameState.playerHands[ck] || [];
                     for (let i = hand2.length - 1; i >= 0; i--) {
                         const cardEntry = hand2[i];
+                        if(getOrbitalCardGrantPose(gameState,ck,i,cardEntry)?.hidden)continue;
                         const cardId = typeof cardEntry === 'object' ? cardEntry.id : cardEntry;
                         const cardW = 90, cardH = 130, peekW = 72;
                         const bx = 8 + (hand2.length - 1 - i) * peekW;
@@ -3553,8 +3555,6 @@ function _applySpecializationChoice(unitId, specializationKey) {
     const unit = _findUnitById(unitId);
     if (!unit || !_isLocalActionUnit(unit) || !unit.chooseSpecialization(specializationKey, true)) return;
     _closeChoiceModal();
-    const name = getSpecialization(unit.type, unit.specializationKey)?.name || '新兵种';
-    notify(`已专精为${name}`, 'success');
     showSelectionHudForTile(unit.tile);
     updateUI();
     recordAuxiliaryAction('chooseSpecialization', {

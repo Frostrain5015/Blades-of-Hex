@@ -11,6 +11,7 @@ import { getRoyalBattleshipAirReduction, ROYAL_ESCORT_RADIUS } from './naval.js'
 import { AIRFIELD_BASE_RANGE, getAirCommandRange } from './airCommands.js';
 import { isUnitVisibleToCamp } from './visibility.js';
 import { UNIT_CONFIG } from './units.js';
+import { isAirfieldOperational, isFieldFortificationOperational } from './fortificationReadiness.js';
 
 function tileKeyOf(tile) {
     return `${tile.q},${tile.r}`;
@@ -67,14 +68,14 @@ export function resolveAirViewState(state, viewerCamp, options = {}) {
                     r: tile.r,
                     campKey: campToKey(tile.camp),
                     isFriendly: friendly,
-                    status: tile.installation.status || 'ready',
+                    status: isAirfieldOperational(tile.installation) ? 'ready' : 'inactive',
                     range
                 });
             }
         }
 
         const fort = fortificationsEnabled ? getFieldFortification(tile) : null;
-        if (fort?.type === 'flak') {
+        if (fort?.type === 'flak' && isFieldFortificationOperational(fort)) {
             const op = tile.unit || getStructureFlakOperator(tile);
             const hasLivingOp = !!op && (op.hp == null || op.hp > 0);
             if (hasLivingOp && tileVisible(tile) && isUnitVisibleToCamp(op, viewerCamp, state)) {

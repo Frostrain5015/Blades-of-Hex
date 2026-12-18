@@ -1,6 +1,6 @@
 // 殉道者 —— 殉道 + 挽歌
 import { COMMANDER_CONFIG } from '../rules/commanders.js';
-import { enqueueFloatText } from '../js/floatTexts.js';
+import { enqueueResultFloatText } from '../js/floatTexts.js';
 import { getRoundIndex } from '../rules/turns.js';
 import { raiseBaseMorale } from '../rules/morale.js';
 
@@ -24,7 +24,9 @@ export default {
       const addedBonus = Math.min(elegyDamageCap - currentBonus, newDeaths * Math.round((BALANCE.elegyDamagePerDeath || 0.05) * 100));
       if (addedBonus > 0) {
         unit._elegyBonus = currentBonus + addedBonus;
-        helpers.spawnFx(unit.tile.x, unit.tile.y, '🎵', '挽歌');
+        const {x,y,q,r}=unit.tile;
+        enqueueResultFloatText({result:'statIncreased',stat:'damage',before:currentBonus,
+          after:unit._elegyBonus,x,y,q,r},{gs:gameState});
         helpers.logMessage(`殉道者【挽歌】：${newDeaths}名友军阵亡 → 伤害+${addedBonus}% 累计+${unit._elegyBonus}%/${elegyDamageCap}%`);
       }
       unit._elegyProcessed = deathCount;
@@ -51,10 +53,11 @@ export default {
           const result = unit._resolveDamage(unit, tile.unit, dmgMult, 0, false, false, false);
           const dmg = Math.round(result.dmg);
           const victim = tile.unit;
-          const killed = victim.applyDamage(dmg, { source: 'ranged', attacker: unit });
-          enqueueFloatText({
+          const damageResult = {};
+          const killed = victim.applyDamage(dmg, { source: 'ranged', attacker: unit, damageResult });
+          if (damageResult.amount > 0) enqueueResultFloatText({
             x: tile.x, y: tile.y, q: tile.q, r: tile.r,
-            value: dmg, isCrit: result.isCrit, timeLeft: 900
+            result:'damage', amount:damageResult.amount, isCrit: result.isCrit, timeLeft: 900
           }, { gs: gameState });
           if (killed) {
             helpers.logMessage(`殉道者自爆击杀${victim.camp.name}${victim.config.name} ${dmg}伤害`);

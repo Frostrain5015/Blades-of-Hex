@@ -1,6 +1,6 @@
 // 吸血鬼 —— 嗜血
 import { COMMANDER_CONFIG } from '../rules/commanders.js';
-import { enqueueFloatText } from '../js/floatTexts.js';
+import { enqueueResultFloatText } from '../js/floatTexts.js';
 
 const { definition: DEFINITION, balance: BALANCE } = COMMANDER_CONFIG.vampire;
 
@@ -19,16 +19,17 @@ export default {
     if (overflow > 0) {
       shieldGain = Math.round(overflow * BALANCE.overflowToShieldPct);
       if (shieldGain > 0) {
+        const before = unit.activeShield ?? (unit._shield || 0);
         const newShield = Math.min(BALANCE.shieldCap, (unit._shield || 0) + shieldGain);
         shieldGain = newShield - (unit._shield || 0);
         unit._shield = newShield;
         unit._shieldMax = Math.max(unit._shieldMax || 0, BALANCE.shieldCap);
+        if (unit.tile && shieldGain !== 0) {
+          const { x, y, q, r } = unit.tile;
+          enqueueResultFloatText({ result: 'shield', before, after: unit.activeShield ?? newShield, x, y, q, r },
+            { gs: helpers.gameState });
+        }
         if (shieldGain > 0) {
-          if (unit.tile) {
-            const { x, y, q, r } = unit.tile;
-            enqueueFloatText({ kind: 'shield', sign: '+', x, y, q, r, value: shieldGain },
-              { gs: helpers.gameState, stagger: false });
-          }
           helpers.logMessage(`吸血鬼【嗜血】：溢出治疗转化为护盾+${shieldGain} 当前护盾${unit._shield}/${BALANCE.shieldCap}`);
         }
       }

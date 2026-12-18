@@ -37,7 +37,8 @@ export async function run(browser) {
                     camp: CAMP.player2,
                     config: { name: '步' },
                     lastDamage: 0,
-                    applyDamage(d) {
+                    applyDamage(d, options) {
+                        if(options?.damageResult) options.damageResult.amount=d;
                         this.lastDamage = d;
                         this.hp -= d;
                         return this.hp <= 0;

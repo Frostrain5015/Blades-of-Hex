@@ -1,13 +1,14 @@
 // Browser-only bridge from domain events to Canvas effects.
 // Engine modules emit descriptive events and never import this file.
 import { on } from './eventBus.js';
+import { MAGIC_DAMAGE } from '../rules/damageTypes.js';
 import {
     spawnExplosionParticles,
     spawnHealParticles,
     triggerHealFlash,
     triggerScreenShake,
     spawnCommanderSkillEffect,
-    spawnMoraleEffect,
+    spawnMoraleEffect, spawnConfusionMarker,
     triggerFactionMoraleFlash,
     spawnRankUpEffect,
     spawnSoulRecallEffect, soulCurseEffects,
@@ -24,6 +25,8 @@ import { playSound } from './audio.js';
 import { CELESTINE_ORACLE_PULSE_TIMING } from '../rules/celestine.js';
 import { CELESTINE_FACTION_SYNERGY } from '../rules/factionSynergies.js';
 import { playAureliaOathPresentation } from './aureliaOathPresentation.js';
+import { presentOrbitalAuthorization } from './orbitalAuthorizationFx.js';
+import { settings } from './config.js';
 import { playEagleSynergyPresentation } from './eagleSynergyPresentation.js';
 import { playCelestineOraclePresentation } from './celestineOraclePresentation.js';
 import { playTianhengBorrowDayPresentation } from './tianhengPresentation.js';
@@ -31,26 +34,31 @@ import { playNoctisBloodMoonPresentation } from './noctisBloodMoonPresentation.j
 import { spawnBloodMoonSlash } from './effects.js';
 import { gameState, getViewingCamp, logMessage, updateUI } from './state.js';
 import { getUnitDisplayName } from '../rules/units.js';
-import { enqueueFloatText } from './floatTexts.js';
+import { enqueueFloatText, enqueueResultFloatText } from './floatTexts.js';
+import { presentUnitConcealment } from './concealmentFeedback.js';
+import { resolveLegacyGuerrillaConcealment } from './legacyGuerrillaConcealment.js';
 import { queueKmtStrongholdImpact } from './kmtStrongholdEffects.js';
 import { getPresentedTileVisibilityState } from './fogOfWar.js';
 import { FREE_RESISTANCE_EFFECT, isCampCulture } from '../rules/cultures.js';
-import { isFriendly } from '../rules/diplomacy.js';
 
 on('fx:healFlash', ({ x, y }) => triggerHealFlash(x, y));
 on('fx:healParticles', ({ x, y }) => spawnHealParticles(x, y));
 on('fx:commanderSkill', ({ x, y, glyph, label }) => spawnCommanderSkillEffect(x, y, glyph, label));
-on('fx:guerrillaConcealment', ({ q, r, x, y, campKey }) => {
-    if (!isFriendly(gameState, campKey, getViewingCamp()) || !isHistoricalEffectVisible({ q, r })) return;
-    spawnGuerrillaConcealmentFx(x, y);
+on('fx:guerrillaConcealment', event => {
+    const cue=resolveLegacyGuerrillaConcealment(gameState,event,getViewingCamp());
+    if (!cue || !isHistoricalEffectVisible(cue.unit.tile)) return;
+    const {x,y}=cue.unit.tile;
+    spawnGuerrillaConcealmentFx(x,y);
+    if (cue.needsFloat) presentUnitConcealment(gameState,cue.unit,{broadcast:false});
 });
-on('fx:guerrillaAmbush', ({ fromX, fromY, fromQ, fromR, x, y, q, r, dodged, killed, retreatMp }) => {
+on('fx:guerrillaAmbush', ({ fromX, fromY, fromQ, fromR, x, y, q, r, dodged, wardBlocked, killed, retreatMp }) => {
     if (!isHistoricalEffectVisible({ q, r })) return;
     const fxOriginX = isHistoricalEffectVisible({ q: fromQ, r: fromR }) ? fromX : x;
     const fxOriginY = isHistoricalEffectVisible({ q: fromQ, r: fromR }) ? fromY : y;
-    spawnGuerrillaAmbushFx(fxOriginX, fxOriginY, x, y, { dodged, killed, retreatMp });
+    spawnGuerrillaAmbushFx(fxOriginX, fxOriginY, x, y, { dodged, wardBlocked, killed, retreatMp });
 });
 on('fx:morale', ({ unit }) => spawnMoraleEffect(unit));
+on('fx:confusionMarker', spawnConfusionMarker);
 on('fx:factionMorale', ({ color }) => triggerFactionMoraleFlash(color));
 on('fx:explosion', ({ x, y, color, count }) => spawnExplosionParticles(x, y, color, count));
 on('fx:screenShake', ({ strength, duration }) => triggerScreenShake(strength, duration));
@@ -66,7 +74,7 @@ function showDefenseShield({ x, y, delayMs = 0, sound }) {
     const paint=()=>{if(gameState.tiles===board)spawnShieldBlockEffect(x,y,sound);};
     if(delayMs>0) setTimeout(paint,delayMs); else paint();
 }
-on('fx:dodge',showDefenseShield);
+// Genuine dodges use the unit silhouette; only blocks render a shield.
 on('fx:shieldBlock',showDefenseShield);
 on('fx:freeResistance', ({ q, r, x, y, delayMs = 0, affected = [] }) => {
     const paint = () => {
@@ -81,9 +89,10 @@ on('fx:freeResistance', ({ q, r, x, y, delayMs = 0, affected = [] }) => {
                     color: '#c1efff', maxRadius: 32, duration: 620, lineWidth: 3.6, count: 2, glow: '#69baff'
                 });
                 spawnDirectionalParticles(ally.x, ally.y + 10, ally.x, ally.y, '#a4d7ff', 8);
-                enqueueFloatText({ kind: 'shield', x: ally.x, y: ally.y, q: ally.q, r: ally.r,
-                    text: `🛡 +${FREE_RESISTANCE_EFFECT.shield}`, sign: '+', value: FREE_RESISTANCE_EFFECT.shield, timeLeft: 1050
-                }, { gs: gameState, broadcast: false, stagger: false });
+                enqueueResultFloatText({
+                    result: 'shield', x: ally.x, y: ally.y, q: ally.q, r: ally.r,
+                    before: ally.shieldBefore ?? 0, after: ally.shieldAfter ?? FREE_RESISTANCE_EFFECT.shield, timeLeft: 1050
+                }, { gs: gameState, broadcast: false });
             }
         }
     };
@@ -115,25 +124,24 @@ on('fx:historicalPassive', event => {
 });
 on('audio:play', ({ soundName }) => playSound(soundName));
 on('fx:aureliaOath', event => playAureliaOathPresentation(event));
-// 天鹰【天基支援协议】：轨道补给走全屏 Hero；天基打击授权是轻量表现（将领处卫星标记）。
+// 天鹰【天基支援协议】：轨道补给走全屏 Hero；天基打击从跨过阈值的受击单位发出。
 // 日志统一在此落地：同步结算路径由广播 relay，延迟结算路径两端各自确定性重算，
 // 均经本桥，presentationEventId 由 Hero 层去重。
 on('fx:eagleSynergy', event => {
     if (event?.kind === 'orbitalGrant') {
-        const factionName = gameState.factions?.[event.campKey]?.name || '';
-        logMessage(`🛰️ ${factionName}阵营技能【天基打击授权】：天基武器就绪，获得对策卡【天基打击】`);
-        for (const commander of event.commanders || []) {
-            if (Number.isFinite(commander.x) && Number.isFinite(commander.y)) {
-                spawnCommanderSkillEffect(commander.x, commander.y, '🛰️', '天基打击授权');
-            }
-        }
-        playSound('commanderSkill');
+        const tile = event.triggerTile;
+        const unit=tile && gameState.tileMap?.get(`${tile.q},${tile.r}`)?.unit;
+        presentOrbitalAuthorization(gameState,event,{
+            visible: tile && isHistoricalEffectVisible(tile), still:settings.reducedMotion===true,
+            sourceUnit:unit?.id===tile?.unitId?unit:null
+        });
         return;
     }
     const factionName = gameState.factions?.[event.campKey]?.name || '';
     logMessage(`📦 ${factionName}阵营被动【轨道补给】：天基平台完成战果核算，拨付$${event.goldAwarded}`);
     if (event.goldAwarded > 0) playEagleSynergyPresentation(event);
 });
+on('fx:orbitalAuthorizationSignal', () => playSound('commanderSkill'));
 // 轨道补给结算节拍：向棋盘发放金币雨与 +$ 浮字（由后半段动画在对点时触发）
 on('fx:eagleSupplyDrop', event => {
     const cities = (event.cities || [])
@@ -184,14 +192,14 @@ on('fx:celestineOraclePulse', event => {
 
     const resolveUnitLabel = ref => { const tu = Number.isFinite(ref?.q) && Number.isFinite(ref?.r) ? gameState.tileMap?.get(`${ref.q},${ref.r}`)?.unit : null; const u = (tu && tu.id === ref?.unitId ? tu : null) || gameState.tiles?.find(t => t.unit?.id === ref?.unitId)?.unit; return u ? `${u.camp?.name || ''}${getUnitDisplayName(u)}` : (ref?.unitId || '目标单位'); };
     if (event.smite) {
-        logMessage(`⚡ ${factionName}【神罚】→ 对 ${resolveUnitLabel(event.smite)} 造成 ${event.smite.dmg} 点真实伤害${event.smite.killed ? '，将其消灭' : ''}`);
+        logMessage(`⚡ ${factionName}【神罚】→ 对 ${resolveUnitLabel(event.smite)} 造成 ${event.smite.dmg} 点魔法伤害${event.smite.killed ? '，将其消灭' : ''}`);
         const point = resolvePoint(event.smite);
         const smiteImpact = () => {
             if (point) {
                 // 事件自复制路径（本地 emit 一次、远端经 payload 重 emit 一次）：不进广播捕获
                 enqueueFloatText({
                     x: point.x, y: point.y,
-                    value: event.smite.dmg, isTrueDmg: true, timeLeft: 1200
+                    value: event.smite.resolvedDamage ?? event.smite.dmg, damageType: MAGIC_DAMAGE, timeLeft: 1200
                 }, { broadcast: false });
                 spawnExplosionParticles(point.x, point.y, '#f5d76e', 18);
                 spawnExplosionParticles(point.x, point.y, '#fff6d8', 10);
@@ -217,10 +225,10 @@ on('fx:celestineOraclePulse', event => {
         const shieldImpact = () => {
             if (point) {
                 // 赐福改为护盾跳字；事件自复制路径：不进广播捕获
-                enqueueFloatText({
-                    kind: 'shield', sign: '+',
-                    x: point.x, y: point.y,
-                    value: event.shield.amount, timeLeft: 1200
+                const before = event.shield.shieldBefore ?? 0;
+                enqueueResultFloatText({
+                    result: 'shield', before, after: before + event.shield.amount,
+                    x: point.x, y: point.y, q: event.shield.q, r: event.shield.r, timeLeft: 1200
                 }, { broadcast: false });
                 spawnHealParticles(point.x, point.y);
             }

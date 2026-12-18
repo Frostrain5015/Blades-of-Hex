@@ -29,7 +29,7 @@ export async function run(browser) {
         {
             const u = { _fallen: true, hp: 150, maxHp: 200, commander: 'fallenAngel', camp,
                 tile: { x: 400, y: 300, q: 0, r: 0 },
-                applyDamage(d, o) { this.hp = Math.max(o?.minHp ?? 0, this.hp - d); return this.hp <= 0; } };
+                applyDamage(d, o) { if(o?.damageResult) o.damageResult.amount=d; this.hp = Math.max(o?.minHp ?? 0, this.hp - d); return this.hp <= 0; } };
             const gs = { tiles: [{ q: 0, r: 0, x: 400, y: 300, unit: u }], damageTexts: [] };
             cmdr.onTurnStart(gs, camp, { logMessage: () => {}, spawnFx: () => {} });
             assert(gs.damageTexts.length > 0, '黑流失伤害数字');

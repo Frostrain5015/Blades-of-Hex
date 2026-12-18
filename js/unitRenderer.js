@@ -1,3 +1,4 @@
+import { sampleDodgeMotion } from './dodgeMotion.js';
 import { getCommanderBadgeScale } from './commanderImpactFx.js';
 // Unit canvas rendering and visual interpolation. This module intentionally owns all Canvas/effect imports.
 import { HEX_SIZE, ctx, drawHexagonOutline, settings, frameInfo, MORALE_CONFIG, roundRectPath } from './config.js';
@@ -32,6 +33,37 @@ import {
 // values instead of duplicating the local badge geometry or adding rule fields
 // to Unit/network snapshots.
 export { UNIT_BADGE_RADIUS, UNIT_BADGE_CENTER_Y, UNIT_HUD_OUTER_RADIUS };
+
+// The sphere, gauge and glyph are composited before fading so their overlapping
+// Canvas fills don't make the 'ghost' opaque. A single small reusable sprite
+// is shared only by currently evading pawns; no board-sized buffers or filters.
+let ghostSprite, ghostCtx;
+function drawEvadingBadge(target, pose, options) {
+    if (!pose) { drawUnitBadge(target, options); return; }
+    const half = 30, side = 2 * half, density = 3;
+    if (!ghostCtx) {
+        ghostSprite = document.createElement('canvas');
+        ghostSprite.width = ghostSprite.height = side * density;
+        ghostCtx = ghostSprite.getContext('2d');
+    }
+    ghostCtx.setTransform(density,0,0,density,half*density,half*density);
+    ghostCtx.clearRect(-half,-half,side,side);
+    drawUnitBadge(ghostCtx, options);
+    target.save();
+    const incoming = target.globalAlpha;
+    target.globalAlpha = incoming * pose.echo;
+    target.drawImage(ghostSprite, -half, -half, side, side);
+    target.globalAlpha = incoming * pose.alpha;
+    target.drawImage(ghostSprite, pose.dx-half, -half, side, side);
+    // Restrained cool glint on the moving edge, not a second ring or a shield.
+    target.globalAlpha = incoming * pose.rim;
+    target.strokeStyle = '#edfaff';
+    target.lineWidth = .85;
+    target.beginPath();
+    target.arc(pose.dx, options.centerY, options.radius + 1.5, -1.35, .58);
+    target.stroke();
+    target.restore();
+}
 
 function isHumanTurn(gameState) {
     if (gameState.campaignMode) return gameState.factions?.[campToKey(gameState.currentCamp)]?.controller === 'human';
@@ -226,7 +258,7 @@ export function drawUnitBadgeAboveFog(unit, gameState) {
     if (unit._isDrone || unit.type === 'drone') {
         ctx.translate(0, Math.sin(frameInfo.now / 1000 * 2.5) * 3);
     }
-    drawUnitBadge(ctx, {
+    drawEvadingBadge(ctx, sampleDodgeMotion(gameState,unit.id,frameInfo.now,settings.reducedMotion), {
         radius: UNIT_BADGE_RADIUS,
         centerY: UNIT_BADGE_CENTER_Y,
         flagColors,
@@ -234,7 +266,7 @@ export function drawUnitBadgeAboveFog(unit, gameState) {
         hpRatio,
         shieldRatio,
         waterColor: isWaterTile(unit.tile) ? getSurfaceBaseColor(getTileSurface(unit.tile)) : null,
-        glyph: resolveUnitBadgeGlyph(unit.type, Boolean(unit._engineerScaffold)),
+        glyph: resolveUnitBadgeGlyph(unit.type),
         ..._resolveUniqueBadgeOptions(unit, gameState)
     });
     ctx.restore();
@@ -294,7 +326,8 @@ export function drawUnit(unit, gameState, { deathGhost = false } = {}) {
             ctx.translate(0, Math.sin(time * 2.5) * 3);
         }
 
-        const squash = getCommanderBadgeScale(unit.id, now, settings.reducedMotion === true);
+        const evasivePose = !deathGhost && sampleDodgeMotion(gs,unit.id,now,settings.reducedMotion);
+        const squash = !evasivePose && getCommanderBadgeScale(unit.id, now, settings.reducedMotion === true);
         if (squash) {
             ctx.translate(0, UNIT_BADGE_CENTER_Y + squash.rise);
             ctx.scale(squash.x, squash.y);
@@ -338,7 +371,7 @@ export function drawUnit(unit, gameState, { deathGhost = false } = {}) {
             ctx.restore();
         }
 
-        drawUnitBadge(ctx, {
+        drawEvadingBadge(ctx, evasivePose, {
             radius: badgeR,
             centerY: UNIT_BADGE_CENTER_Y,
             flagColors: cc,
@@ -346,7 +379,7 @@ export function drawUnit(unit, gameState, { deathGhost = false } = {}) {
             hpRatio,
             shieldRatio,
             waterColor: isWaterTile(unit.tile) ? getSurfaceBaseColor(getTileSurface(unit.tile)) : null,
-            glyph: resolveUnitBadgeGlyph(unit.type, Boolean(unit._engineerScaffold)),
+            glyph: resolveUnitBadgeGlyph(unit.type),
             ..._resolveUniqueBadgeOptions(unit, gs)
         });
 

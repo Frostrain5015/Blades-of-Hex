@@ -53,7 +53,7 @@ export const FIRE_SEA_CONFIG = Object.freeze({
     defenseReduction: 0.35,
     hpLossPct: 0.05,
     color: '#ff6422',
-    desc: '防御力降低35%，每回合开始时流失5%最大生命值。'
+    desc: '防御力降低35%，每回合开始时受到相当于最大生命值5%的魔法伤害。'
 });
 
 export const BANZAI_CHARGE_CONFIG = Object.freeze({

@@ -105,6 +105,15 @@ test('历史文化房间在真人确认后一次性抽取剩余国旗', { timeou
         await once(client, 'open');
         return { inbox, send: message => client.send(JSON.stringify(message)) };
     }
+    const retiredMapRequest = await connect();
+    retiredMapRequest.send({ type: 'createRoom', maxPlayers: 2, standardMapId: 'river-valley' });
+    await waitFor(() => retiredMapRequest.inbox.some(message => message.type === 'roomCreated'), 5000, 'create room with retired map id');
+    const retiredRoom = retiredMapRequest.inbox.find(message => message.type === 'roomCreated');
+    retiredMapRequest.send({ type: 'listRooms' });
+    await waitFor(() => retiredMapRequest.inbox.some(message => message.type === 'roomList'), 5000, 'list public rooms');
+    assert.equal(retiredMapRequest.inbox.find(message => message.type === 'roomList').rooms
+        .find(room => room.roomId === retiredRoom.roomId)?.standardMapId, 'crown-ring');
+
     const { inbox, send } = await connect();
     const guest = await connect();
     send({ type: 'createRoom', maxPlayers: 3, factionRuleMode: 'culture', doubleCommanderMode: true });

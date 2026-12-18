@@ -25,15 +25,25 @@ try {
         const {on}=await import('/js/eventBus.js');
         const find=id=>s.tiles.find(t=>t.unit?.id===id)?.unit;
         const unit=find('crown-north-gun'),boss=find('severus');
+        unit._shield=unit._shieldMax=200;
+        unit._shieldTurns=999;
         window.whisperProbe={s,unit,boss,find,end:()=>{void endTurn({skipConfirmation:true});},casts:[], hits:[], windups:[], timing:[],
+            thunder:[],whisperDamage:[],
+
             check:()=>({base:getBaseMorale(unit),visible:unit.morale,penalty:unit.moralePenaltyUntil,
                 whisper:!!unit._irisWhisperUntil,act:unit.canAct,mp:unit.remainingMP,
                 moves:getMovableTiles(unit).length,attacks:getAttackableTiles(unit).length,
                 timed:unit.getTimedEffects(s).map(e=>e.label)})};
+        const play=Howl.prototype.play;
+        Howl.prototype.play=function(...args) {
+            if (typeof this._src==='string' && this._src.endsWith('/lightning.mp3')) whisperProbe.thunder.push(performance.now());
+            return play.apply(this,args);
+        };
         on('fx:commanderImpact',e=>{
             if(e.kind==='regent')whisperProbe.windups.push({...e,phase:boss._regentPhase,hidden:!!boss._campaignHidden});
         });
-        on('match:unitHpChanged',({unit,oldHp,newHp,effect,sourceUnit})=>{
+        on('match:unitHpChanged',({unit,oldHp,newHp,source,effect,sourceUnit})=>{
+            if(effect==='regentWhisper')whisperProbe.whisperDamage.push({id:unit.id,source,time:performance.now(),cast:whisperProbe.windups.length});
             if(effect?.startsWith('regent'))whisperProbe.timing.push({effect,time:performance.now(),charge:whisperProbe.windups.at(-1)});
             if(effect?.startsWith('regent')) whisperProbe.hits.push(
                 [unit.id,oldHp-newHp,effect,sourceUnit?.id]);
@@ -76,6 +86,17 @@ try {
         expected:Math.round(whisperProbe.unit.maxHp*.1)}));
     assert.deepEqual(whisper.hits,Array.from({length:2},()=>[
         'crown-north-gun',whisper.expected,'regentWhisper','severus']));
+    const magic=await page.evaluate(()=>{
+        const {s,unit,thunder,whisperDamage}=whisperProbe;
+        return {shield:unit._shield,thunder,damage:whisperDamage,typed:(s._pendingFloatTexts||[])
+            .filter(f=>f.damageType==='magic' && f.q===unit.tile.q && f.r===unit.tile.r)
+            .map(f=>[f.value,f.isCrit||false])};
+    });
+    assert.equal(magic.shield,200,'P1 magic bypasses the ordinary shield');
+    assert.equal(magic.thunder.length,5,'one original lightning sound per P1 cast, not per target');
+    for(const cue of magic.thunder)
+        assert.ok(magic.damage.some(hit=>hit.source==='true'&&Math.abs(hit.time-cue)<22),'thunder belongs to the damage frame');
+    assert.deepEqual(magic.typed,[[whisper.expected,false],[whisper.expected,false]]);
 
     // A real flank remains when the spell is cleared; remove those troops
     // during the cut and the later board refresh clears only that new penalty.

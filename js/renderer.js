@@ -1,10 +1,14 @@
-import { drawCommanderImpacts } from './commanderImpactFx.js';
+import { drawOrbitalAuthorizationSignals, getOrbitalCardGrantPose } from './orbitalAuthorizationFx.js';
+import { drawCommanderImpacts, getCommanderWindupEnd } from './commanderImpactFx.js';
 import { HEX_SIZE, LOGICAL_W, LOGICAL_H, ctx, cardCanvas, cardCtx, hexPath, drawHexagonOutline, roundRectPath, COUNTER_RELATION, frameInfo, MORALE_CONFIG, TACTICAL_CARD_CONFIG, CARD_SYSTEM_CONFIG, HEX_NEIGHBORS, pulseSine, COLONEL_CARDS, COLONEL_CARD_GOLD, settings } from './config.js';
 import { getCommander, allCommanders as COMMANDER_CONFIG } from '../commander/index.js';
 import { getPortrait, getTransparentPortrait } from './portraitLoader.js';
 import { gameState } from './state.js';
 import { getBoardCamera } from './boardCamera.js';
 import { flushFloatTexts } from './floatTexts.js';
+import { canViewConcealment } from '../rules/concealmentVisibility.js';
+import { isMagicDamageFloat } from '../rules/damageTypes.js';
+import { isAirfieldOperational, isDefenseBuildingOperational, isFieldFortificationOperational } from '../rules/fortificationReadiness.js';
 import { COMBAT_FLOAT_FONT } from '../rules/symbols.js';
 import { isNetworkGame, getMyRole } from './network.js';
 import {
@@ -95,6 +99,7 @@ import {
     drawAirViewAaSourceBadge,
     drawAirViewAirfieldMarker,
     drawAirViewOverlapHatches,
+    drawOperationalRangeContour,
     drawAntiAirCoveragePreview,
     drawHologramMotif,
     drawSniperAimTargets,
@@ -1135,7 +1140,15 @@ function _renderGame() {
     // ── 将领特效图层：weatherOverlay（天气粒子之后；占星者星光力场覆绘）──
     drawFxLayer('weatherOverlay', ctx, now);
 
-    drawCommanderImpacts(ctx, now, settings.reducedMotion === true, unit => unit?.tile && getUnitVisualPos(unit));
+    drawCommanderImpacts(ctx, now, settings.reducedMotion === true, unit => {
+        if(!unit?.tile)return null;
+        const pos=getUnitVisualPos(unit);
+        const pennant=commanderPennantFrame(unit,pos,now);
+        return {...pos,pennantTop:pennant.anchorY+(pennant.pY-pennant.anchorY)*pennant.drawScale,
+            titleVisible:commanderPennantVisible(unit,unit.tile,getViewingCamp())};
+    });
+
+    drawOrbitalAuthorizationSignals(ctx,gameState,now,settings.reducedMotion===true);
 
     // 攻击闪光
     drawAttackFlashes(ctx, now);
@@ -1205,10 +1218,17 @@ function _renderGame() {
     if (coinParticles.length > 0) drawCoinParticles(ctx);
 
     // 文字特效（在所有 VFX 之后绘制，确保不被光束/光环等特效遮挡）
-    drawDamageTexts(now);
-    drawHealTexts(now);
-    drawShieldTexts(now);
-    drawGoldTexts(now);
+    const windup = getCommanderWindupEnd(now) > now;
+    drawDamageTexts(now, windup);
+    if (windup) {
+        // Pause typography, not timers/rules for the underlying effects.
+        for (const group of [gameState.damageTexts,gameState.healTexts,gameState.shieldTexts,gameState.goldTexts])
+            for (const text of group || []) text.lastUpdate = now;
+    } else {
+        drawHealTexts(now);
+        drawShieldTexts(now);
+        drawGoldTexts(now);
+    }
 
     // 战争迷雾遮罩（遭遇战模式）—— 在所有 VFX 之后绘制，防止特效穿透暴露位置
     if (gameState.skirmishFog) {
@@ -2249,8 +2269,15 @@ function drawOperationInteractionRoute(now) {
 
 // ===== 统一“符号+标签”宣告特效绘制（技能/士气/晋升共用一条管线） =====
 function drawIconEffects(now) {
+    const windup = getCommanderWindupEnd(now) > now;
     for (let i = iconEffects.length - 1; i >= 0; i--) {
         const fx = iconEffects[i];
+        if (windup && fx.label && fx.kind !== 'shield') {
+            fx.startTime += Math.max(0, now - Math.max(fx.startTime,fx._lastPresentedAt ?? now));
+            fx._lastPresentedAt = now;
+            continue;
+        }
+        fx._lastPresentedAt = now;
         const elapsed = now - fx.startTime;
         if (elapsed > fx.duration) { iconEffects.splice(i, 1); continue; }
         if (fx.kind === 'morale') _drawMoraleIconEffect(fx, elapsed);
@@ -2749,14 +2776,14 @@ function _buildAirViewSignature(viewerCamp) {
         if (!isPlayableBoardTile(tile)) continue;
         const vis = fog ? (isTileVisible(tile, viewerCamp, gameState) ? 1 : 0) : 1;
         visChars.push(vis);
-        const af = tile.installation?.type === 'airfield' ? tile.installation.status || 'ready' : '';
+        const af = tile.installation?.type === 'airfield' ? isAirfieldOperational(tile.installation) ? 'ready' : 'inactive' : '';
         const fieldFort = getFieldFortification(tile);
-        const fort = fieldFort?.type || '';
+        const fort = fieldFort ? `${fieldFort.type}:${isFieldFortificationOperational(fieldFort) ? 1 : 0}` : '';
         const fortCamp = fieldFort?.campKey || '';
         const u = tile.unit;
         if (!af && !fort && !u) continue;
         const unitToken = u
-            ? `${u.id}:${u.hp > 0 ? 1 : 0}:${campToKey(u.camp)}:${u.type}:${u.specializationKey || ''}:${u.commander || ''}:${u._rank ?? u.rank ?? 0}:${u._commanderSuppressed ? 1 : 0}:${isUnitVisibleToCamp(u, viewerCamp, gameState) ? 1 : 0}`
+            ? `${u.id}:${u.hp > 0 ? 1 : 0}:${campToKey(u.camp)}:${u.type}:${u.specializationKey || ''}:${u.commander || ''}:${u._rank ?? u.rank ?? 0}:${u._commanderSuppressed ? 1 : 0}:${isUnitVisibleToCamp(u, viewerCamp, gameState) ? 1 : 0}:${isDefenseBuildingOperational(u) ? 1 : 0}`
             : '';
         const carrierRange = u?.type === 'carrier' && u.hp > 0 ? u.getEffectiveRange?.() : '';
         tileTokens.push(`${tile.q},${tile.r},${campToKey(tile.camp)},${af},${fort}:${fortCamp},${unitToken},${carrierRange ?? ''}`);
@@ -2837,24 +2864,8 @@ function _getAirViewSession(viewerCamp) {
 }
 
 function _drawPlatformRangeContour(entry, { alpha, pulse, reducedMotion }) {
-    if (!entry?.tiles?.length) return;
-    const { platform } = entry;
-    ctx.save();
-    ctx.beginPath();
-    for (const tile of entry.tiles) hexPath(ctx, tile.x, tile.y, HEX_SIZE * 0.992);
-    ctx.fillStyle = platform.isFriendly ? '#28d97c' : '#ff4636';
-    ctx.globalAlpha = alpha * 0.04;
-    ctx.fill();
-    ctx.restore();
-
-    strokeHexRegionContours(ctx, entry.contours, {
-        stroke: platform.isFriendly ? 'rgba(95, 238, 176, 0.84)' : 'rgba(255, 130, 120, 0.84)',
-        lineWidth: 2.5,
-        inner: 'rgba(240, 252, 255, 0.60)',
-        innerWidth: 0.95,
-        glow: platform.isFriendly ? 'rgba(40, 217, 124, 0.62)' : 'rgba(255, 70, 54, 0.62)',
-        glowBlur: reducedMotion ? 8 : 7 + pulse * 4,
-        alpha: alpha * (0.86 + pulse * 0.14)
+    if (entry) drawOperationalRangeContour(ctx,entry.contours,{
+        isFriendly:entry.platform.isFriendly,alpha,pulse,reducedMotion
     });
 }
 
@@ -3572,22 +3583,33 @@ function drawRangeApertures(now) {
 }
 
 // ===== 伤害文本（弹跳+强击特效） =====================
-function drawDamageTexts(now) {
-    flushFloatTexts(now);
+function drawDamageTexts(now, hidden = false) {
+    const viewer = gameState.skirmishFog ? getViewingCamp() : null;
+    flushFloatTexts(now, gameState, viewer ? text => floatTextVisible(text, viewer, now) : null);
+    if (hidden) return;
     gameState.damageTexts = gameState.damageTexts.filter(text => {
         text.timeLeft -= now - text.lastUpdate;
         text.lastUpdate = now;
         if (text.timeLeft <= 0) return false;
 
+        if (text.tone==='concealment' || Array.isArray(text.visibleToCampKeys)) {
+            const viewingCamp=viewer || getViewingCamp();
+            const key=campToKey(viewingCamp);
+            const unit=gameState.tileMap?.get(`${text.q},${text.r}`)?.unit;
+            if (!text.visibleToCampKeys?.includes(key) || unit?.id!==text.concealmentUnitId
+                || !canViewConcealment(unit,viewingCamp,gameState)) return false;
+        }
+        if ((text.kind === 'dodge' || text.kind === 'status') && viewer && !floatTextVisible(text, viewer, now)) return true;
         const progress = 1 - text.timeLeft / 900;
         const bounce = Math.sin(progress * Math.PI) * 12;
         const alpha = Math.max(0, 1 - progress * 0.6);
-        const isBig = text.isCrit || text.isTrueDmg;
+        const isMagic = isMagicDamageFloat(text);
+        const isBig = text.isCrit || isMagic;
         const scale = isBig ? 1 + (1 - progress) * 0.5 : 1;
 
         ctx.save();
         ctx.globalAlpha = alpha;
-        ctx.translate(text.x, text.y - 30 - bounce);
+        ctx.translate(text.x, text.y - 30 - bounce - (text.kind === 'status' ? text.offsetY || 0 : 0));
         ctx.scale(scale, scale);
         ctx.textAlign = 'center';
         ctx.font = `bold ${isBig ? 24 : 18}px ${COMBAT_FLOAT_FONT}`;
@@ -3595,8 +3617,23 @@ function drawDamageTexts(now) {
         ctx.shadowBlur = isBig ? 8 : 4;
 
         if (text.text) {
-            ctx.fillStyle = text.color || '#bae6fd';
-            ctx.shadowColor = text.shadowColor || '#0284c7';
+            const conversionColors=text.tone==='converted' ? getFlagColors(text.factionColor) : null;
+            const statusPalette = conversionColors ? [conversionColors.light,conversionColors.dark]
+                : text.tone === 'poison' ? ['#b2ec78','#26441a']
+                : text.tone === 'morale' ? [MORALE_CONFIG[text.moraleLevel]?.color || '#a0a8b0','#272833']
+                : text.tone === 'statusRemoved' ? ['#c4f1d6','#284e41']
+                : text.tone === 'auraGain' ? ['#bdecc8','#28523d']
+                : text.tone === 'statReduced' ? ['#f5b4aa','#662d2d']
+                : text.tone === 'attackReady' ? ['#ffedc7','#684629']
+                : text.tone === 'concealment' ? ['#b3d8da','#234b53']
+                : text.tone === 'card' ? ['#f5ecd1','#44371d']
+                : text.tone === 'actAgain' ? ['#fff1b6','#664420']
+                : text.tone === 'continueMoving' ? ['#e4f1d9','#344c34']
+                : text.tone === 'specialization' ? ['#ffe4a4','#624218']
+                : text.tone === 'construction' ? ['#e5decb','#3b3c41']
+                : text.tone === 'cityDisabled' ? ['#ffb9a5','#6d3029'] : null;
+            ctx.fillStyle = statusPalette?.[0] ?? (text.kind === 'dodge' ? '#eaf5f6' : text.color || '#bae6fd');
+            ctx.shadowColor = statusPalette?.[1] ?? (text.kind === 'dodge' ? '#334e5d' : text.shadowColor || '#0284c7');
             ctx.shadowBlur = 10;
             ctx.font = `bold 17px ${COMBAT_FLOAT_FONT}`;
             ctx.fillText(text.text, 0, 0);
@@ -3606,14 +3643,17 @@ function drawDamageTexts(now) {
             ctx.shadowColor = '#1d5c38';
             ctx.shadowBlur = 8;
             ctx.fillText(`+${Math.round(text.value)}`, 0, 0);
-        } else if (text.isTrueDmg) {
-            ctx.fillStyle = '#ffe850';
-            ctx.shadowColor = '#ffaa00';
-            ctx.shadowBlur = 18;
-            ctx.fillText(`-${Math.round(text.value)}`, 0, 0);
-            // 二次绘制强化灼烧感
-            ctx.shadowBlur = 8;
-            ctx.fillText(`-${Math.round(text.value)}`, 0, 0);
+        } else if (isMagic) {
+            // Lilac foreground for all magic sources, readable even over purple territory.
+            const label = `-${Math.round(text.value)}`;
+            ctx.fillStyle = '#e3a2ff';
+            ctx.strokeStyle = '#36134d';
+            ctx.lineWidth = 2;
+            ctx.lineJoin = 'round';
+            ctx.shadowColor = '#6923d8';
+            ctx.shadowBlur = 12;
+            ctx.strokeText(label, 0, 0);
+            ctx.fillText(label, 0, 0);
         } else if (text.isCityDamage) {
             ctx.fillStyle = text.isCrit ? '#ff7a32' : '#ffc45c';
             ctx.shadowColor = text.isCrit ? '#ff3d00' : '#8a3f0b';
@@ -3660,12 +3700,18 @@ function drawHealTexts(now) {
 }
 
 // ===== 护盾文本（淡蓝，样式仿治疗浮字） =====================
+function floatTextVisible(text, viewer, now) {
+    return !Number.isFinite(text.q) || !Number.isFinite(text.r)
+        || getPresentedTileVisibilityState(text, viewer, gameState, now) === 'visible';
+}
 function drawShieldTexts(now) {
     if (!gameState.shieldTexts) gameState.shieldTexts = [];
+    const viewer = gameState.skirmishFog ? getViewingCamp() : null;
     gameState.shieldTexts = gameState.shieldTexts.filter(text => {
         text.timeLeft -= now - text.lastUpdate;
         text.lastUpdate = now;
         if (text.timeLeft <= 0) return false;
+        if (viewer && !floatTextVisible(text, viewer, now)) return true;
 
         const progress = 1 - text.timeLeft / 1000;
         const floatUp = progress * 20;
@@ -3679,9 +3725,10 @@ function drawShieldTexts(now) {
         ctx.shadowBlur = 8;
         if (text.text) {
             ctx.font = `bold 17px ${COMBAT_FLOAT_FONT}`;
-            ctx.shadowColor = '#0284c7';
+            const muted = text.tone === 'muted';
+            ctx.shadowColor = muted ? '#313741' : '#0284c7';
             ctx.shadowBlur = 10;
-            ctx.fillStyle = '#bae6fd';
+            ctx.fillStyle = muted ? '#bdc2ca' : '#bae6fd';
             ctx.fillText(text.text, text.x, text.y - 30 - floatUp - (text.offsetY || 0));
         } else {
             ctx.fillStyle = '#76e7ff';
@@ -3887,7 +3934,7 @@ function _resolveDeployMeta(cardEntry, campKey) {
     };
 }
 
-function _drawObserverHands(cctx, W, H) {
+function _drawObserverHands(cctx, W, H, now) {
     const campKeys = (gameState.turnOrder || ['player1', 'player2'])
         .filter(k => k !== 'neutral' && gameState.factions?.[k]?.active !== false);
     if (campKeys.length === 0) return;
@@ -3904,7 +3951,8 @@ function _drawObserverHands(cctx, W, H) {
     for (let rIdx = 0; rIdx < campKeys.length; rIdx++) {
         const ck = campKeys[rIdx];
         const faction = gameState.factions?.[ck];
-        const hand = gameState.playerHands?.[ck] || [];
+        const hand = (gameState.playerHands?.[ck] || [])
+            .filter((entry,index)=>!getOrbitalCardGrantPose(gameState,ck,index,entry,now)?.hidden);
         const rowY = topPad + rIdx * (rowBudget + rowGap);
         const flagColor = getFlagColors(faction?.colorId || faction?.color)?.main || '#d4af37';
         const isActing = currentKey === ck;
@@ -4013,7 +4061,7 @@ export function drawCardCanvas(now) {
 
     if (isMultiHandObserver) {
         cardCanvas.style.display = 'block';
-        _drawObserverHands(cctx, W, H);
+        _drawObserverHands(cctx, W, H, now);
         return;
     }
 
@@ -4165,6 +4213,8 @@ export function drawCardCanvas(now) {
 
     for (let i = 0; i < n; i++) {
         const cardEntry = hand[i];
+        const grantPose=getOrbitalCardGrantPose(gameState,campKey,i,cardEntry,now);
+        if(grantPose?.hidden)continue;
         const cardId = typeof cardEntry === 'object' ? cardEntry.id : cardEntry;
         const isCopyCard = typeof cardEntry === 'object' && cardEntry._copy;
         if (_flyingCard && i === n - 1 && cardId === _flyingCard.cardId) continue;
@@ -4209,6 +4259,11 @@ export function drawCardCanvas(now) {
             : (!canUse || (isDeploy && alreadyDeployed) || (isColCard && !hasGold));
         drawOpts.disabled = disabled;
         _drawPokerCard(cctx, x, y, cardW, cardH, cfg, drawOpts);
+        if (grantPose?.glow>0) {
+            cctx.save();cctx.globalAlpha=grantPose.glow;
+            cctx.lineWidth=2;cctx.strokeStyle='#9aeaff';cctx.shadowBlur=11;cctx.shadowColor='#528aff';
+            cctx.beginPath();cctx.roundRect(x-cardW/2+1,y-cardH/2+1,cardW-2,cardH-2,8);cctx.stroke();cctx.restore();
+        }
     }
 
     // 顶层渲染选中的目标卡片
@@ -4489,30 +4544,35 @@ function _griffinPennantSprite(image,crop,width,height,cutIn,pointExtend) {
     return sprite;
 }
 
+function commanderPennantFrame(unit,{x,y},now) {
+    // The source crop is square; the title and portrait share the same frame,
+    // including Iron Guard's larger picture and the deployment-scale transform.
+    const scale=unit.commander==='ironGuard' ? 1.25 : 1;
+    const pw=55*scale,ph=pw,cutIn=16*scale,pointExtend=7*scale;
+    const pX=x-pw/2,pY=y-ph-14;
+    const appearT=unit._cmdrAssignedAt ? Math.min(1,Math.max(0,(now-unit._cmdrAssignedAt)/1600)) : 1;
+    const easeT=1-(1-appearT)**3;
+    return {pw,ph,cutIn,pointExtend,pX,pY,appearT,easeT,drawScale:.6+.4*easeT,
+        anchorX:x,anchorY:pY+ph+pointExtend};
+}
+
+function commanderPennantVisible(unit,tile,viewingCamp) {
+    return !unit._campaignHidden && isUnitVisibleToCamp(unit,viewingCamp,gameState,{ignoreAiBypass:true})
+        && (!gameState.skirmishFog || isTileVisible(tile,viewingCamp,gameState));
+}
+
 function drawCommanderPennants() {
     const viewingCamp = getViewingCamp();
     for (const tile of gameState.tiles) {
         const unit = tile.unit;
         if (!unit || !unit.isCommanderUnit) continue;
-        if (!isUnitVisibleToCamp(unit, viewingCamp, gameState, { ignoreAiBypass: true })) continue;
-        if (gameState.skirmishFog && !isTileVisible(tile, viewingCamp, gameState)) continue;
-        if (unit._campaignHidden) continue;
+        if (!commanderPennantVisible(unit,tile,viewingCamp)) continue;
         const portrait = getTransparentPortrait(unit.getCommanderPortraitId());
         if (!portrait) continue;
 
-        // 部署过渡动画：1600ms 内淡入+缩放
-        const now = performance.now();
-        const assignedAt = unit._cmdrAssignedAt || 0;
-        const elapsed = now - assignedAt;
-        const TRANSITION_MS = 1600;
-        const appearT = assignedAt > 0 ? Math.min(1, elapsed / TRANSITION_MS) : 1;
+        const {pw,ph,cutIn,pointExtend,pX,pY,appearT,easeT,drawScale,anchorX,anchorY}
+            = commanderPennantFrame(unit,unit.getVisualPos(),frameInfo.now);
         if (appearT <= 0) continue;
-
-        const pos = unit.getVisualPos();
-        const vx = pos.x, vy = pos.y;
-        // 铁卫头部占比小，放大比例
-        const scale = unit.commander === 'ironGuard' ? 1.25 : 1.0;
-        const pw = 55 * scale;
         const iw = portrait.naturalWidth;
         const ih = portrait.naturalHeight;
 
@@ -4521,11 +4581,6 @@ function drawCommanderPennants() {
         const crop = getCommanderPennantCrop(iw, ih);
         const cropW = crop.width;
         const cropH = crop.height;
-        const ph = pw * (cropH / cropW);
-        const cutIn = 16 * scale;
-        const pointExtend = 7 * scale;
-        const pX = vx - pw / 2;
-        const pY = vy - ph - 14;
         if (gameState.scenarioId==='iris-14' && appearT===1) {
             const sprite=_griffinPennantSprite(portrait,crop,pw,ph,cutIn,pointExtend);
             if(sprite) {
@@ -4542,11 +4597,6 @@ function drawCommanderPennants() {
         const sy = crop.y;
 
         // 部署过渡：从底部尖端缩放展开 + 淡入
-        const anchorX = pX + pw / 2;
-        const anchorY = pY + ph + pointExtend;
-        const easeT = 1 - Math.pow(1 - appearT, 3); // ease-out cubic
-        const drawScale = 0.6 + 0.4 * easeT;
-
         ctx.save();
         ctx.globalAlpha = easeT;
         ctx.translate(anchorX, anchorY);

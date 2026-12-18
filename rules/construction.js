@@ -11,11 +11,11 @@ import { getCulturalAirfieldCost, getHistoricalCost } from './cultures.js';
 import { getStandardMap } from './standardMaps.js';
 
 export const CONSTRUCTION_CONFIG = Object.freeze({
-    trench: Object.freeze({ name: '战壕', cost: 2, engineerCost: 1, range: 0, buildTurns: 0 }),
-    flak: Object.freeze({ name: '高射机枪', cost: 2, engineerCost: 1, range: 0, buildTurns: 0 }),
-    bunker: Object.freeze({ name: '碉堡', cost: 10, engineerCost: 7, range: 1, buildTurns: 1 }),
-    shoreBattery: Object.freeze({ name: '要塞炮', cost: 10, range: 0, buildTurns: 0 }),
-    airfield: Object.freeze({ name: '机场', cost: 10, engineerCost: 7, range: 0, buildTurns: 1 }),
+    trench: Object.freeze({ name: '战壕', cost: 2, engineerCost: 1, range: 0 }),
+    flak: Object.freeze({ name: '高射机枪', cost: 2, engineerCost: 1, range: 0 }),
+    bunker: Object.freeze({ name: '碉堡', cost: 10, engineerCost: 7, range: 1 }),
+    shoreBattery: Object.freeze({ name: '要塞炮', cost: 10, range: 0 }),
+    airfield: Object.freeze({ name: '机场', cost: 10, engineerCost: 7, range: 0 }),
     fieldRepair: Object.freeze({ name: '战地抢修', cost: 3, range: 1, healPct: 0.50, cooldown: 2 })
 });
 
@@ -27,8 +27,7 @@ export function isOrdinaryGroundBuilder(unit) {
 }
 
 /**
- * 同类防御建筑间距：siteTile 的 minDist 半径内已存在同阵营同类建筑（含建造中脚手架，
- * 其单位类型与完工建筑相同）时返回 true。敌方/中立建筑不占用本方间距；标准地图的预置要塞炮不占新建间距。
+ * 同类防御建筑间距含未启用建筑。敌方/中立建筑不占用本方间距；标准地图的预置要塞炮不占新建间距。
  */
 export function hasSameTypeBuildingWithin(state, siteTile, unitType, campOrMinDist = null, minDist = DEFENSE_BUILDING_MIN_DISTANCE) {
     if (!siteTile) return false;

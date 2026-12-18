@@ -53,6 +53,7 @@ export function paintGriffinArtwork(c,art,x=0,y=0) {
 }
 
 const scanX=.94,scanY=Math.sqrt(1-scanX*scanX);
+export const wardScanCoordinate=({x,y})=>scanX*x+scanY*y;
 const wardGradients=new WeakMap();
 
 export function buildGateEnvelope(tiles) {
@@ -64,7 +65,7 @@ export function buildGateEnvelope(tiles) {
         const x=(left+right)/2, y=(top+bottom)/2;
         let scanMin=Infinity,scanMax=-Infinity;
         for(const p of loop) {
-            const scan=scanX*p.x+scanY*p.y;
+            const scan=wardScanCoordinate(p);
             scanMin=Math.min(scanMin,scan);scanMax=Math.max(scanMax,scan);
         }
         const path=typeof Path2D==='function'?new Path2D():null;

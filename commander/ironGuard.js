@@ -1,7 +1,6 @@
 // 铁卫 —— 守护
-import { emit } from '../js/eventBus.js';
 import { COMMANDER_CONFIG } from '../rules/commanders.js';
-import { enqueueFloatText } from '../js/floatTexts.js';
+import { enqueueResultFloatText } from '../js/floatTexts.js';
 
 const { definition: DEFINITION, balance: BALANCE } = COMMANDER_CONFIG.ironGuard;
 
@@ -25,14 +24,15 @@ export default {
         if (u._campaignManualShieldRecharge) continue;
         if (u._shield < BALANCE.shieldMax) {
           const oldShield = u._shield;
+          const totalBefore = u.activeShield;
           u._shield = Math.min(BALANCE.shieldMax, u._shield + BALANCE.shieldRestorePerRound);
           u._shieldMax = BALANCE.shieldMax;
           u._shieldTurns = 999;
           const gained = u._shield - oldShield;
           if (gained > 0) {
-            enqueueFloatText({
-              kind: 'shield', sign: '+',
-              x: tile.x, y: tile.y, value: gained, timeLeft: 1000
+            enqueueResultFloatText({
+              result: 'shield', before: totalBefore, after: u.activeShield,
+              x: tile.x, y: tile.y, q: tile.q, r: tile.r, timeLeft: 1000
             }, { gs: gameState });
             logMessage(`铁卫【守护】回复${gained}点护盾`);
           }
@@ -52,18 +52,17 @@ export default {
   onDamageTakenAlly(allyUnit, actualDmg, ironGuardUnit, helpers) {
     if (actualDmg <= 0 || ironGuardUnit._shield <= 0) return actualDmg;
     const absorbed = Math.min(ironGuardUnit._shield, actualDmg);
+    const totalBefore = ironGuardUnit.activeShield;
     ironGuardUnit._shield -= absorbed;
     // 飞行中攻击：护盾跳字随受击友军的弹着时刻跳出
     const shieldDelayMs = Math.max(0, (allyUnit?._deferImpactFxUntil || 0) - performance.now());
-    enqueueFloatText({
-      kind: 'shield', sign: '-',
-      x: ironGuardUnit.tile.x, y: ironGuardUnit.tile.y,
-      shieldImpact: helpers.gameState?._campaignCombat?.showProtectedAttackDodge,
-      value: absorbed, timeLeft: 800, delayMs: shieldDelayMs
+    enqueueResultFloatText({
+      result: 'shield', before: totalBefore, after: ironGuardUnit.activeShield,
+      x: ironGuardUnit.tile.x, y: ironGuardUnit.tile.y, q: ironGuardUnit.tile.q, r: ironGuardUnit.tile.r,
+      shieldImpact: true,
+      timeLeft: 800, delayMs: shieldDelayMs
     }, { gs: helpers.gameState });
     ironGuardUnit._shieldPulseUntil = performance.now() + 800;
-    emit('fx:shieldBlock', { x:ironGuardUnit.tile.x, y:ironGuardUnit.tile.y,
-      delayMs:shieldDelayMs, sound:'commanderSkill' });
     return actualDmg - absorbed;
   }
 };

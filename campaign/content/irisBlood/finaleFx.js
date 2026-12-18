@@ -125,6 +125,7 @@ export function createFinaleFx(state,boss,signal) {
     let active=null,focus=[],shards=null,lastStand=null;
     const ruptures=new Set();
     preloadSound('regentImpact');
+    preloadSound('lightning');
     preloadRegentFlames();
     function soundOnContact(cue) {
         if (!cue.contactPending || signal.aborted) return;

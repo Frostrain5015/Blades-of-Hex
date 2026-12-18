@@ -1,12 +1,13 @@
 import { invalidateBoard } from '../../../js/config.js';
-import { presentCombatDodge } from '../../../js/dodgePresentation.js';
-import { enqueueFloatText } from '../../../js/floatTexts.js';
+import { presentCampaignWardBlock } from '../../../js/wardBlockPresentation.js';
+import { enqueueResultFloatText } from '../../../js/floatTexts.js';
 import { recalcAllFlankingMorale } from '../../../js/gameLogic.js';
 import { computeCampBorders, computeDistrictBorders } from '../../../js/HexTile.js';
 import { clearselection, hideTargetingBanner, logMessage, showTargetingBanner, updateUI } from '../../../js/state.js';
 import { isPlayableBoardTile } from '../../../rules/boardLayout.js';
 import { campaignProtected, damageCampaignStructure, withCampaignCombatAction } from '../../../rules/campaignCombat.js';
-import { damageCityPool, getCityPoolTile } from '../../../rules/citySiege.js';
+import { getCityPoolTile } from '../../../rules/citySiege.js';
+import { damageCityWithFeedback } from '../../../js/cityDamageFeedback.js';
 import { HEX_NEIGHBORS, hexDistance } from '../../../rules/hex.js';
 import { resolveUnitRankProfile } from '../../../rules/units.js';
 import { GRIFFIN_SALVO_BATTERIES, GRIFFIN_SALVO_SHOTS, isGriffinSalvoCenter } from './griffinGateMap.js';
@@ -195,24 +196,25 @@ export function createPetraSalvo(state,{api,sequence,fighting,finishAction,round
         const kind=target(tile);
         if(!kind || !fighting())return;
         if(protectedAt(tile)) {
-            presentCombatDodge(state,tile,0,tile.unit?.id,true);
+            presentCampaignWardBlock(state,tile);
             return;
         }
-        let loss;
+        let resolvedDamage=0;
         if(kind==='tower') {
             // Give siege credit to the Crown commander who directed the shot.
             // The ward closes out only after the entire salvo.
-            loss=withCampaignCombatAction(state,{kind:'petraSalvo'},()=>
+            const loss=withCampaignCombatAction(state,{kind:'petraSalvo'},()=>
                 damageCampaignStructure(state,tile,damage,{kind:'area',attacker:adrian,sourceCampKey:crown.id}));
+            if(loss>0)resolvedDamage=Math.max(1,Math.round(damage));
         } else if(kind==='unit') {
-            const {unit}=tile, before=unit.hp;
-            unit.applyDamage(damage,{source:'ranged',attacker:cato,sourceCampKey:petra.id,effect:'petraSalvo'});
-            loss=before-unit.hp;
+            const {unit}=tile, damageResult={};
+            unit.applyDamage(damage,{source:'ranged',attacker:cato,sourceCampKey:petra.id,effect:'petraSalvo',damageResult});
+            resolvedDamage=damageResult.amount;
         } else {
             const city=getCityPoolTile(tile,state.tileMap);
-            loss=city.hp-damageCityPool(tile,damage,state.tileMap);
+            if(city.hp-damageCityWithFeedback(tile,damage,state)>0)resolvedDamage=Math.max(0,Math.round(damage));
         }
-        if(loss>0)enqueueFloatText({x:tile.x,y:tile.y,value:loss,isCrit:true,timeLeft:850},{gs:state});
+        if(resolvedDamage>0)enqueueResultFloatText({x:tile.x,y:tile.y,amount:resolvedDamage,result:'damage',isCrit:true,timeLeft:850},{gs:state});
         invalidateBoard();
     }
     function cast(tile) {
@@ -233,7 +235,7 @@ export function createPetraSalvo(state,{api,sequence,fighting,finishAction,round
                         landed=true;
                         for(const hit of petraBlastHits(t,splashAt(t),tile=>!protectedAt(tile)&&poolAt(tile)))
                             impact(hit.tile,hit.damage);
-                        if(target(t) && protectedAt(t))presentCombatDodge(state,t,0,t.unit?.id,true);
+                        if(target(t) && protectedAt(t))presentCampaignWardBlock(state,t);
                     }
                 });
             } finally {

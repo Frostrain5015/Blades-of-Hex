@@ -1005,7 +1005,7 @@ async function _executeActionInner(action, aiCamp) {
                 }
                 recalcAllFlankingMorale();
                 logMessage(`${aiCamp.name} AI【${cmdCfg.name}】激活主动技能【${skill.name}】`);
-                spawnCommanderSkillEffect(unit.tile.x, unit.tile.y);
+                if (unit.commander!=='berserker' && unit.commander!=='paladin') spawnCommanderSkillEffect(unit.tile.x, unit.tile.y);
                 recordAuxiliaryAction('activateSkill', {
                     unitId: unit.id,
                     commanderId: unit.commander,
