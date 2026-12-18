@@ -76,6 +76,8 @@ try {
     await page.click('#bookClose');
     await page.click('#case');
     assert.equal(await page.locator('.medal-slot.empty').count(), 8);
+    assert.ok(await page.locator('.medal-slot.empty').evaluateAll(slots=>slots.every(slot=>
+        slot.childNodes.length===0 && slot.getAttribute('aria-hidden')==='true' && !slot.matches('[title],[data-wear],button'))));
     await page.keyboard.press('Escape');
     for (const [i, scenario] of scenarios.entries()) {
         assert.equal(await page.locator('.titles h2').textContent(), scenario.title);

@@ -21,7 +21,7 @@ import { petraSplashTiles } from './griffinPetraSalvo.js';
 import { playFordBattery, preloadFordBattery } from './griffinPetraSalvoFx.js';
 import { fordDawn, fordDeparture, fordLines } from './fordScript.js';
 import { playFordQuayFarewell } from './fordDepartureFx.js';
-import { FORD_SITES, FORD_INTERCEPT, FORD_INTERCEPT_APPROACH, FORD_BINDING_HP_FRACTION, FORD_VANGUARD, FORD_REQUIRED, FORD_LEADERS,
+import { FORD_SITES, FORD_INTERCEPT, FORD_INTERCEPT_RADIUS, FORD_BINDING_HP_FRACTION, FORD_VANGUARD, FORD_REQUIRED, FORD_LEADERS,
     FORD_MORTARS, FORD_WEST_WAVES, FORD_WIN_ROUND } from './fordMap.js';
 import { fordCappedDamage, fordExpired, fordTimeLeft, FORD_SHELL_POWER, FORD_SPLASH_POWER, fordLeaderAboveHalf, planFordSalvo } from './fordRules.js';
 
@@ -298,10 +298,15 @@ export function createFordFlow(state,api,objectives) {
         if(!inBattle() || !alive(unit) || unit.camp!==crown())return;
         if(path) bindFromPath(unit,path);
         if(!inBattle()||!alive(unit))return;
-        const east=p=>p.q+.5*p.r;
-        field.frontier=Math.max(field.frontier,east(unit.tile),...(path||[]).map(east));
         let reveal;
-        if(!field.intercepted&&field.frontier>=FORD_INTERCEPT_APPROACH) {
+        // A scout or a detour near the hospital is not the column. Check the
+        // actual path as well as the destination for long orders.
+        if(!field.intercepted && FORD_LEADERS.includes(unit.id)
+            && [unit.tile,...(path||[])].some(point=>{
+                const tile=site(point);
+                return tile && tile.r<=0 && isLandTile(tile)
+                    && [...field.dock].some(dock=>hexDistance(tile,dock)<=FORD_INTERCEPT_RADIUS);
+            })) {
             // Stage the east road immediately, before a second action or a
             // Royal Order can carry the column past on the same Crown turn.
             field.intercepted=true;

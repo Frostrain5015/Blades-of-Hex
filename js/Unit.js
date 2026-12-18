@@ -7,7 +7,7 @@ import { isDefenseBuildingOperational, isFieldFortificationOperational } from '.
 import { presentCombatDodge } from './dodgePresentation.js';
 import { presentCritRateChange } from './critRateFeedback.js';
 import { hasIrisBloodline, rollIrisBloodlineDodge } from '../rules/irisBloodline.js';
-import { getIrisNavalMedalBonus, getIrisArtillerySiegeBonus, getIrisAirDamageBonus } from '../rules/irisBloodMedals.js';
+import { getIrisNavalMedalDefense, ignoresIrisTransportPenalty, getIrisArtilleryDefenseBonus, getIrisArtilleryCritBonus, getIrisAirDamageBonus } from '../rules/irisBloodMedals.js';
 import { CAMP, campToKey } from '../rules/camps.js';
 import {
     UNIT_CONFIG,
@@ -297,7 +297,9 @@ export class Unit {
         if (this.isEmbarked && isEmbarkableLandUnit(this)) {
             effects.push({
                 label: TRANSPORT_RULES.effectLabel,
-                desc: getTransportBaseDefense(this) === TRANSPORT_RULES.deepWaterBaseDefense
+                desc: ignoresIrisTransportPenalty(gameState, this)
+                    ? '水上运输期间保留原有属性。'
+                    : getTransportBaseDefense(this, gameState) === TRANSPORT_RULES.deepWaterBaseDefense
                     ? TRANSPORT_RULES.deepWaterEffectDescription
                     : TRANSPORT_RULES.effectDescription,
                 color: '#4f91bd',
@@ -531,7 +533,7 @@ export class Unit {
         const commander = this.commander ? getCommander(this.commander) : null;
         const speed = Math.max(0, this.config.speed + (this._rankPanelSpeedBonus || 0) + (commander?.spdBonus || 0) + this.getCampaignEffectMods().spdFlat);
         const waterBonus = this.tile && isWaterTile(this.tile) ? getCulturalWaterMovementBonus(_gameState, this.camp) : 0;
-        const allowance=(this.isEmbarked ? Math.min(TRANSPORT_SPEED_CAP, speed) : speed) + waterBonus;
+        const allowance=(this.isEmbarked && !ignoresIrisTransportPenalty(_gameState, this) ? Math.min(TRANSPORT_SPEED_CAP, speed) : speed) + waterBonus;
         return Math.max(0,allowance-(this._irisWatcherMove ? WATCHER_MOVEMENT_REDUCTION : 0));
     }
 
@@ -617,11 +619,11 @@ export class Unit {
             ? AURELIA_OATH_EFFECT.attackBonusPct
             : 0;
         if (this.type === 'carrier') {
-            return Math.round((this.config.attack + (this._rankPanelAttackBonus || 0)) * (1 + aureliaOathBonus + getIrisNavalMedalBonus(_gameState, this) + getNeverSurrenderAttackBonus(_gameState, this.camp)));
+            return Math.round((this.config.attack + (this._rankPanelAttackBonus || 0)) * (1 + aureliaOathBonus + getNeverSurrenderAttackBonus(_gameState, this.camp)));
         }
         const auraAtk = getCommanderAuraAttackBonus(this);
         let base;
-        if (this.isEmbarked && isEmbarkableLandUnit(this)) {
+        if (this.isEmbarked && isEmbarkableLandUnit(this) && !ignoresIrisTransportPenalty(_gameState, this)) {
             const commander = this.commander ? getCommander(this.commander) : null;
             const originalCommanderBonus = commander
                 ? Math.round(this.config.attack * (commander.atkBonusPct || 0))
@@ -637,15 +639,15 @@ export class Unit {
         const mods = this.getCampaignEffectMods();
         // 士气：①攻击乘区直接百分比加成（±20%），HUD 攻击值、攻城、反击统一生效
         const moraleMulti = isMechanicEnabled(_gameState, 'morale') ? 1 + (MORALE_CONFIG[this.morale]?.atkBonus || 0) : 1;
-        return Math.round((base * (1 + mods.atkPct / 100 + aureliaOathBonus + getIrisNavalMedalBonus(_gameState, this) + getNeverSurrenderAttackBonus(_gameState, this.camp)) + mods.atkFlat) * moraleMulti);
+        return Math.round((base * (1 + mods.atkPct / 100 + aureliaOathBonus + getNeverSurrenderAttackBonus(_gameState, this.camp)) + mods.atkFlat) * moraleMulti);
     }
 
     getEffectiveRange({state = _gameState, tile = this.tile, weather = state?.weather} = {}) {
-        const base = getUnitCombatRange(this);
+        const base = getUnitCombatRange(this, state);
         let range = this.type === 'carrier' && this.commander === 'colonel' && !areCommanderMechanicsSuppressed(this)
             ? base + COLONEL_AIR_RANGE_BONUS
             : base;
-        if (this.isEmbarked || !isMechanicEnabled(state, 'weatherEffects')) return range;
+        if ((this.isEmbarked && !ignoresIrisTransportPenalty(state, this)) || !isMechanicEnabled(state, 'weatherEffects')) return range;
         const effectiveWeather = getEffectiveWeather(tile, this.camp, state, weather);
         const baseType = getUnitBaseType(this);
         const fogAffected = baseType === 'archer'
@@ -762,7 +764,7 @@ export class Unit {
         const counterFloatPenalty = counterCoeff < 1 ? COMBAT_BALANCE.counter.disadvantageFloatPenalty : 0; // 逆克：浮动区间下移惩罚
         // 天衡【日月天衡】暴击加护：阵营协同 buff，非将领机制，不受 areCommanderMechanicsSuppressed 影响。
         const sunMoonCrit = attacker ? getSunMoonOathCritBonus(attacker, _gameState) : 0;
-        const critRateBonus = (attacker?._rankCritBonus || 0) + phantomCrit + cmdCrit + counterCrit + counterFloatPenalty + sunMoonCrit + (qixueActive ? COMMANDER_CONFIG.berserker.balance.qixueCritBonus : 0);
+        const critRateBonus = (attacker?._rankCritBonus || 0) + phantomCrit + cmdCrit + counterCrit + counterFloatPenalty + sunMoonCrit + getIrisArtilleryCritBonus(_gameState, attacker) + (qixueActive ? COMMANDER_CONFIG.berserker.balance.qixueCritBonus : 0);
         const forceCrit = (!ignoreCommanderOffense && attacker) ? isCommanderGuaranteedCrit(attacker) : false;
         let floatMult;
         if (Number.isFinite(floatOverride)) {
@@ -776,7 +778,8 @@ export class Unit {
 
         // ④ 防御乘区
         const transportedDefender = defender.isEmbarked && isEmbarkableLandUnit(defender);
-        let defSum = transportedDefender ? getTransportBaseDefense(defender) : (TERRAIN_CONFIG[defender.tile?.terrain]?.defenseBonus || 0);
+        const transportDefense = getTransportBaseDefense(defender, _gameState);
+        let defSum = transportedDefender ? (transportDefense ?? 0) : (TERRAIN_CONFIG[defender.tile?.terrain]?.defenseBonus || 0);
         // 工事定向减伤：战壕挡近战（步/骑）与炮击（炮/碉堡/舰炮）；高射机枪只挡空军。
         // 空军(isAirDamage，含无人机)不吃工事定向加成，改由下方防空层处理。
         const fortification = isMechanicEnabled(_gameState,'fortifications') && defender.tile.fortification
@@ -805,7 +808,7 @@ export class Unit {
         if (!transportedDefender && isMechanicEnabled(_gameState, 'weatherEffects') && getEffectiveWeather(defender.tile, defender.camp, _gameState) === 'rain' && defenderBase === 'infantry' && (defender.tile.isCity || defender.tile.isUrban)) {
             defSum += COMBAT_BALANCE.defense.rainCityInfantryBonus;
         }
-        if (!transportedDefender) defSum += (defender.config.defense || 0) + (defender._rankPanelDefenseBonus || 0);
+        if (transportDefense == null) defSum += (defender.config.defense || 0) + (defender._rankPanelDefenseBonus || 0);
         if (isMechanicEnabled(_gameState, 'morale')) defSum += MORALE_CONFIG[defender.morale].defBonus;
         defSum += getCommanderDefenseBonus(defender);
         // 魔术师·千面：被克制目标攻击时受伤降低15%
@@ -836,7 +839,8 @@ export class Unit {
         }
         defSum += getCommanderAuraDefenseBonus(defender);
         defSum += defender.getCampaignDefenseBonus(attacker);
-        defSum += getFellowRobeDefenseBonus(defender, _gameState) + getIrisNavalMedalBonus(_gameState, defender);
+        defSum += getFellowRobeDefenseBonus(defender, _gameState) + getIrisNavalMedalDefense(_gameState, defender)
+            + getIrisArtilleryDefenseBonus(_gameState, defender);
         if (hasAureliaOathEffect(defender, _gameState)) defSum += AURELIA_OATH_EFFECT.defenseBonusPct;
         defSum += getNeverSurrenderStatBonus(_gameState, defender.camp);
         // 对普通防御项（Terrain/Unit/City 等）先结算破甲，再扣除焦土破防并叠加防空层
@@ -909,7 +913,7 @@ export class Unit {
                 targetUnit,
                 1,
                 carrierRankBonus + colonelBonus + aureliaOathBonus + neverSurrenderBonus
-                    + getIrisNavalMedalBonus(gs, this) + getIrisAirDamageBonus(gs, this.camp, 'strafe'),
+                    + getIrisAirDamageBonus(gs, this.camp, 'strafe'),
                 false,
                 false,
                 true,
@@ -936,7 +940,7 @@ export class Unit {
 
         // 无人机机枪射击：走标准四大乘区，空军伤害（受防空减免），克制关系由 COUNTER_RELATION.drone 决定
         if (this._isDrone) {
-            const result = this._resolveDamage(this, targetUnit, 1, 0, false, false, true);
+            const result = this._resolveDamage(this, targetUnit, 1, getIrisAirDamageBonus(gs, this.camp, 'drone'), false, false, true);
             if (options.showDamageText !== false) enqueueFloatText({
                 x: targetUnit.tile.x,
                 y: targetUnit.tile.y,
@@ -982,7 +986,7 @@ export class Unit {
             this,
             targetUnit,
             options?.baseMulti || 1,
-            cavBonus + assaultBonus + cannonSiegeBonus + getIrisArtillerySiegeBonus(gs, this, isStrongpointTarget(targetUnit), getUnitBaseType(this)) + antiSubBonus + fleetBonus + supportLandBonus + submergedBonus + weatherBonus,
+            cavBonus + assaultBonus + cannonSiegeBonus + antiSubBonus + fleetBonus + supportLandBonus + submergedBonus + weatherBonus,
             false,
             false,
             false,
@@ -1049,7 +1053,8 @@ export class Unit {
             impactDelayMs:textDelayMs, durationMs:dodgeDurationMs
         });
         if (irisDodge) return irisDodge;
-        const result = this._resolveDamage(this, attackerUnit, COMBAT_BALANCE.float.counter.baseMultiplier, 0, true, false, this._isDrone);
+        const result = this._resolveDamage(this, attackerUnit, COMBAT_BALANCE.float.counter.baseMultiplier,
+            this._isDrone ? getIrisAirDamageBonus(gs, this.camp, 'drone') : 0, true, false, this._isDrone);
         const counterReduction = attackerUnit.getSpecializationAbility?.('counterDamageReduction') || 0;
         if (counterReduction > 0) result.dmg *= 1 - counterReduction;
 

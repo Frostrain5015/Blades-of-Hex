@@ -2,6 +2,7 @@ import { getCulturalTerrainStepDelta, getCulturalWaterMovementBonus } from '../.
 import { COMMANDER_CONFIG } from '../../rules/commanders.js';
 import { HEX_NEIGHBORS } from '../../rules/hex.js';
 import { isEmbarkableLandUnit, resolveMovementStep, TRANSPORT_SPEED_CAP } from '../../rules/movement.js';
+import { ignoresIrisTransportPenalty } from '../../rules/irisBloodMedals.js';
 import { isWaterTile } from '../../rules/surfaces.js';
 import { TERRAIN_CONFIG } from '../../rules/terrain.js';
 
@@ -17,8 +18,8 @@ export function createCaptureRouteFinder(state) {
             + (COMMANDER_CONFIG[unit.commander]?.definition.spdBonus || 0)
             + (unit.getCampaignEffectMods?.().spdFlat || 0));
         const waterBonus = getCulturalWaterMovementBonus(state, unit.camp);
-        const waterSpeed = (isEmbarkableLandUnit(unit) ? Math.min(speed, TRANSPORT_SPEED_CAP) : speed) + waterBonus;
-        const key = `${goal.q},${goal.r}:${unit.camp.id}:${unit.type}:${speed}:${unit.commander === 'martyr' && !!unit._martyrPrimed}`;
+        const waterSpeed = (isEmbarkableLandUnit(unit) && !ignoresIrisTransportPenalty(state, unit) ? Math.min(speed, TRANSPORT_SPEED_CAP) : speed) + waterBonus;
+        const key = `${goal.q},${goal.r}:${unit.camp.id}:${unit.type}:${speed}:${waterSpeed}:${unit.commander === 'martyr' && !!unit._martyrPrimed}`;
         let routes = cache.get(key);
         if (!routes) {
             routes = new Map([[goal, { cost: 0, landing: null }]]);

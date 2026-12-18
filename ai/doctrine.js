@@ -29,6 +29,7 @@ import { MORALE_CONFIG, TERRAIN_CONFIG } from '../rules/terrain.js';
 import { isStealthGuerrilla } from '../rules/visibility.js';
 import { COMMANDER_CONFIG } from '../rules/commanders.js';
 import { getCommanderFactionSynergy } from '../rules/factionSynergies.js';
+import { getIrisNavalMedalDefense, getIrisArtilleryDefenseBonus, ignoresIrisTransportPenalty } from '../rules/irisBloodMedals.js';
 import { areCommanderMechanicsSuppressed, getTransportBaseDefense, getUnitCombatRange, TRANSPORT_RULES } from '../rules/movement.js';
 import { campToKey } from '../rules/camps.js';
 import { HEX_NEIGHBORS, hexDistance } from '../rules/hex.js';
@@ -460,7 +461,7 @@ export function createCombatModel({ state = null, weather = 'clear', hexDistance
         const defenderBase = getUnitBaseType(defender);
         const coeff = counterCoefficient(attacker.type, defender.type);
         const transportedAttacker = areCommanderMechanicsSuppressed(attacker);
-        const transportDefense = getTransportBaseDefense({ ...defender, tile: tileObj });
+        const transportDefense = getTransportBaseDefense({ ...defender, tile: tileObj },state);
         const positionDefense = terrainDefense(tileObj, isRangedAttacker(attacker));
         const strongholdDef = getKmtLinkDefenseBonus(defender, state, positionDefense + getCityDefenseBonus(tileObj));
         const offense = 1
@@ -479,9 +480,10 @@ export function createCombatModel({ state = null, weather = 'clear', hexDistance
             - (defender.config?.defense || 0)
             - strongholdDef
             + (hasNegativeWeatherImmunity(state, defender.camp) ? 0 : weatherDefensePenalty(defenderBase));
-        const def = baseDefense - getNeverSurrenderStatBonus(state, defender.camp) + getFireSeaDefenseReduction(defender);
+        const def = baseDefense - getNeverSurrenderStatBonus(state, defender.camp) + getFireSeaDefenseReduction(defender)
+            - getIrisNavalMedalDefense(state, defender) - getIrisArtilleryDefenseBonus(state, defender);
         const magicianDef = (transportDefense == null && defender.commander === 'magician' && coeff > 1) ? 0.15 : 0;
-        const baseAttack = transportedAttacker ? TRANSPORT_RULES.baseAttack : (attacker.config?.attack || 0);
+        const baseAttack = transportedAttacker && !ignoresIrisTransportPenalty(state, attacker) ? TRANSPORT_RULES.baseAttack : (attacker.config?.attack || 0);
         const attack = attacker.getEffectiveAttack?.() ?? baseAttack * (1 + getNeverSurrenderAttackBonus(state, attacker.camp));
         const canAmbush = !isCounter && isStealthGuerrilla(attacker);
         const ambushMultiplier = canAmbush ? 1 + GUERRILLA_CONCEALMENT_CONFIG.ambushDamagePct : 1;
@@ -509,7 +511,7 @@ export function createCombatModel({ state = null, weather = 'clear', hexDistance
         if (GUERRILLA_CONCEALMENT_CONFIG.ambushNoCounter && attacker.type === 'cpc_guerrilla'
             && isStealthGuerrilla(attacker)) return 0;
         const distance = hexDistance ? hexDistance(attacker.tile, defender.tile) : 1;
-        const range = Math.min(getAttackRangeCap(defender.type), defender.getEffectiveRange?.() ?? getUnitCombatRange(defender));
+        const range = Math.min(getAttackRangeCap(defender.type), defender.getEffectiveRange?.() ?? getUnitCombatRange(defender, state));
         if (distance < getMinimumAttackRange(defender.type) || distance > range) return 0;
         // 承受反击的是进攻方，防御地形按进攻方自己站的格子算。
         return estimateDamage(defender, attacker, attacker.tile, 0, true) * 0.98;

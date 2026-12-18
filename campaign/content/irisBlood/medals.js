@@ -25,11 +25,12 @@ export function setEquippedIrisMedals(ids) {
     return equipped;
 }
 
-// Only explicit preview stages loan medals. Neither the cabinet nor an
-// exported game should treat a loan as an award or a completed prerequisite.
+// The online QA build can loan medals in every playable chapter. Neither
+// the cabinet nor the export treats a loan as an award or a prerequisite.
+const trialAllPlayable = import.meta.env?.VITE_IRIS_TRIAL_ALL_MEDALS === '1';
 export function canTrialMedals(stageId) {
     return !runtimeConfig.isItch && IRIS_BLOOD_SCENARIOS.some(stage =>
-        stage.id === stageId && stage.available && stage.previewUnlocked && stage.trialMedals);
+        stage.id === stageId && stage.available && (trialAllPlayable || (stage.previewUnlocked && stage.trialMedals)));
 }
 
 const trialKey = stageId => IRIS_BLOOD_STORAGE_KEY + '.trial.' + stageId;

@@ -5,6 +5,7 @@ import { canonicalRiverSegmentKey } from './hydrography.js';
 import { canonicalHexEdgeKey, getTileSurface, isCampaignBridgeDeckTile, isLandTile, isLandTravelTile, isWaterTile, SURFACE_KIND, tileCoordinateKey } from './surfaces.js';
 import { UNIT_CONFIG } from './units.js';
 import { isRiverSegmentFlooded } from './riverGate.js';
+import { ignoresIrisTransportPenalty } from './irisBloodMedals.js';
 
 export const MOVEMENT_DOMAIN = Object.freeze({
     LAND: 'land',
@@ -66,13 +67,13 @@ export function areCommanderMechanicsSuppressed(unit) {
     return unit?.isEmbarked === true && isEmbarkableLandUnit(unit);
 }
 
-export function getUnitCombatRange(unit) {
-    if (unit?.isEmbarked === true && isEmbarkableLandUnit(unit)) return TRANSPORT_RULES.range;
+export function getUnitCombatRange(unit, state = null) {
+    if (unit?.isEmbarked === true && isEmbarkableLandUnit(unit) && !ignoresIrisTransportPenalty(state, unit)) return TRANSPORT_RULES.range;
     return Math.max(1, (Number(unit?.config?.range) || 1) + (Number(unit?._rankPanelRangeBonus) || 0));
 }
 
-export function getTransportBaseDefense(unit) {
-    if (unit?.isEmbarked !== true || !isEmbarkableLandUnit(unit)) return null;
+export function getTransportBaseDefense(unit, state = null) {
+    if (unit?.isEmbarked !== true || !isEmbarkableLandUnit(unit) || ignoresIrisTransportPenalty(state, unit)) return null;
     return getTileSurface(unit.tile) === SURFACE_KIND.DEEP_WATER
         ? TRANSPORT_RULES.deepWaterBaseDefense
         : TRANSPORT_RULES.baseDefense;
@@ -260,7 +261,7 @@ export function resolveMovementStep(unitOrType, fromTile, toTile, state = null, 
         cost: baseCost + river.extraCost,
         requiresFullCost: river.extraCost > 0,
         drainRemaining: river.drainRemaining === true || (embarking && !isPortTile(toTile, state)),
-        transportSpeedCap: embarking ? TRANSPORT_SPEED_CAP : null,
+        transportSpeedCap: embarking && !ignoresIrisTransportPenalty(state, unitOrType) ? TRANSPORT_SPEED_CAP : null,
         embarking,
         disembarking,
         river

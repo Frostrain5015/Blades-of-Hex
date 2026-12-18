@@ -44,7 +44,7 @@ export default {
         const land=state.tiles.filter(isLandTile);
         state.campBorderEdges=computeCampBorders(land,new Map(land.map(t=>[t.q+','+t.r,t])));
         const field=state._ford={
-            round:1,crownCounter:state.turnCounter,frontier:-Infinity,intercepted:false,
+            round:1,crownCounter:state.turnCounter,intercepted:false,
             dead:new Set(),previousHits:new Set(),plan:[],lastBarrageRound:0,
             dock:new Set(FORD_DOCK.map(at)),
             runes:new Map(FORD_RUNES.map(p=>[p.q+','+p.r,at(p)])),runeFlashes:[],result:null

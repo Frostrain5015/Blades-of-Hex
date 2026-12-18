@@ -1,6 +1,8 @@
 // 奖章只作用于新版战役的本地玩家阵营，不影响旧档、多人、AI 或其他战役。
 import { sanitizeIrisMedals } from '../campaign/irisMedalData.js';
 import { campToKey } from './camps.js';
+import { isFriendly, isHostile } from './diplomacy.js';
+import { getUnitBaseType, UNIT_CONFIG } from './units.js';
 import { getRoundIndex } from './turns.js';
 import { presentAureliaBlessingGain } from '../js/aureliaBlessingFeedback.js';
 
@@ -9,12 +11,28 @@ export function hasIrisMedal(state, medalId, camp) {
         && camp && campToKey(camp) === state.localPlayerCampKey && state._irisMedals?.includes(medalId));
 }
 
-export function isIrisNavalMedalTarget(unit) {
-    return !!unit && (unit.isEmbarked || unit.config?.movementDomain === 'naval');
+const domain=unit=>unit?.config?.movementDomain ?? UNIT_CONFIG[unit?.type]?.movementDomain;
+export function ignoresIrisTransportPenalty(state, unit) {
+    return domain(unit)==='land' && !unit?._isDrone && unit?.type!=='drone' && hasIrisMedal(state,17,unit?.camp);
 }
 
-export function getIrisNavalMedalBonus(state, unit) {
-    return hasIrisMedal(state, 17, unit?.camp) && isIrisNavalMedalTarget(unit) ? .15 : 0;
+export function isIrisNavalMedalTarget(unit) {
+    return domain(unit)==='naval' || (domain(unit)==='land' && !!unit?.isEmbarked);
+}
+
+export function getIrisNavalMedalDefense(state, unit) {
+    return domain(unit)==='naval' && hasIrisMedal(state,17,unit?.camp) ? .20 : 0;
+}
+
+export function hasIrisPurpleHeart(state, camp) {
+    return hasIrisMedal(state,10,state?.localPlayerCampKey) &&
+        isFriendly(state,state.localPlayerCampKey,camp);
+}
+
+export function getIrisPurpleHeartDamage(state, attacker, target) {
+    if (!(target?.hp>0 && target.maxHp>0) || !hasIrisPurpleHeart(state,attacker?.camp)
+        || !isHostile(state,attacker.camp,target.camp)) return 0;
+    return Math.max(1,Math.round(target.maxHp*.05));
 }
 
 export function getIrisDrawBaseCost(base, state, camp) {
@@ -22,15 +40,23 @@ export function getIrisDrawBaseCost(base, state, camp) {
 }
 
 export function getIrisAirfieldBaseCost(base, state, camp) {
-    return hasIrisMedal(state, 20, camp) ? Math.max(1, base - 3) : base;
+    return hasIrisMedal(state, 20, camp) ? Math.max(1, Math.round(base*.5)) : base;
 }
 
 export function getIrisAirDamageBonus(state, camp, kind) {
-    return (kind === 'strafe' || kind === 'bombing') && hasIrisMedal(state, 20, camp) ? .15 : 0;
+    return ['strafe','bombing','stukaDiveBomb','diveStrafe','carpetBomb','drone'].includes(kind) && hasIrisMedal(state,20,camp) ? .20 : 0;
 }
 
-export function getIrisArtillerySiegeBonus(state, unit, strongpoint, baseType) {
-    return strongpoint && baseType === 'archer' && hasIrisMedal(state, 19, unit?.camp) ? .30 : 0;
+export function isIrisArtilleryMedalTarget(unit) {
+    return getUnitBaseType(unit)==='archer';
+}
+
+export function getIrisArtilleryDefenseBonus(state,unit) {
+    return isIrisArtilleryMedalTarget(unit) && hasIrisMedal(state,19,unit.camp) ? .15 : 0;
+}
+
+export function getIrisArtilleryCritBonus(state,unit) {
+    return isIrisArtilleryMedalTarget(unit) && hasIrisMedal(state,19,unit.camp) ? .25 : 0;
 }
 
 // 只在规则明确授予再次行动时调用，不在自然回合刷新或普通移动时触发。
@@ -64,10 +90,12 @@ export function applyIrisOpeningMedals(state, ids) {
         }
     }
     if (equipped.includes(5) && state.playerGold) state.playerGold[key] = (state.playerGold[key] || 0) + 10;
-    if (equipped.includes(10) && state.playerHands) {
-        const required = ['forceMarch', 'shield'];
-        const previous = state.playerHands[key] || [];
-        state.playerHands[key] = [...required, ...previous.filter(card => !required.includes(card?.id || card))].slice(0, 3);
+    if (equipped.includes(18) && state.playerHands) {
+        const hand=state.playerHands[key] || [];
+        if(!hand.some(card=>(card?.id || card)==='forceMarch')) {
+            // This is an opening grant, not a draw. Never discard an existing card.
+            state.playerHands[key]=['forceMarch',...hand];
+        }
     }
     return [...equipped];
 }

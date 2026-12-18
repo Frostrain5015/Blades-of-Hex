@@ -54,13 +54,14 @@ export function constructionCost(kind, builder = null, cityTile = null, state = 
     if (!config) return Infinity;
     const camp = builder?.camp || (kind === 'airfield' ? cityTile?.camp : state?.currentCamp);
     const baseCost = kind === 'airfield'
-        ? getCulturalAirfieldCost(getIrisAirfieldBaseCost(config.cost, state, camp), state, camp)
+        ? getCulturalAirfieldCost(config.cost, state, camp)
         : config.cost;
     const engineerPresent = builder?.commander === 'engineer'
         || (kind === 'airfield' && cityTile?.unit?.commander === 'engineer');
     const cost = engineerPresent && Number.isFinite(config.engineerCost)
         ? Math.min(baseCost, config.engineerCost) : baseCost;
-    return getHistoricalCost(cost, state, camp, ['trench', 'flak', 'bunker', 'shoreBattery'].includes(kind) ? 'fortification' : kind);
+    return getHistoricalCost(kind==='airfield' ? getIrisAirfieldBaseCost(cost,state,camp) : cost,
+        state, camp, ['trench', 'flak', 'bunker', 'shoreBattery'].includes(kind) ? 'fortification' : kind);
 }
 
 export function findConstructionEngineer(state, camp) {

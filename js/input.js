@@ -56,7 +56,7 @@ import { CONSTRUCTION_CONFIG, canBuildAirfieldAt, canFieldRepair, constructionCo
 import { measure, perfEnabled } from './perf.js';
 import { AIR_COMMAND_CONFIG, getAirCommandAvailability, getAirCommandCost, getAirCommandRange, getAirfieldColonel, getVisibleAirCommandKinds } from '../rules/airCommands.js';
 import { isUnitVisibleToCamp } from '../rules/visibility.js';
-import { getIrisDrawBaseCost } from '../rules/irisBloodMedals.js';
+import { getIrisDrawBaseCost, getIrisNavalMedalDefense, getIrisArtilleryDefenseBonus } from '../rules/irisBloodMedals.js';
 import { HEAVY_CANNON_STANCE, UNDERGROUND_INTELLIGENCE, getHistoricalCost, getHeavyCannonStanceBlock, isHeavyCannonDeployed, getActiveFactionCulture, getCultureForFaction, getCulturalReinforceCostScale, getFireSeaDefenseReduction, getNeverSurrenderStatBonus, hasNegativeWeatherImmunity } from '../rules/cultures.js';
 import {
     AURELIA_FACTION_PASSIVE,
@@ -2377,9 +2377,11 @@ function _syncSelectionHud(tile) {
         const neverSurrenderDefBonus = getNeverSurrenderStatBonus(gameState, unit.camp);
         const cityDefBonus = (tile.isCity || tile.isUrban) ? getCityDefenseBonus(tile) : 0;
         const kmtStrongholdDefBonus = getKmtLinkDefenseBonus(unit, gameState, terrainDefBonus + cityDefBonus);
-        const baseDefense = unit.isEmbarked ? getTransportBaseDefense(unit) : (unit.config.defense || 0);
+        const transportDefense = getTransportBaseDefense(unit, gameState);
+        const baseDefense = transportDefense ?? (unit.config.defense || 0);
+        const medalDefense = getIrisNavalMedalDefense(gameState, unit) + getIrisArtilleryDefenseBonus(gameState, unit);
         defense = Math.round(applyWatcherDefense(gameState,unit,baseDefense + moraleDefBonus + terrainDefBonus
-            + rankDefBonus + auraDefBonus + commanderDefBonus
+            + (transportDefense == null ? rankDefBonus : 0) + auraDefBonus + commanderDefBonus + medalDefense
             + campaignDefBonus + oathDefBonus + factionSynergyDefBonus + neverSurrenderDefBonus + kmtStrongholdDefBonus + cityDefBonus - getFireSeaDefenseReduction(unit)) * 100);
         // 悬浮可走地块时预览本次移动的行动力消耗
         if (gameState.selectedUnit === unit && gameState.hoveredTile

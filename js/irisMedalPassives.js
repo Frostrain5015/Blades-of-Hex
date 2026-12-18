@@ -1,7 +1,6 @@
 import { medals } from '../campaign/irisMedalData.js';
-import { hasIrisMedal, isIrisNavalMedalTarget } from '../rules/irisBloodMedals.js';
+import { hasIrisMedal, hasIrisPurpleHeart, isIrisNavalMedalTarget, isIrisArtilleryMedalTarget } from '../rules/irisBloodMedals.js';
 import { getRoundIndex } from '../rules/turns.js';
-import { getUnitBaseType } from '../rules/units.js';
 
 const byId = new Map(medals.map(medal => [medal.id, medal]));
 
@@ -11,18 +10,18 @@ export function buildIrisMedalPassives(unit, state) {
     const items = [];
     for (const id of state?._irisMedals || []) {
         const medal = byId.get(id);
-        if (!medal || !hasIrisMedal(state, id, unit?.camp)) continue;
+        if (!medal || !(id===10 ? hasIrisPurpleHeart(state,unit?.camp) : hasIrisMedal(state,id,unit?.camp))) continue;
         let active = true;
         let status = '已佩戴';
         switch (id) {
             case 1: active = !!unit._campaignEffects?.some(effect => effect.irisMedalId === id); break;
             case 5:
-            case 10: status = '开局已生效'; break;
+            case 18: status = '开局已生效'; break;
             case 14:
                 if (unit._irisSecondActionRound === getRoundIndex(state)) status = '本回合已触发';
                 break;
             case 17: active = isIrisNavalMedalTarget(unit); break;
-            case 19: active = getUnitBaseType(unit) === 'archer'; break;
+            case 19: active = isIrisArtilleryMedalTarget(unit); break;
         }
         items.push({
             key: 'iris-medal:' + id, medalId: id, label: medal.name, desc: medal.effect,

@@ -16,14 +16,10 @@ try {
     const errors=[];
     page.on('pageerror',e=>errors.push(e.message));
     await page.addInitScript(()=>performance.setResourceTimingBufferSize(4096));
-    if(review)await page.route('**/@vite/client',async route=>{
-        const response=await route.fetch();
-        await route.fulfill({response,body:(await response.text()).replaceAll('location.reload()','void 0')});
-    });
     await page.goto(new URL('/iris-blood?stage=iris-10',root).href,{waitUntil:'domcontentloaded',timeout:60000});
-    await page.locator('#gameCanvas').waitFor({state:'visible'});
+    await page.locator('.iris-theatre, #gameCanvas:visible').first().waitFor();
     await page.evaluate(async()=>{
-        const actual=path=>import(performance.getEntriesByType('resource').map(r=>r.name).find(url=>new URL(url).pathname===path)||path);
+        const actual=path=>import(performance.getEntriesByType('resource').map(r=>r.name).findLast(url=>new URL(url).pathname===path)||path);
         const {gameState:s,clearselection,updateUI}=await actual('/js/state.js');
         const {invalidateBoard}=await actual('/js/config.js');
         const {getMovableTiles,getAttackableTiles,executeTacticalCard}=await actual('/js/gameLogic.js');
@@ -93,8 +89,8 @@ try {
         return [shield.tile===at(0,-3),shield.hp,shield._campaignEffects.filter(e=>e.id==='ford-binding').length,
             s._ford.runes.has('-1,-3'),s._ford.intercepted,s.turnCounter,s._ford.round,
             at(6,-2).unit?.id,at(5,-1).unit?.id,damage];
-    }),[true,before[0]-Math.round(before[1]*FORD_BINDING_HP_FRACTION),1,false,true,0,1,
-        'ford-pass-reserve-a','ford-pass-reserve-b',[['ford-shield',before[0],before[0]-Math.round(before[1]*FORD_BINDING_HP_FRACTION)]]]);
+    }),[true,before[0]-Math.round(before[1]*FORD_BINDING_HP_FRACTION),1,false,false,0,1,
+        undefined,undefined,[['ford-shield',before[0],before[0]-Math.round(before[1]*FORD_BINDING_HP_FRACTION)]]]);
     await idle();
 
     await page.evaluate(()=>{
@@ -117,6 +113,33 @@ try {
         return [target.hp,target.activeShield,!s._ford.runes.size,target._campaignEffects.some(e=>e.id==='ford-binding')];
     }),[shielded[0],shielded[1]-shielded[2],true,true]);
 
+    const atApproach=()=>page.evaluate(()=>[fordTest.s._ford.intercepted,
+        fordTest.at(6,-2).unit?.id,fordTest.at(5,-1).unit?.id,fordTest.s._ford.round]);
+    await page.evaluate(()=>{
+        const {place,paint}=fordTest;
+        place('ford-guard',3,-3);
+        place('adrian',1,-3);
+        paint();
+    });
+    await click('adrian');await click([2,-3]);
+    await page.waitForFunction(()=>fordTest.unit('adrian').tile===fordTest.at(2,-3));
+    assert.deepEqual(await atApproach(),[false,undefined,undefined,1],'the hospital is much too early');
+    await page.evaluate(()=>{fordTest.place('ford-guard',3,-2);fordTest.paint();});
+    await click('ford-guard');await click([4,-2]);
+    await page.waitForFunction(()=>fordTest.unit('ford-guard').tile===fordTest.at(4,-2));
+    assert.deepEqual(await atApproach(),[false,undefined,undefined,1],'a scout alone cannot spring the ambush');
+    await page.evaluate(()=>{
+        const {place,paint}=fordTest;
+        place('ford-guard',3,-3);
+        place('titus',3,-2);
+        paint();
+    });
+    await click('titus');await click([4,-2]);
+    await page.waitForFunction(()=>fordTest.s._ford.intercepted);
+    assert.deepEqual(await atApproach(),[true,'ford-pass-reserve-a','ford-pass-reserve-b',1],
+        'a required leader at the final approach springs both reserves on the same turn');
+    await idle();
+
     const coast=await page.evaluate(()=>{
         const {s,unit,place,paint,refreshRoyalAura,getMovableTiles,at}=fordTest;
         place('adrian',3,0);
@@ -130,7 +153,7 @@ try {
     assert.deepEqual(coast,[true,false,false,true],
         'a fresh buffed cavalry unit cannot natively sprint through the coastal cutoff in one order');
     assert.deepEqual(errors,[]);
-    console.log('✓ Fresh Chapter 10 via real clicks: unseen intermediate rune, upward violet impact, 13% HP loss / native shield, same-Crown-turn cut-off and coastal rush denial.');
+    console.log('✓ Fresh Chapter 10 via real clicks: unseen intermediate rune, upward violet impact, 13% HP loss / native shield, late lead-unit cut-off, scout immunity, and coastal rush denial.');
     await page.evaluate(()=>fordTest.probe.restore());
 } finally {
     await browser?.close();

@@ -78,7 +78,7 @@ try {
     await p.click('[data-slot="0"]');
     await p.locator('[data-wear="10"]').dragTo(p.locator('[data-slot="1"]'));
     await p.click('[data-launch]');
-    assert.deepEqual(await inspect(),{medals:[10],gold:24,hand:['forceMarch','shield'],commanders:[225,195,215,149,400]});
+    assert.deepEqual(await inspect(),{medals:[10],gold:24,hand:[],commanders:[225,195,215,149,400]});
     await p.goto(lobby);
     await p.click('#enter');
     await p.click('[data-wear="10"]');

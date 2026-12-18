@@ -8,6 +8,7 @@ import { COMMANDER_CONFIG } from '../rules/commanders.js';
 import { emit } from './eventBus.js';
 import { presentConversion } from './conversionFeedback.js';
 import { areCommanderMechanicsSuppressed } from '../rules/movement.js';
+import { ignoresIrisTransportPenalty } from '../rules/irisBloodMedals.js';
 
 // 延迟引用，由 main.js 初始化（避免循环依赖）
 let _gameState = null;
@@ -52,6 +53,14 @@ function _findCommanderUnit(camp, commanderId) {
 
 function _commanderEnabled(unit) {
   return !!unit && !areCommanderMechanicsSuppressed(unit);
+}
+
+function _commanderStatEnabled(unit) {
+  if (_commanderEnabled(unit)) return true;
+  const gs = typeof _gameState === 'function' ? _gameState() : _gameState;
+  // A protected transport retains its personal numeric bonuses, but does not
+  // unlock active abilities, reactions or command auras while embarked.
+  return ignoresIrisTransportPenalty(gs, unit);
 }
 
 function _getCommanderIdForCamp(camp) {
@@ -220,7 +229,7 @@ export function triggerCommanderOnKill(killer, victim) {
 // ---- 防御加成（铁卫等） ----
 
 export function getCommanderDefenseBonus(unit) {
-  if (!unit.commander || !_commanderEnabled(unit)) return 0;
+  if (!unit.commander || !_commanderStatEnabled(unit)) return 0;
   const cmd = getCommander(unit.commander);
   if (cmd && cmd.getDefenseBonus) {
     return cmd.getDefenseBonus(unit);
@@ -244,7 +253,7 @@ export function findAdjacentCommander(unit, commanderId) {
 }
 
 export function getCommanderAttackBonus(unit) {
-  if (!unit.commander || !_commanderEnabled(unit)) return 0;
+  if (!unit.commander || !_commanderStatEnabled(unit)) return 0;
   const cmd = getCommander(unit.commander);
   if (cmd && cmd.getAttackBonus) return cmd.getAttackBonus(unit);
   return 0;
@@ -362,7 +371,7 @@ export function isCommanderGuaranteedCrit(unit) {
 // ---- 暴击率加成（堕天使黑形态 +60% 等）：并入③浮动乘区的暴击概率池 ----
 
 export function getCommanderCritRateBonus(unit) {
-  if (!unit.commander || !_commanderEnabled(unit)) return 0;
+  if (!unit.commander || !_commanderStatEnabled(unit)) return 0;
   const cmd = getCommander(unit.commander);
   if (cmd && cmd.getCritRateBonus) return cmd.getCritRateBonus(unit);
   return 0;

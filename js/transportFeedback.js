@@ -5,8 +5,8 @@ import { enqueueResultFloatText } from './floatTexts.js';
 
 // Compare the transport-sensitive defense contribution at the same hex.
 // Terrain, nearby enemies and weather aren't transport results.
-function transportSensitiveDefense(unit) {
-    const base=getTransportBaseDefense(unit)
+function transportSensitiveDefense(unit,state) {
+    const base=getTransportBaseDefense(unit,state)
         ?? ((unit.config.defense || 0)+(unit._rankPanelDefenseBonus || 0));
     return base+getCommanderDefenseBonus(unit)+getCommanderAuraDefenseBonus(unit);
 }
@@ -20,13 +20,13 @@ export function applyMovedTransportState(unit,state,delayMs=0,departureTile=unit
         unit.isEmbarked=next;
         return false;
     }
-    const attackBefore=unit.getEffectiveAttack(), defenseBefore=transportSensitiveDefense(unit);
+    const attackBefore=unit.getEffectiveAttack(), defenseBefore=transportSensitiveDefense(unit,state);
     const rangeBefore=unit.getEffectiveRange({state,tile:departureTile});
     unit.isEmbarked=true;
     const {x,y,q,r}=unit.tile;
     const entry={ result:'statReduced',x,y,q,r,delayMs };
     enqueueResultFloatText({...entry,stat:'attack',before:attackBefore,after:unit.getEffectiveAttack()},{gs:state});
-    enqueueResultFloatText({...entry,stat:'defense',before:defenseBefore,after:transportSensitiveDefense(unit)},{gs:state});
+    enqueueResultFloatText({...entry,stat:'defense',before:defenseBefore,after:transportSensitiveDefense(unit,state)},{gs:state});
     enqueueResultFloatText({...entry,stat:'range',before:rangeBefore,after:unit.getEffectiveRange({state}),
         subjectUnitId:unit.id},{gs:state});
     return true;

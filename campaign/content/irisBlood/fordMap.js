@@ -16,8 +16,8 @@ export const FORD_SITES={
 const {yard,hospital,mill,dock,harbor}=FORD_SITES;
 export const FORD_RUNES=[[-1,-3],[3,-2]].map(p=>cell(...p));
 export const FORD_BINDING_HP_FRACTION=.13;
-// Spot the lead units before they can cross the last open corridor in a single order.
-export const FORD_INTERCEPT_APPROACH=-1.5;
+// Trigger on the evacuation leaders reaching the last three hexes of the approach.
+export const FORD_INTERCEPT_RADIUS=3;
 export const FORD_DOCK=[[7,-3],[7,-2],[8,-2],[9,-2],[7,-1],[8,-1],[9,-1]].map(p=>cell(...p));
 const portDistrictKeys=new Set(['7,-1','8,-1','9,-1']);
 const trace=[[-7,-1],[-6,-1],[-5,-1],[-4,-1],[-3,-2],[-2,-3],[-1,-3],[0,-3],

@@ -12,7 +12,7 @@ import { MAGIC_DAMAGE } from '../rules/damageTypes.js';
 import { applyWatcherDefense, campaignBlocksAttack, campaignProtected, canTargetCampaignStructure, damageCampaignStructure, withCampaignCombatAction } from '../rules/campaignCombat.js';
 import { UNIT_CONFIG, hexDistance, invalidateBoard, HEX_NEIGHBORS, TERRAIN_CONFIG, calcIncome, WEATHER_CYCLE, TACTICAL_CARD_CONFIG, CARD_SYSTEM_CONFIG, DECK_COMPOSITION, SKIRMISH_EXTRAS, VILLAGE_GOLD, applyNeutralEconomyRate, VILLAGE_MIN_DIST, HEX_SIZE, COLONEL_CARDS, COLONEL_CARD_GOLD, COMMANDER_REROLL_COST, getRound, getRoundIndex, getFactionCount } from './config.js';
 import { allCommanders as COMMANDER_CONFIG } from '../commander/index.js';
-import { applyIrisSecondAction, getIrisArtillerySiegeBonus, getIrisDrawBaseCost, getIrisAirDamageBonus, getIrisNavalMedalBonus } from '../rules/irisBloodMedals.js';
+import { applyIrisSecondAction, getIrisArtilleryCritBonus, getIrisArtilleryDefenseBonus, getIrisDrawBaseCost, getIrisAirDamageBonus, getIrisNavalMedalDefense, getIrisPurpleHeartDamage } from '../rules/irisBloodMedals.js';
 import { getUnitBaseType, isStrongpointTarget, isBuildingUnit, isStaticBattleStructure, canUnitBeRecruitedAtSite, isUniqueCultureUnit, getAttackRangeCap, getMinimumAttackRange, getUniqueRecruitmentLimit, getUniqueRecruitmentStatus, countLivingUnitsOfType } from '../rules/units.js';
 import {
     calculateCityStructureDamage,
@@ -2634,9 +2634,8 @@ function triggerMovementMine(unit, targetTile, delayMs = 0) {
         const mineCampKey = targetTile._mineCampKey;
         const unitCampKey = _campKey(unit.camp);
         if (mineCampKey !== unitCampKey) {
-            const terrainDefense = unit.isEmbarked
-                ? getTransportBaseDefense(unit)
-                : (TERRAIN_CONFIG[targetTile.terrain]?.defenseBonus || 0);
+            const terrainDefense = getTransportBaseDefense(unit,gameState)
+                ?? (TERRAIN_CONFIG[targetTile.terrain]?.defenseBonus || 0);
             const moraleDefense = isMechanicEnabled(gameState, 'morale')
                 ? (MORALE_CONFIG[unit.morale]?.defBonus || 0)
                 : 0;
@@ -2649,6 +2648,7 @@ function triggerMovementMine(unit, targetTile, delayMs = 0) {
                 + getCommanderAuraDefenseBonus(unit)
                 + (unit.getCampaignDefenseBonus?.() || 0)
                 + getFellowRobeDefenseBonus(unit, gameState)
+                + getIrisNavalMedalDefense(gameState,unit) + getIrisArtilleryDefenseBonus(gameState,unit)
                 + getKmtLinkDefenseBonus(unit, gameState, terrainDefense)
                 + (hasAureliaOathEffect(unit, gameState) ? AURELIA_OATH_EFFECT.defenseBonusPct : 0);
             const multiplier = Math.max(
@@ -2861,6 +2861,19 @@ export function attackUnit(attackerUnit, targetUnit, options) {
     if (gameState._replayMode) return false;
     return perfEnabled() ? measure('attackUnit', () => _attackUnit(attackerUnit, targetUnit, options)) : _attackUnit(attackerUnit, targetUnit, options);
 }
+// One additional magic result on the primary target of a landed attack or
+// counter. Splash and individual shells are not separate attacks.
+function applyPurpleHeartImpact(attacker,target,tile,delayMs,publish,deferBloodRage) {
+    const damage=getIrisPurpleHeartDamage(gameState,attacker,target);
+    if(!damage)return false;
+    const damageResult={};
+    const killed=target.applyDamage(damage,{source:'true',attacker,effect:'irisPurpleHeart',
+        impactDelayMs:delayMs,damageResult,deferBloodRage});
+    if(damageResult.amount>0)publish({x:tile.x+10,y:tile.y-10,q:tile.q,r:tile.r,
+        value:damageResult.amount,damageType:damageResult.damageType,delayMs,timeLeft:900});
+    return killed;
+}
+
 function enqueueAttackDamageText(entry, katyusha, shares) {
     if (!katyusha) return enqueueResultFloatText({ ...entry, result:'damage', amount:entry.value });
     (shares || getKatyushaDamageShares(entry.value)).forEach((value, i) => {
@@ -3175,6 +3188,11 @@ function _attackUnit(attackerUnit, targetUnit, options) {
                 value: damageResult.amount, isCrit: attackResult.isCrit, timeLeft: 900,
                 delayMs: targetUnit._campaignHpLossCapRatio ? strongholdImpactMs : _impactVisualMs
             }, isKatyusha, barrageDamage);
+        }
+        if (!isTargetDead && targetUnit.tile===primaryTargetTile) {
+            isTargetDead=applyPurpleHeartImpact(attackerUnit,targetUnit,primaryTargetTile,strongholdImpactMs,
+                entry=>incomingNumber(entry,false),pursuitCandidate ? publish=>pursuitBloodRage.push(publish) : undefined);
+            hpDamageDealt=Math.max(0,hpBeforeDmg-targetUnit.hp);
         }
         if (shouldDamageCityAlongsideGarrison(attackerUnit.tile, primaryTargetTile, gameState.tileMap)) {
             // 同一次攻击分别结算驻军与城市：城市重新掷浮动/暴击，只走攻击方火力与
@@ -3560,6 +3578,10 @@ function _attackUnit(attackerUnit, targetUnit, options) {
                         delayMs: attackerUnit._campaignHpLossCapRatio || hasIrisBloodline(attackerUnit)
                             ? strongholdImpactMs : counterImpactMs
                     });
+                }
+                if (attackerUnit.tile===attackerStartTile) {
+                    applyPurpleHeartImpact(targetUnit,attackerUnit,attackerStartTile,strongholdImpactMs,
+                        entry=>enqueueAttackDamageText(entry,false));
                 }
                 if (attackerUnit._campaignHpLossCapRatio || hasIrisBloodline(attackerUnit)) {
                     _counterDmg = Math.max(0, hpBeforeCounter - attackerUnit.hp);
@@ -4719,10 +4741,9 @@ function _resolveGroundNavalSiegeDamage(attacker, targetTile, { qixue = false, m
     const landDamageBonus = attacker.getSpecializationAbility('landDamage') || 0;
     const cmdDamageBonus = areCommanderMechanicsSuppressed(attacker) ? 0 : getCommanderDamageBonusPct(attacker);
     const damageBonus = crossDomainBonus + cannonSiegeBonus + fortificationBonus + landDamageBonus + cmdDamageBonus
-        + getIrisArtillerySiegeBonus(gameState, attacker, isStrongpointTarget({ tile: targetTile }), getUnitBaseType(attacker))
         + getKmtLinkDamageBonus(attacker, gameState) + (qixue ? QIXUE_BALANCE.qixueDamageBonus : 0);
     const floatMult = attacker._calcFloat(false, false,
-        (attacker._rankCritBonus || 0) + (qixue ? QIXUE_BALANCE.qixueCritBonus : 0));
+        (attacker._rankCritBonus || 0) + getIrisArtilleryCritBonus(gameState,attacker) + (qixue ? QIXUE_BALANCE.qixueCritBonus : 0));
     // 空城无驻军、无城墙固定减伤：城市HP自身即是缓冲，伤害不再走额外防御乘区。
     return {
         damage: calculateCityStructureDamage(attacker.getEffectiveAttack() * multiplier, damageBonus, floatMult),
@@ -4784,7 +4805,7 @@ function _resolveCarrierCityStrafeDamage(carrierUnit, targetTile) {
     );
     return {
         damage: Math.max(1, Math.round(power * (1 + carrierRankBonus + colonelBonus + aureliaOathBonus
-            + getIrisNavalMedalBonus(gameState, carrierUnit) + getIrisAirDamageBonus(gameState, carrierUnit.camp, 'strafe')
+            + getIrisAirDamageBonus(gameState, carrierUnit.camp, 'strafe')
             + getKmtLinkDamageBonus(carrierUnit, gameState)) * floatMult * defenseMulti)),
         isCrit: floatMult > COMBAT_BALANCE.float.attack.critThreshold,
         antiAir: cappedAntiAir
@@ -5348,11 +5369,11 @@ function _executeAirCommand(kind, launcherTile, targetTile, aiPhase, campaignSta
         if (canStrikeStructure(targetTile)) strikeAntiAir = addStructureHit(targetTile, config.multiplier);
         else if (wardBlocked(targetTile)) addWardBlock(targetTile);
         else if (target) {
-            const result = _resolveAirCommandDamage(AIRFIELD_BASE_POWER, config.multiplier, target, launcherTile, { allowAntiAirPierce: false });
+            const result = _resolveAirCommandDamage(AIRFIELD_BASE_POWER, config.multiplier, target, launcherTile, { allowAntiAirPierce: false, kind });
             strikeAntiAir = Math.min(COMBAT_BALANCE.defense.maximumReduction, result.antiAir || 0);
             results.push({ q: targetTile.q, r: targetTile.r, unitId: target.id, damage: result.damage, killed: false, isCrit: result.isCrit, dodged: !!result.dodged });
         } else if ((targetTile.isCity || targetTile.isUrban) && targetTile.hp > 0 && canAttack(gameState, launcherTile.camp, targetTile.camp)) {
-            const result = _resolveCityBombingSiegeDamage(AIRFIELD_BASE_POWER, config.multiplier, targetTile, launcherTile, { allowAntiAirPierce: false });
+            const result = _resolveCityBombingSiegeDamage(AIRFIELD_BASE_POWER, config.multiplier, targetTile, launcherTile, { allowAntiAirPierce: false, kind });
             strikeAntiAir = Math.min(COMBAT_BALANCE.defense.maximumReduction, result.antiAir || 0);
             results.push({ q: targetTile.q, r: targetTile.r, damage: result.damage, killed: false, isCrit: result.isCrit, isCitySiege: true });
         } else {
@@ -5562,7 +5583,8 @@ function _executeDroneSuicide(droneUnit, targetTile) {
             return null;
         }
         if (tile.unit && tile.unit.camp !== droneUnit.camp) {
-            const baseResult = droneUnit._resolveDamage(droneUnit, tile.unit, 1, 0, false, false, true);
+            const baseResult = droneUnit._resolveDamage(droneUnit,tile.unit,1,
+                getIrisAirDamageBonus(gameState,droneUnit.camp,'drone'),false,false,true);
             const dmg = Math.round(baseResult.dmg * multiplier);
             if (dmg <= 0) return null;
             const damageResult = {};
@@ -5584,7 +5606,7 @@ function _executeDroneSuicide(droneUnit, targetTile) {
             if (poolHpBefore <= 0) return null;
             const floatMult = droneUnit._calcFloat(false, false, droneUnit._rankCritBonus || 0);
             const dmg = Math.round(calculateCityStructureDamage(
-                droneUnit.getEffectiveAttack(), getKmtLinkDamageBonus(droneUnit, gameState), floatMult) * multiplier);
+                droneUnit.getEffectiveAttack(), getKmtLinkDamageBonus(droneUnit, gameState) + getIrisAirDamageBonus(gameState,droneUnit.camp,'drone'), floatMult) * multiplier);
             if (dmg <= 0) return null;
             const cityDamageResult={};
             damageCityWithFeedback(tile,dmg,gameState,{sourceCampKey:dCampKey,air:'bomb',damageResult:cityDamageResult});
@@ -5969,7 +5991,8 @@ function _executeTacticalCard(cardId, targetTile, _fromX = 0, _fromY = 0) {
                 }
             }
             const _stacks = gameState._colonelAirStacks?.[campKey] || 0;
-            const airBonus = COLONEL_CARD_DATA.airDamagePerStack * Math.min(_stacks, COLONEL_CARD_DATA.maxAirDamageStacks);
+            const airBonus = COLONEL_CARD_DATA.airDamagePerStack * Math.min(_stacks, COLONEL_CARD_DATA.maxAirDamageStacks)
+                + getIrisAirDamageBonus(gameState,myCamp,cardId);
             if (cardId === 'diveStrafe' && targetTile && targetTile.unit && !result.wardBlocked) {
                 const _missingHpBonus = getStrafeMissingHpAttack(targetTile.unit);
                 const _calc = _colUnit._resolveDamage(_colUnit, targetTile.unit, 1.0, airBonus, false, false, true, 0, _missingHpBonus);

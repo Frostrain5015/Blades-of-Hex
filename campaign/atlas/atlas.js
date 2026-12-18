@@ -155,7 +155,7 @@ function medalSummary(count = worn.length) {
 function cabinet() {
     modal('<h2 id="dialogTitle">皇家勋章匣</h2>' + medalSummary() + '<div class="medals">' + medals.map(a =>
         unlocked.includes(a.id) ? medalButton(a) :
-            '<div class="medal-slot empty"><b>' + a.name + '</b><span>' + a.condition + '</span></div>'
+            '<div class="medal-slot empty" aria-hidden="true"></div>'
     ).join('') + '</div>');
 }
 

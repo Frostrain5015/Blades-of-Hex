@@ -20,8 +20,8 @@ const { isScenarioUnlocked } = await import('../campaign/progress.js');
 const { getUnlockedIrisMedals } = await import('../campaign/content/irisBlood/medals.js');
 import {
     applyIrisOpeningMedals, applyIrisSecondAction, getIrisAirDamageBonus,
-    getIrisAirfieldBaseCost, getIrisArtillerySiegeBonus, getIrisDrawBaseCost,
-    getIrisNavalMedalBonus, hasIrisMedal
+    getIrisAirfieldBaseCost, getIrisArtilleryDefenseBonus, getIrisArtilleryCritBonus, getIrisDrawBaseCost,
+    getIrisNavalMedalDefense, ignoresIrisTransportPenalty, hasIrisMedal
 } from '../rules/irisBloodMedals.js';
 import { sanitizeIrisMedals } from '../campaign/irisMedalData.js';
 import { chooseLocalMandarinVoice, playLocalMandarinLine } from '../campaign/content/irisBlood/localVoice.js';
@@ -87,10 +87,10 @@ test('medals derive from actual new campaign stars; equip at most two eligible m
 test('opening funds and cards are applied once and only to the player camp', () => {
     const gs = state();
     gs.playerHands.crown = [{ id: 'shield' }, 'scout', 'mine'];
-    assert.deepEqual(applyIrisOpeningMedals(gs, [5, 10]), [5, 10]);
-    applyIrisOpeningMedals(gs, [5, 10]);
+    assert.deepEqual(applyIrisOpeningMedals(gs, [5, 18]), [5, 18]);
+    applyIrisOpeningMedals(gs, [5, 18]);
     assert.deepEqual(gs.playerGold, { crown: 18, regency: 8 });
-    assert.deepEqual(gs.playerHands, { crown: ['forceMarch', 'shield', 'scout'], regency: [] });
+    assert.deepEqual(gs.playerHands, { crown: ['forceMarch', {id:'shield'}, 'scout', 'mine'], regency: [] });
 });
 test('opening health bonus preserves proportional loss without touching enemies', () => {
     const gs = state();
@@ -105,9 +105,11 @@ test('medal modifiers and one-round second action are scoped by camp, class and 
     const gs = state();
     gs._irisMedals = [14, 17];
     const naval = { hp: 100, camp: mine, config: { movementDomain: 'naval' } };
-    assert.equal(getIrisNavalMedalBonus(gs, naval), .15);
-    assert.equal(getIrisNavalMedalBonus(gs, { ...naval, camp: enemy }), 0);
-    assert.equal(getIrisNavalMedalBonus(gs, { camp: mine, isEmbarked: true }), .15);
+    assert.equal(getIrisNavalMedalDefense(gs, naval), .20);
+    assert.equal(getIrisNavalMedalDefense(gs, { ...naval, camp: enemy }), 0);
+    const transport={ camp:mine,type:'infantry',isEmbarked:true };
+    assert.equal(getIrisNavalMedalDefense(gs,transport),0);
+    assert.equal(ignoresIrisTransportPenalty(gs,transport),true);
     assert.equal(applyIrisSecondAction(gs, naval), true);
     assert.equal(naval._aureliaOathUntilRound, 1);
     assert.equal(applyIrisSecondAction(gs, naval), false);
@@ -118,11 +120,13 @@ test('medal modifiers and one-round second action are scoped by camp, class and 
     gs._irisMedals = [18, 19];
     assert.equal(getIrisDrawBaseCost(4, gs, mine), 3);
     assert.equal(getIrisDrawBaseCost(4, gs, enemy), 4);
-    assert.equal(getIrisArtillerySiegeBonus(gs, naval, true, 'archer'), .30);
-    assert.equal(getIrisArtillerySiegeBonus(gs, naval, false, 'archer'), 0);
+    const artillery={camp:mine,type:'archer'};
+    assert.equal(getIrisArtilleryDefenseBonus(gs,artillery),.15);
+    assert.equal(getIrisArtilleryCritBonus(gs,artillery),.25);
+    assert.equal(getIrisArtilleryDefenseBonus(gs,naval),0);
     gs._irisMedals = [20];
-    assert.equal(getIrisAirfieldBaseCost(10, gs, mine), 7);
-    assert.equal(getIrisAirDamageBonus(gs, mine, 'bombing'), .15);
+    assert.equal(getIrisAirfieldBaseCost(10, gs, mine), 5);
+    assert.equal(getIrisAirDamageBonus(gs, mine, 'bombing'), .20);
     assert.equal(getIrisAirDamageBonus(gs, mine, 'airdrop'), 0);
     assert.equal(hasIrisMedal({ ...gs, campaignId: 'blood-iris' }, 20, mine), false);
 });
