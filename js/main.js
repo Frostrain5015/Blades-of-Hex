@@ -9,6 +9,7 @@ import { setLogMessageRef, setGameStateRef, setIsNetworkGameRef } from './Unit.j
 import { setLogMessageRef as setCiLogRef, setGameStateRef as setCiGameRef, setSpawnFxRef, setSpawnGoldenBeamRef, setSpawnOrbitBeamsRef, setClearOrbitBeamsRef, setSpawnBeamProjectilesRef, setSpawnHealingChainRef, setSpawnBloodDrainRef, setSpawnGongxinRippleRef, getCommander } from './commanderInterface.js';
 import { initMap, grantTurnStartIncome, triggerVictoryEffect, showInfo, updateDistrictColor, forceDistrictFade, resetConfirmActive, rebindGameEvents, setOnFogUpdated, reapColonelKill, reconcilePendingSurrender, startAirdropPresentation, getRiverGateSwitchMessage, setReplayEndTurnHandler, BURN_MS } from './gameLogic.js';
 import { renderGame, drawCardCanvas, isHumanTurnForInteractionHints, getTerrainPaintBounds, renderTerrainSnapshot } from './renderer.js';
+import { isBattlefieldCovered } from '../campaign/content/irisBlood/theatreCoverage.js';
 import { initInput, initKeyboard, initSettingsPanel, rebindInputEvents, rebindKeyboardEvents, syncBoardActionBar } from './input.js';
 import { connectToServer, setNetworkCallbacks, getMyRole, getMatchSeed, sendMessage, isNetworkGame, syncCommanderState, createRoom, joinRoom, listRooms, leaveRoom, sendReady, sendUnready, sendAddAi, sendRemoveAi, manualReconnect, sendChatMessage, roleToCamp } from './network.js';
 import { COMMANDER_REROLL_COST } from './config.js';
@@ -38,7 +39,7 @@ import {
     spawnCardUseEffect,
     spawnGoldenBeam, spawnPaladinOrbitBeams, spawnPaladinBeamProjectiles, clearPaladinOrbitBeams,
     spawnHealingChain,
-    presentAssaultImpact, triggerPhysicalCriticalImpact,
+    presentAssaultImpact, triggerPhysicalCriticalImpact, hasPendingBattleImpact,
     spawnAirstrikeEffect, spawnAirliftEffect, playAirCommandImpact, playStukaStrafe,
     spawnHealParticles,
     spawnReinforceEffect,
@@ -519,6 +520,8 @@ function _resetBattlefieldPresentationCaches() {
 // ==== 游戏循环 ===================
 const gameWrapper = document.getElementById('gameWrapper');
 let _lastMeasuredFrameAt = null;
+const COVERED_BOARD_PAINT_INTERVAL_MS = 1000 / 6;
+let _lastCoveredBoardPaintAt = -Infinity;
 if (perfEnabled()) {
     document.addEventListener('visibilitychange', () => { _lastMeasuredFrameAt = null; });
 }
@@ -535,7 +538,15 @@ function gameLoop() {
                 _lastMeasuredFrameAt = null;
             }
             const renderer = _battlefieldRenderer;
-            if (renderer) {
+            const covered = gameState.campaignMode && isBattlefieldCovered();
+            if (!covered) _lastCoveredBoardPaintAt = -Infinity;
+            // Invisible paint should not contend with portrait changes and
+            // clicks. Keep a low-rate upkeep frame for visual housekeeping,
+            // but process native projectiles/deaths without throttling.
+            const waitForCoveredPaint = covered && now - _lastCoveredBoardPaintAt < COVERED_BOARD_PAINT_INTERVAL_MS
+                && !gameState.unitDeathGhosts?.length && !hasPendingBattleImpact();
+            if (renderer && !waitForCoveredPaint) {
+                if (covered) _lastCoveredBoardPaintAt = now;
                 syncBoardResolution(renderer);
                 // 混合渲染：Canvas 保留辅助图层，已注册后端承担委托给它的图层。
                 renderGame();
@@ -551,11 +562,11 @@ function gameLoop() {
                     console.error('[渲染] 后端帧渲染失败:', error);
                 }
             }
-            syncBoardActionBar();
-            if (perfEnabled()) measure('drawCardCanvas', () => drawCardCanvas(now));
-            else drawCardCanvas(now);
-            if (_campFlagAnimationStarted) {
-                _renderCampFlagPreviews(now);
+            if (!waitForCoveredPaint) {
+                syncBoardActionBar();
+                if (perfEnabled()) measure('drawCardCanvas', () => drawCardCanvas(now));
+                else drawCardCanvas(now);
+                if (_campFlagAnimationStarted) _renderCampFlagPreviews(now);
             }
         } else _lastMeasuredFrameAt = null;
         renderResultFlagPreviews(now);

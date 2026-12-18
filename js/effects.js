@@ -2407,6 +2407,14 @@ export function drawHeavyCannonShells(ctx2d, now) {
     }
 }
 
+// Native contacts resolve during renderer updates and may play callbacks.
+export function hasPendingBattleImpact() {
+    return projectiles.length > 0 || torpedoes.length > 0 || droneProjectiles.length > 0
+        || droneSuicideFlak.length > 0 || droneDives.length > 0 || lightningBolts.length > 0
+        || orbitalBeams.length > 0 || heavyCannonShells.length > 0 || katyushaRockets.length > 0
+        || airstrikeEffects.length > 0 || airliftEffects.length > 0;
+}
+
 export function spawnKatyushaBarrage(fromX, fromY, toX, toY, isCrit = false, onImpact = null, opts = {}) {
     const baseTime = opts.startedAt ?? performance.now();
     const impacts = opts.splash || [];

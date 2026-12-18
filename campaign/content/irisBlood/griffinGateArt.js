@@ -166,9 +166,69 @@ function wardEdge(c,region) {
     stroke(c,'#e2f8fff5',1.05,path);
 }
 
+// Clip only the tiny padded bounds of the current ward, rather than asking
+// Skia to rasterize a diagonal region many times the size of the board.
+function clipWardFront(c,{left,right,top,bottom},front) {
+    const pad=5;
+    const corners=[[left-pad,top-pad],[right+pad,top-pad],[right+pad,bottom+pad],[left-pad,bottom+pad]];
+    let [ax,ay]=corners[3],ad=scanX*ax+scanY*ay-front;
+    c.beginPath();
+    let started=false;
+    const point=(x,y)=>{if(started)c.lineTo(x,y);else{c.moveTo(x,y);started=true;}};
+    for(const [bx,by] of corners){
+        const bd=scanX*bx+scanY*by-front;
+        if((ad<=0)!==(bd<=0)){
+            const t=ad/(ad-bd);
+            point(ax+(bx-ax)*t,ay+(by-ay)*t);
+        }
+        if(bd<=0)point(bx,by);
+        ax=bx;ay=by;ad=bd;
+    }
+    c.closePath();c.clip();
+}
+const stillWardArt=new WeakMap();
+function getWardLayers(region) {
+    if(stillWardArt.has(region))return stillWardArt.get(region);
+    const {left,right,top,bottom}=region;
+    const raster=paint=>makeGriffinArtwork(left-5,top-5,right+5,bottom+5,c=>{
+        c.lineJoin='round';paint(c,region);
+    });
+    const layers={bed:raster(wardBed),edge:raster(wardEdge)};
+    stillWardArt.set(region,layers);
+    return layers;
+}
+
+// During the first scan, varying clipped paths can force a full-viewport
+// GPU raster flush for each new shape. Raster the changing region locally;
+// the board then receives a single, stable-size image at its ordinary layer.
+const formingWardBuffers=new WeakMap();
+function paintFormingWard(c,regions,strength,formation,presentation) {
+    if (typeof OffscreenCanvas!=='function')return false;
+    let tile=formingWardBuffers.get(regions);
+    if(!tile){
+        const x=Math.floor(Math.min(...regions.map(r=>r.left))-5), y=Math.floor(Math.min(...regions.map(r=>r.top))-5);
+        const w=Math.ceil(Math.max(...regions.map(r=>r.right))+5)-x, h=Math.ceil(Math.max(...regions.map(r=>r.bottom))+5)-y;
+        if(!(w>0&&h>0&&w*h<420000))return false;
+        const density=2;
+        const surface=new OffscreenCanvas(w*density,h*density), brush=surface.getContext('2d',{willReadFrequently:true});
+        if(!brush)return false;
+        tile={x,y,w,h,surface,brush,density};formingWardBuffers.set(regions,tile);
+    }
+    const {x,y,w,h,surface,brush,density}=tile;
+    brush.resetTransform();brush.clearRect(0,0,surface.width,surface.height);
+    brush.setTransform(density,0,0,density,-x*density,-y*density);
+    drawShieldFootprintDirect(brush,regions,strength,formation,presentation,true);
+    c.drawImage(surface,x,y,w,h);
+    return true;
+}
+export function drawShieldFootprint(c,envelopes,strength,formation,presentation) {
+    if(!strength||!envelopes.length)return;
+    if(formation>=.08&&formation<1&&!presentation.quiet && paintFormingWard(c,envelopes,strength,formation,presentation))return;
+    drawShieldFootprintDirect(c,envelopes,strength,formation,presentation);
+}
 // Keep the actual invulnerable cells apparent without drawing a canopy.
 // One broad low-level scan is synchronized across the exact protected areas.
-export function drawShieldFootprint(c,envelopes,strength,formation,{quiet,now,start,closed,ripples=[]}) {
+function drawShieldFootprintDirect(c,envelopes,strength,formation,{quiet,now,start,closed,ripples=[]},localRaster=false) {
     if (!strength||!envelopes.length) return;
     const nx=scanX,ny=scanY,soft=65;
     const elapsed=Math.max(0,now-start);
@@ -200,13 +260,19 @@ export function drawShieldFootprint(c,envelopes,strength,formation,{quiet,now,st
         if(front!==null&&front<scanMax+4) {
             // Clip all paint in scan space; stroke the true outline, not the
             // clipped polygon (otherwise the scan would acquire a fake wall).
-            const reach=Math.max(Math.abs(left),Math.abs(right),Math.abs(top),Math.abs(bottom))*2+16;
-            const point=(p,t)=>[nx*p-ny*t,ny*p+nx*t];
-            polygon(c,[point(front,-reach),point(front,reach),point(front-reach*2,reach),point(front-reach*2,-reach)]);
-            c.clip();
+            if(formation<.08) {
+                // The first few pixels have a visibly sharp native edge;
+                // preserve its original antialiasing before the wide sweep.
+                const reach=Math.max(Math.abs(left),Math.abs(right),Math.abs(top),Math.abs(bottom))*2+16;
+                const point=(p,t)=>[nx*p-ny*t,ny*p+nx*t];
+                polygon(c,[point(front,-reach),point(front,reach),point(front-reach*2,reach),point(front-reach*2,-reach)]);
+                c.clip();
+            } else clipWardFront(c,region,front);
         }
         c.globalAlpha*=strength;
-        wardBed(c,region);
+        const scale=c.getTransform();
+        const art=formation>=.08&&!localRaster&&Math.max(Math.hypot(scale.a,scale.b),Math.hypot(scale.c,scale.d))<=2 ? getWardLayers(region) : null;
+        if(!paintGriffinArtwork(c,art?.bed))wardBed(c,region);
         if(band&&bandAlpha>0) {
             c.save();c.globalAlpha*=bandAlpha;c.fillStyle=band;
             if(path)c.fill(path);
@@ -231,7 +297,7 @@ export function drawShieldFootprint(c,envelopes,strength,formation,{quiet,now,st
             }
             c.restore();
         }
-        wardEdge(c,region);
+        if(!paintGriffinArtwork(c,art?.edge))wardEdge(c,region);
         c.restore();
     }
     c.restore();
@@ -396,11 +462,15 @@ export function drawGateTower(c,tower,index,{closed,now,quiet,hit=0,repair=0,spa
         if(quiet)c.globalAlpha*=build;
         else {c.beginPath();c.rect(-38,edge,76,32-edge);c.clip();}
     }
-    paintTowerBase(c,water,active);
-    paintTowerCore(c);
-    paintTowerGlow(c,z,repair,hit);
-    paintTowerBracket(c);
-    paintTowerCrystal(c,z);
+    // Clip the original cached layers as a single tower during the reveal.
+    // Hits and repairs vary the glow radius and still use the live vector art.
+    if(hit>0 || repair>0 || !paintSteadyTower(c,{x:0,y:0},water,z)) {
+        paintTowerBase(c,water,active);
+        paintTowerCore(c);
+        paintTowerGlow(c,z,repair,hit);
+        paintTowerBracket(c);
+        paintTowerCrystal(c,z);
+    }
     if (hit>0) {
         c.save();c.globalAlpha*=hit*.78;
         for(let i=0;i<6;i++) {

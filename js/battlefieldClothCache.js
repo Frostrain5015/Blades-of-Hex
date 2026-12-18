@@ -1,5 +1,5 @@
 /**
- * A small Canvas2D cloth sprite atlas for the dense Griffin Gate map.
+ * A small Canvas2D cloth sprite atlas for the campaign battlefield maps.
  * The WebGL flag surface is expensive to synchronously copy back into the
  * board canvas. Cache the same flag artwork in world space instead so input
  * and camera animation do not wait for a second rendering context.

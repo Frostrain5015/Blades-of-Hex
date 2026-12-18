@@ -4573,7 +4573,7 @@ function drawCommanderPennants() {
         const crop = getCommanderPennantCrop(iw, ih);
         const cropW = crop.width;
         const cropH = crop.height;
-        if (gameState.scenarioId==='iris-14' && appearT===1) {
+        if (gameState.scenarioId?.startsWith('iris-') && appearT===1) {
             const sprite=_griffinPennantSprite(portrait,crop,pw,ph,cutIn,pointExtend);
             if(sprite) {
                 const alpha=ctx.globalAlpha;

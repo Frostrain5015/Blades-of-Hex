@@ -1,3 +1,4 @@
+import { drawStableCampaignBadge } from './rendering/campaignBadgeCache.js';
 import { sampleDodgeMotion } from './dodgeMotion.js';
 import { getCommanderBadgeScale } from './commanderImpactFx.js';
 // Unit canvas rendering and visual interpolation. This module intentionally owns all Canvas/effect imports.
@@ -38,8 +39,11 @@ export { UNIT_BADGE_RADIUS, UNIT_BADGE_CENTER_Y, UNIT_HUD_OUTER_RADIUS };
 // Canvas fills don't make the 'ghost' opaque. A single small reusable sprite
 // is shared only by currently evading pawns; no board-sized buffers or filters.
 let ghostSprite, ghostCtx;
-function drawEvadingBadge(target, pose, options) {
-    if (!pose) { drawUnitBadge(target, options); return; }
+function drawEvadingBadge(target, pose, options, stableCampaign) {
+    if (!pose) {
+        if (!stableCampaign || !drawStableCampaignBadge(target, options, frameInfo.now)) drawUnitBadge(target, options);
+        return;
+    }
     const half = 30, side = 2 * half, density = 3;
     if (!ghostCtx) {
         ghostSprite = document.createElement('canvas');
@@ -381,7 +385,7 @@ export function drawUnit(unit, gameState, { deathGhost = false } = {}) {
             waterColor: isWaterTile(unit.tile) ? getSurfaceBaseColor(getTileSurface(unit.tile)) : null,
             glyph: resolveUnitBadgeGlyph(unit.type),
             ..._resolveUniqueBadgeOptions(unit, gs)
-        });
+        }, gs?.scenarioId?.startsWith('iris-') && unit.displayHp === unit.hp && unit._displayShield === unit.activeShield);
 
         ctx.restore();
 

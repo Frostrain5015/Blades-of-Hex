@@ -117,8 +117,17 @@ try {
                 const [,x,y,w,h]=args;
                 // Fully raised towers use cached art, including the first
                 // visible frame under reduced motion.
-                if(this.canvas.id==='gameCanvas'&&w===62&&h===59&&
-                    state._griffinGate.towers.some(t=>x===t.tile.x-31&&y===t.tile.y-33))markTower();
+                if(this.canvas.id==='gameCanvas'&&w===62&&h===59) {
+                    // When a forming tower clips the same artwork, its caller
+                    // already translated to the live tower's world position.
+                    const origin=this.getTransform();
+                    const rx=this.canvas.width/1000, ry=this.canvas.height/750;
+                    if(state._griffinGate.towers.some(t=>{
+                        if(x===t.tile.x-31&&y===t.tile.y-33)return true;
+                        const at=openingCamera.project(t.tile.x,t.tile.y);
+                        return x===-31&&y===-33&&Math.abs(origin.e-at.x*rx)<1&&Math.abs(origin.f-at.y*ry)<1;
+                    }))markTower();
+                }
                 return drawImage.apply(this,args);
             };
             window.openingContinuity={active:true,unlocked:0,blackBoard:0,preparing:0,unstyled:0};

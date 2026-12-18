@@ -2,6 +2,7 @@ import { playLocalMandarinLine } from './localVoice.js';
 import { stageArt } from './stageArt.js';
 import { settings } from '../../../js/settingsRuntime.js';
 import { animate, delay } from './sequence.js';
+import { registerOpaqueTheatre } from './theatreCoverage.js';
 
 const FADE_MS = 220;
 const canFade = () => !settings.reducedMotion && !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -10,6 +11,7 @@ const canFade = () => !settings.reducedMotion && !globalThis.matchMedia?.('(pref
 // Keep the dialogue readable and its Continue button usable even without art.
 const BOARD_DIALOGUE_FALLBACK = `
     :host { position:fixed; inset:0; overflow:hidden; z-index:2147483645; color:#f8efdc }
+    main { position:relative; height:100%; width:100% }
     .people,[hidden] { display:none !important }
     .dialogue { position:absolute; inset:auto 5% 4%; max-height:40%; overflow:auto;
         box-sizing:border-box; background:#11131eee; border:1px solid #bc9860;
@@ -51,6 +53,18 @@ const portraits = {
     卡托: '尚书', 瓦罗: '铁卫', 塞维鲁: '谋士', 近卫校官: 'NPC男', 塞维鲁的近卫骑兵长: 'NPC男'
 };
 
+// Board portraits occupy at most 31vh. Use dedicated 640px transparent
+// derivatives when they cover the device pixels; illustrated scenes and
+// large high-DPI strips still select the unchanged master image.
+const boardPortraitFiles = new Set([
+    '阿德里安','百夫长','狂战士','谋士','妮娅','尚书','铁卫','停滞者','提图斯','NPC男'
+]);
+
+function smallBoardPortraitFits(ensemble) {
+    const width = Math.min(innerWidth * (ensemble ? .15 : .20), innerHeight * (ensemble ? .29 : .31));
+    return width * (globalThis.devicePixelRatio || 1) <= 640;
+}
+
 // Block the speaking cast once per scene. No per-line insertion, movement,
 // resizing or reordering: only the light on the speaker changes.
 function placePeople(container, scene, beats) {
@@ -72,7 +86,11 @@ function placePeople(container, scene, beats) {
         const actor = document.createElement('img');
         actor.dataset.name = name;
         if (late.has(name)) actor.hidden = true;
-        actor.src = './img/commander_tr/' + encodeURIComponent(file) + '.webp';
+        const path = './img/commander_tr/', filename = encodeURIComponent(file) + '.webp';
+        // Deliberately choose a URL instead of letting srcset prefer a larger
+        // cached master: decoding the full WebP again causes a visible hitch.
+        const compact = scene === 'battle' && boardPortraitFiles.has(file) && smallBoardPortraitFits(ensemble);
+        actor.src = path + (compact ? 'battle/' : '') + filename;
         actor.alt = name;
         actor.draggable = false;
         if (scene === 'battle') {
@@ -177,6 +195,8 @@ export function playTheatre({ title = '', subtitle = '', scene = 'neutral', beat
           </main>`;
         const $ = selector => root.querySelector(selector);
         const main = $('main'), article = $('article'), skip = $('.skip'), next = $('.next'), progress = $('progress');
+        const people = $('.people'), dialogue = $('.dialogue'), speaker = $('.speaker');
+        const name = $('article b'), direction = $('article i'), line = $('article p');
         main.className = scene;
         if (!canFade()) main.dataset.quiet = '';
         const plate = stageArt(scene);
@@ -185,9 +205,10 @@ export function playTheatre({ title = '', subtitle = '', scene = 'neutral', beat
             $('h1 span').textContent = title;
             $('small').textContent = subtitle;
         }
-        const light = placePeople($('.people'), scene, beats);
+        const light = placePeople(people, scene, beats);
         const previous = document.activeElement;
-        let index = 0, closed = false, busy = false, holding = false, shake, stopVoice, choice;
+        let index = 0, closed = false, busy = false, holding = false, advanceOnRelease = false;
+        let shake, stopVoice, choice, releaseCover;
         const {cover, uncover, fade} = sharedCurtain ?? createTheatreCurtain(signal);
         // A one-beat decision has no "next" or implicit default. Park focus
         // on the question so a player holding Enter cannot choose a route.
@@ -221,6 +242,7 @@ export function playTheatre({ title = '', subtitle = '', scene = 'neutral', beat
             stopLine();
             signal?.removeEventListener('abort', finish);
             window.removeEventListener('keydown', keys, true);
+            releaseCover?.();
             host.remove();
             if (!sharedCurtain) uncover();
             previous?.focus?.({ preventScroll: true });
@@ -231,9 +253,9 @@ export function playTheatre({ title = '', subtitle = '', scene = 'neutral', beat
             const beat = beats[index];
             host.dataset.cut = String(beat.cut ?? index);
             main.classList.toggle('wide', !!beat.wide);
-            $('.people').setAttribute('aria-hidden',String(!!beat.wide));
+            people.setAttribute('aria-hidden',String(!!beat.wide));
             main.classList.toggle('silent-beat', !!beat.silent);
-            $('.dialogue').hidden = !!beat.silent;
+            dialogue.hidden = !!beat.silent;
             const staging = onBeat?.(beat, index);
             if (closed) return;
             // A directed board beat may briefly hold advance while its physical
@@ -241,20 +263,29 @@ export function playTheatre({ title = '', subtitle = '', scene = 'neutral', beat
             if (staging?.then || beat.silent) {
                 holding = true;
                 next.setAttribute('aria-disabled','true');
-                void Promise.resolve(staging).then(() => {
+                const release = () => {
+                    if (closed) return;
+                    const queued = advanceOnRelease;
+                    advanceOnRelease = false;
                     holding = false;
                     next.removeAttribute('aria-disabled');
-                    if (beat.silent && !closed) {
+                    if (beat.silent || queued) {
                         advance();
                         if (!closed && !next.closest('[hidden]')) next.focus({preventScroll:true});
+                    }
+                };
+                void Promise.resolve(staging).then(release, error => {
+                    if (!closed) {
+                        console.warn('[战役演出] 镜头提示未能完成', error);
+                        release();
                     }
                 });
             }
             light(beat);
-            $('article b').textContent = beat.name || '';
-            $('article i').textContent = beat.direction || '';
-            $('.speaker').hidden = !beat.name && !beat.direction;
-            $('article p').textContent = beat.text || '';
+            name.textContent = beat.name || '';
+            direction.textContent = beat.direction || '';
+            speaker.hidden = !beat.name && !beat.direction;
+            line.textContent = beat.text || '';
             article.scrollTop = 0;
             if (progress) {
                 progress.max = beats.length;
@@ -287,6 +318,16 @@ export function playTheatre({ title = '', subtitle = '', scene = 'neutral', beat
             if (++index >= beats.length) void closeScene();
             else show();
         }
+        function requestAdvance() {
+            if (closed || busy || deciding || autoAdvanceMs>0) return;
+            if (holding) {
+                // One input during a visible camera cue is enough. Never carry
+                // clicks across silent action beats or through a route decision.
+                if (!beats[index].silent) advanceOnRelease = true;
+                return;
+            }
+            advance();
+        }
         function keys(e) {
             e.stopImmediatePropagation();
             if (busy || main.classList.contains('silent-beat')) { e.preventDefault(); return; }
@@ -312,12 +353,22 @@ export function playTheatre({ title = '', subtitle = '', scene = 'neutral', beat
             e.preventDefault();
             if (e.repeat) return;
             if (skip && root.activeElement === skip && e.key !== 'ArrowRight') skipScene();
-            else advance();
+            else requestAdvance();
         }
         if (skip) skip.onclick = skipScene;
-        next.onclick = advance;
-        main.addEventListener('click', e => {
-            if (!e.target.closest('button') && !window.getSelection()?.toString()) advance();
+        next.onclick = requestAdvance;
+        root.addEventListener('click', e => {
+            const target = e.target;
+            if (e.defaultPrevented || target.closest?.('button')) return;
+            // Only selection of the current dialogue text should protect a
+            // click. A selection on the board, in another overlay, or retained
+            // while clicking blank scenery must not veto continuation.
+            if (article.contains(target)) {
+                const selection = root.getSelection?.() ?? document.getSelection();
+                if (selection && !selection.isCollapsed
+                    && article.contains(selection.anchorNode) && article.contains(selection.focusNode)) return;
+            }
+            requestAdvance();
         });
         signal?.addEventListener('abort', finish, { once: true });
         window.addEventListener('keydown', keys, true);
@@ -346,8 +397,9 @@ export function playTheatre({ title = '', subtitle = '', scene = 'neutral', beat
                 await fade(1);
                 if (closed) return;
                 const link = $('link[rel="stylesheet"]');
+                let styled = false;
                 const cssReady = new Promise(done => {
-                    link.addEventListener('load',done,{once:true});
+                    link.addEventListener('load',()=>{styled=true;done();},{once:true});
                     link.addEventListener('error',done,{once:true});
                 });
                 document.body.append(host);
@@ -361,6 +413,7 @@ export function playTheatre({ title = '', subtitle = '', scene = 'neutral', beat
                 await fade(0);
                 if (closed) return;
                 uncover();
+                if (plate && styled && !onBeat) releaseCover = registerOpaqueTheatre(host);
                 busy = false;
                 focusTarget.focus({ preventScroll: true });
             })();

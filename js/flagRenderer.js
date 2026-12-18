@@ -355,7 +355,7 @@ export class BatchedFlagRenderer {
 
 let battlefieldRenderer = null;
 let battlefieldFailed = false;
-let griffinClothFailed = false;
+let campaignClothFailed = false;
 
 function factionAppearance(camp, gameState) {
     const key = campToKey(camp);
@@ -418,12 +418,12 @@ function flagCompositeBounds(flags, surface) {
 }
 
 export function drawBattlefieldFlags(ctx, gameState, now) {
-    if (gameState.scenarioId==='iris-14' && !griffinClothFailed) {
+    if (gameState.scenarioId?.startsWith('iris-') && !campaignClothFailed) {
         try {
             drawCachedBattlefieldCloth(ctx,collectBattlefieldFlags(gameState,now),now,getFlagWindStrength(gameState.weather));
             return;
         } catch (error) {
-            griffinClothFailed=true;
+            campaignClothFailed=true;
             console.warn('[flagRenderer] Cloth cache unavailable; using the ordinary flag pipeline.', error);
         }
     }
