@@ -47,7 +47,7 @@ import { Unit, _pendingRankUps, setAutoSpecializationRecorder } from './Unit.js'
 import {
     spawnExplosionParticles, spawnDirectionalParticles, spawnHealParticles, spawnGoldParticles, spawnRecruitEffect,
     triggerAttackFlash, triggerHealFlash, triggerRecruitFlash, triggerScreenShake,
-    spawnMeleeSlash,
+    presentAssaultImpact, triggerPhysicalCriticalImpact,
     spawnConfetti, triggerTurnFlash, clearTransientEffects,
     spawnMoraleEffect, spawnCommanderSkillEffect,
     triggerFactionMoraleFlash,
@@ -3325,13 +3325,17 @@ function _attackUnit(attackerUnit, targetUnit, options) {
                 }
             }, 500);
             if (!attackPrevented) {
-                setTimeout(() => {
+                setTimeout(onCurrentBoard(() => {
+                    if (isCrit) {
+                        const muzzle = getDiveStrafeMuzzlePosition(toX, toY, CARRIER_STRAFE_IMPACT_MS - 100);
+                        triggerPhysicalCriticalImpact(toX, toY, muzzle.x, muzzle.y, 'shot');
+                    }
                     triggerScreenShake(isCrit ? 6 : 3, isCrit ? 200 : 120);
-                }, CARRIER_STRAFE_IMPACT_MS);
+                }), CARRIER_STRAFE_IMPACT_MS);
             }
         } else if (attackPresentation === ATTACK_PRESENTATION.FIRE_CANNON) {
             const impact = attackPrevented ? null : () => {
-                triggerAttackFlash(toX, toY, isCrit);
+                if (!isCrit) triggerAttackFlash(toX, toY, false);
                 triggerRecoil(fromX, fromY, toX, toY);
                 spawnDirectionalParticles(fromX, fromY, toX, toY, '#ff8844', isCrit ? 8 : 4);
                 triggerScreenShake(isCrit ? 6 : 3, isCrit ? 200 : 120);
@@ -3353,14 +3357,16 @@ function _attackUnit(attackerUnit, targetUnit, options) {
         } else if (attackPresentation === ATTACK_PRESENTATION.FIRE_TRACER) {
             if (attackerUnit.type === 'cpc_guerrilla' && attackerUnit.isEmbarked && !pursuitRelease) playSound('guerrillaShot');
             (attackerUnit.type === 'cpc_guerrilla' && !attackerUnit.isEmbarked ? spawnGuerrillaBullet : spawnDroneProjectile)(fromX, fromY, toX, toY, isCrit, attackPrevented ? null : () => {
-                triggerAttackFlash(toX, toY, isCrit);
+                if (!isCrit) triggerAttackFlash(toX, toY, false);
                 spawnDirectionalParticles(fromX, fromY, toX, toY, '#ff8844', isCrit ? 4 : 2);
                 // 无人机普攻不震屏，更贴合枪弹手感
             }, { muteFire: Boolean(pursuitRelease), noImpact:attackPrevented });
         } else if (!attackPrevented && !ambush && !qixueActive && !_hasSmite) {
             const slash=()=>{
-                triggerAttackFlash(toX, toY, isCrit);
-                spawnMeleeSlash(toX, toY, fromX, fromY, isCrit);
+                // Pursuit owns its bespoke contact cut and delayed rupture.
+                if (!pursuitRelease || !isCrit) presentAssaultImpact(toX, toY, fromX, fromY, isCrit, {
+                    at: isCrit && !isTargetDead ? barrageStartedAt + nativeContact : undefined
+                });
                 triggerScreenShake(isCrit ? 6 : 3, isCrit ? 200 : 120);
             };
             if(pursuitRelease && nativeContact) setTimeout(onCurrentBoard(slash),nativeContact);
@@ -3564,7 +3570,7 @@ function _attackUnit(attackerUnit, targetUnit, options) {
                         if (targetUnit.type !== 'cpc_guerrilla') playSound('machinegun');
                         else if (targetUnit.isEmbarked) playSound('guerrillaShot');
                         (targetUnit.type === 'cpc_guerrilla' && !targetUnit.isEmbarked ? spawnGuerrillaBullet : spawnDroneProjectile)(_cfx, _cfy, counterX, counterY, counterResult.isCrit, () => {
-                            triggerAttackFlash(counterX, counterY, counterResult.isCrit);
+                            if (!counterResult.isCrit) triggerAttackFlash(counterX, counterY, false);
                             spawnDirectionalParticles(_cfx, _cfy, counterX, counterY, '#ff8844', counterResult.isCrit ? 8 : 4);
                             triggerScreenShake(counterResult.isCrit ? 6 : 3, counterResult.isCrit ? 200 : 120);
                         });
@@ -3575,7 +3581,7 @@ function _attackUnit(attackerUnit, targetUnit, options) {
                     } else {
                         playSound('cannon');
                         const counterImpact = () => {
-                            triggerAttackFlash(counterX, counterY, counterResult.isCrit);
+                            if (!counterResult.isCrit) triggerAttackFlash(counterX, counterY, false);
                             triggerRecoil(_cfx, _cfy, counterX, counterY);
                             spawnDirectionalParticles(_cfx, _cfy, counterX, counterY, '#ff8844', counterResult.isCrit ? 8 : 4);
                             triggerScreenShake(counterResult.isCrit ? 6 : 3, counterResult.isCrit ? 200 : 120);
@@ -3585,6 +3591,8 @@ function _attackUnit(attackerUnit, targetUnit, options) {
                     };
                     if (counterLead) setTimeout(onCurrentBoard(showCounter), counterLead);
                     else showCounter();
+                } else if (counterResult.isCrit) {
+                    triggerPhysicalCriticalImpact(_counterX, _counterY, toX, toY, 'assault', counterStartedAt + 35);
                 }
                 _atkCmdFxCapture = null;
                 ctrCmdResult = triggerCommanderOnCounterAttack(attackerUnit, targetUnit, counterResult.dmg);
@@ -5036,7 +5044,14 @@ function _presentSiegeAttack(attackerUnit, targetTile, {
                 }, i * 24);
             }
         }, 500);
-        if (!wardBlocked) setTimeout(() => triggerScreenShake(isCrit ? 6 : 3, isCrit ? 200 : 120), CARRIER_STRAFE_IMPACT_MS);
+        if (!wardBlocked) setTimeout(() => {
+            if (gameState.tiles !== visualBoard) return;
+            if (isCrit) {
+                const muzzle = getDiveStrafeMuzzlePosition(toX, toY, CARRIER_STRAFE_IMPACT_MS - 100);
+                triggerPhysicalCriticalImpact(toX, toY, muzzle.x, muzzle.y, 'shot');
+            }
+            triggerScreenShake(isCrit ? 6 : 3, isCrit ? 200 : 120);
+        }, CARRIER_STRAFE_IMPACT_MS);
         return;
     }
     if (attackPresentation !== ATTACK_PRESENTATION.FIRE_TORPEDO
@@ -5049,28 +5064,29 @@ function _presentSiegeAttack(attackerUnit, targetTile, {
                 : (isCrit ? 'crit' : 'attack'));
     }
     if (attackPresentation === ATTACK_PRESENTATION.FIRE_TORPEDO) {
-        spawnTorpedo(fromX, fromY, toX, toY, isCrit);
+        spawnTorpedo(fromX, fromY, toX, toY, isCrit, null, {noImpact:wardBlocked});
     } else if (attackPresentation === ATTACK_PRESENTATION.FIRE_CANNON) {
         const impact = wardBlocked ? null : () => {
-            triggerAttackFlash(toX, toY, isCrit);
+            if (!isCrit) triggerAttackFlash(toX, toY, false);
             triggerRecoil(fromX, fromY, toX, toY);
             spawnDirectionalParticles(fromX, fromY, toX, toY, '#ff8844', isCrit ? 8 : 4);
             triggerScreenShake(isCrit ? 6 : 3, isCrit ? 200 : 120);
         };
         if (attackerUnit.type === 'fr_heavy_cannon') spawnHeavyCannonShell(fromX, fromY, toX, toY, isCrit, null, { wardBlocked });
         else if (isKatyusha) spawnKatyushaBarrage(fromX, fromY, toX, toY, isCrit, impact, { startedAt: barrageStartedAt, splash: katyushaSplash, wardBlocked });
-        else spawnProjectile(fromX, fromY, toX, toY, isCrit, impact);
+        else spawnProjectile(fromX, fromY, toX, toY, isCrit, impact, {noImpact:wardBlocked});
     } else if (attackPresentation === ATTACK_PRESENTATION.FIRE_TRACER) {
         if (attackerUnit.type === 'cpc_guerrilla' && attackerUnit.isEmbarked) playSound('guerrillaShot');
         (attackerUnit.type === 'cpc_guerrilla' && !attackerUnit.isEmbarked ? spawnGuerrillaBullet : spawnDroneProjectile)(fromX, fromY, toX, toY, isCrit, wardBlocked ? null : () => {
-            triggerAttackFlash(toX, toY, isCrit);
+            if (!isCrit) triggerAttackFlash(toX, toY, false);
             spawnDirectionalParticles(fromX, fromY, toX, toY, '#ff8844', isCrit ? 4 : 2);
-        });
+        }, {noImpact:wardBlocked});
     } else {
         // A blocked melee assault lunges and returns but never draws the strike.
         if (!wardBlocked && !qixueSplash) {
-            triggerAttackFlash(toX, toY, isCrit);
-            spawnMeleeSlash(toX, toY, fromX, fromY, isCrit);
+            presentAssaultImpact(toX, toY, fromX, fromY, isCrit, {
+                at: isCrit && (structure || targetTile.hp > 0) ? performance.now() + 35 : undefined
+            });
             triggerScreenShake(isCrit ? 6 : 3, isCrit ? 200 : 120);
         }
         if (wardBlocked || structure || targetTile.hp > 0 || qixueSplash) {

@@ -240,9 +240,15 @@ export function createFinaleFlow(state,api) {
             const adjacent=edictSplashTiles(state,target.tile);
             await sequence.cinematic(()=>fx.chain(target,()=>{
                 if(!valid() || defeated) return;
+                const before=target._irisLock || 0;
                 bindGeneral(target,3);
                 boss._irisPreviousLock=target.id;
                 dealRegentSpellDamage(target,.20,'regentEdict');
+                if (target.hp>0 && target.tile?.unit===target) {
+                    const {x,y,q,r}=target.tile;
+                    enqueueResultFloatText({result:'statusApplied',status:'imprison',before,
+                        after:target._irisLock,x,y,q,r},{gs:state});
+                }
                 for(const tile of adjacent) dealRegentSpellDamage(tile.unit,.10,'regentEdictSplash');
             },adjacent));
         } else {

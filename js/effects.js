@@ -1,6 +1,7 @@
 import { enqueueResultFloatText } from './floatTexts.js';
 import { clearCommanderImpact } from './commanderImpactFx.js';
-import { HEX_SIZE, LOGICAL_W, settings, TACTICAL_CARD_CONFIG, COLONEL_CARDS, MORALE_CONFIG } from './config.js';
+import { createPhysicalCriticalImpactLayer } from './rendering/physicalCriticalImpact.js';
+import { HEX_SIZE, HEX_WIDTH, LOGICAL_H, LOGICAL_W, settings, TACTICAL_CARD_CONFIG, COLONEL_CARDS, MORALE_CONFIG } from './config.js';
 import { playSound } from './audio.js';
 import { AIRSTRIKE_FLIGHT, getStukaFlightPosition, HEAVY_CANNON_CHARGE_MS, HEAVY_CANNON_IMPACT_MS } from '../rules/attackPresentation.js';
 
@@ -124,6 +125,32 @@ export function spawnDirectionalParticles(fromX, fromY, toX, toY, color, count =
 }
 
 // ===== 攻击闪光 =====================
+// Native contact points share one bounded visual queue. Keep the existing
+// generic flash available to magic and scripted effects: its emphatic flag
+// never means physical critical damage.
+const physicalCriticalImpacts = createPhysicalCriticalImpactLayer();
+export function triggerPhysicalCriticalImpact(x, y, fromX, fromY, kind, at = performance.now()) {
+    const r = Math.round((y - LOGICAL_H / 2) / (HEX_SIZE * 1.5));
+    const q = Math.round((x - LOGICAL_W / 2) / HEX_WIDTH - r * 0.5);
+    return physicalCriticalImpacts.add({
+        x, y, fromX, fromY, q, r, kind, at,
+        reducedMotion: settings.reducedMotion === true, density: settings.particleDensity
+    });
+}
+
+export function drawPhysicalCriticalImpacts(ctx2d, now, visible) {
+    physicalCriticalImpacts.draw(ctx2d, now, visible);
+}
+
+export function presentAssaultImpact(x, y, fromX, fromY, isCrit, { at, replayMarks = false } = {}) {
+    if (isCrit) triggerPhysicalCriticalImpact(x, y, fromX, fromY, 'assault', at);
+    else {
+        triggerAttackFlash(x, y, false);
+        if (replayMarks) spawnSlashMarks(x, y, fromX, fromY, false);
+        else spawnMeleeSlash(x, y, fromX, fromY, false);
+    }
+}
+
 export const attackFlashes = [];
 
 export function triggerAttackFlash(targetX, targetY, isCrit) {
@@ -542,7 +569,12 @@ export function updateProjectiles(now) {
         // 命中：一次性触发爆炸粒子 + 命中回调（闪光/后坐力/震屏），随即移除弹体
         if (!p.impactSpawned && elapsed >= p.duration) {
             p.impactSpawned = true;
-            if (!p.noImpact) spawnCannonImpact(p.toX, p.toY, p.isCrit);
+            if (!p.noImpact) {
+                // Tight hot-metal contact takes the place of the old oversized
+                // critical flash; ordinary smoke/fire still sells shell weight.
+                spawnCannonImpact(p.toX, p.toY);
+                if (p.isCrit) triggerPhysicalCriticalImpact(p.toX, p.toY, p.fromX, p.fromY, 'shot', now);
+            }
             if (p.onImpact) p.onImpact();
             projectiles.splice(i, 1);
         }
@@ -589,8 +621,8 @@ export function drawProjectiles(ctx2d, now) {
 }
 
 // 炮弹命中轰炸爆炸
-function spawnCannonImpact(x, y, isCrit) {
-    const n = particleCount(isCrit ? 35 : 22);
+function spawnCannonImpact(x, y) {
+    const n = particleCount(22);
     for (let i = 0; i < n; i++) {
         const angle = Math.random() * Math.PI * 2;
         const speed = 100 + Math.random() * 300;
@@ -607,7 +639,7 @@ function spawnCannonImpact(x, y, isCrit) {
         ));
     }
     // 火花四溅
-    const sparkN = particleCount(isCrit ? 12 : 6);
+    const sparkN = particleCount(6);
     for (let i = 0; i < sparkN; i++) {
         const a = Math.random() * Math.PI * 2;
         particles.push(new VisualParticle(
@@ -685,7 +717,10 @@ export function updateTorpedoes(now) {
         const torpedo = torpedoes[i];
         if (!torpedo.impactSpawned && now - torpedo.startTime >= torpedo.duration) {
             torpedo.impactSpawned = true;
-            if (!torpedo.noImpact) spawnTorpedoImpact(torpedo.toX, torpedo.toY, torpedo.isCrit, now);
+            if (!torpedo.noImpact) {
+                spawnTorpedoImpact(torpedo.toX, torpedo.toY, torpedo.isCrit, now);
+                if (torpedo.isCrit) triggerPhysicalCriticalImpact(torpedo.toX, torpedo.toY, torpedo.fromX, torpedo.fromY, 'shot', now);
+            }
             if (torpedo.onImpact) torpedo.onImpact();
             torpedoes.splice(i, 1);
         }
@@ -812,7 +847,8 @@ export function spawnDroneProjectile(fromX, fromY, toX, toY, isCrit, onImpact, {
             duration: DRONE_SHOT_FLIGHT_MS,
             isCrit, noImpact,
             impactSpawned: false,
-            onImpact: b === DRONE_SHOT_COUNT - 1 ? onImpact : null
+            onImpact: b === DRONE_SHOT_COUNT - 1 ? onImpact : null,
+            criticalContact: b === DRONE_SHOT_COUNT - 1 && isCrit ? {x: toX, y: toY, fromX, fromY} : null
         });
     }
     for (let f = 0; f < 3; f++) {
@@ -875,6 +911,9 @@ export function updateDroneProjectiles(now) {
             // 扫射曳光弹不产生命中火花（纯视觉，避免额外粒子开销）
             if (!p._isStrafeTracer && !p.noImpact) {
                 spawnExplosionParticles(p.toX, p.toY, '#ffaa33', p.isCrit ? 8 : 5);
+                const contact = p.criticalContact;
+                if (contact) triggerPhysicalCriticalImpact(contact.x, contact.y, contact.fromX, contact.fromY, 'shot', now);
+                else if (p.isGuerrillaBullet && p.isCrit) triggerPhysicalCriticalImpact(p.toX, p.toY, p.fromX, p.fromY, 'shot', now);
             }
             droneProjectiles.splice(i, 1);
         }
@@ -2075,7 +2114,8 @@ function spawnHeavyCannonMuzzleBlast(s, now) {
 
 function spawnHeavyCannonImpactDebris(s, now) {
     heavyCannonBursts.push({ x: s.toX, y: s.toY, startedAt: now, duration: 680, areaImpact: s.areaImpact });
-    triggerAttackFlash(s.toX, s.toY, true);
+    if (s.isCrit) triggerPhysicalCriticalImpact(s.toX, s.toY, s.fromX, s.fromY, 'shot', now);
+    else triggerAttackFlash(s.toX, s.toY, true);
     if (s.still) return;
     spawnRingWave(s.toX, s.toY, {
         color: '#ff9d3b',
@@ -2392,7 +2432,8 @@ export function spawnKatyushaBarrage(fromX, fromY, toX, toY, isCrit = false, onI
                 dodged: opts.dodged === true,
                 wardBlocked: opts.wardBlocked === true,
                 muzzle: i === 0 ? { fromX, fromY, toX, toY, muteFire: opts.muteFire === true } : null,
-                onImpact: i === 0 && impactAt === KATYUSHA_IMPACT_MS ? onImpact : null
+                onImpact: i === 0 && impactAt === KATYUSHA_IMPACT_MS ? onImpact : null,
+                criticalContact: isCrit && i === 0 && impactAt === KATYUSHA_IMPACT_MS ? {x: toX, y: toY, fromX, fromY} : null
             });
         }
     }
@@ -2411,7 +2452,11 @@ export function updateKatyushaRockets(now) {
             r.muzzle = null;
         }
         if (elapsed >= r.duration) {
-            if (!r.dodged && !r.wardBlocked) spawnExplosionParticles(r.toX, r.toY, '#ff7b29', r.isCrit ? 12 : 8);
+            if (!r.dodged && !r.wardBlocked) {
+                spawnExplosionParticles(r.toX, r.toY, '#ff7b29', r.isCrit ? 12 : 8);
+                const contact = r.criticalContact;
+                if (contact) triggerPhysicalCriticalImpact(contact.x, contact.y, contact.fromX, contact.fromY, 'shot', now);
+            }
             if (r.onImpact) r.onImpact();
             katyushaRockets.splice(i, 1);
         }
@@ -2770,6 +2815,7 @@ export function drawGuerrillaAmbushes(ctx2d, now) {
 // ===== 清除所有瞬时效果（用于联机重连状态恢复） =====================
 export function clearTransientEffects() {
     clearCommanderImpact();
+    physicalCriticalImpacts.clear();
     particles.length = 0;
     iconEffects.length = 0;
     meleeSlashes.length = 0;

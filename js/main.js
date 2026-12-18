@@ -38,7 +38,7 @@ import {
     spawnCardUseEffect,
     spawnGoldenBeam, spawnPaladinOrbitBeams, spawnPaladinBeamProjectiles, clearPaladinOrbitBeams,
     spawnHealingChain,
-    spawnSlashMarks,
+    presentAssaultImpact, triggerPhysicalCriticalImpact,
     spawnAirstrikeEffect, spawnAirliftEffect, playAirCommandImpact, playStukaStrafe,
     spawnHealParticles,
     spawnReinforceEffect,
@@ -4180,7 +4180,13 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
                             }, i * 24);
                         }
                     }, 500);
-                    setTimeout(() => triggerScreenShake(_sCrit ? 6 : 3, _sCrit ? 200 : 120), CARRIER_STRAFE_IMPACT_MS);
+                    if (!attackPrevented) later(() => {
+                        if (_sCrit) {
+                            const muzzle = getDiveStrafeMuzzlePosition(e.x, e.y, CARRIER_STRAFE_IMPACT_MS - 100);
+                            triggerPhysicalCriticalImpact(e.x, e.y, muzzle.x, muzzle.y, 'shot');
+                        }
+                        triggerScreenShake(_sCrit ? 6 : 3, _sCrit ? 200 : 120);
+                    }, CARRIER_STRAFE_IMPACT_MS);
                     // 伤害数字由 e.floatTexts 统一重放（含子弹流抵达延迟）
                     return;
                 }
@@ -4192,28 +4198,30 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
                         : (_sCrit ? 'crit' : 'attack'));
                 }
                 if (_sPres === ATTACK_PRESENTATION.FIRE_TORPEDO) {
-                    spawnTorpedo(_sFromX, _sFromY, e.x, e.y, _sCrit);
+                    spawnTorpedo(_sFromX, _sFromY, e.x, e.y, _sCrit, null, {noImpact:attackPrevented});
                 } else if (_sPres === ATTACK_PRESENTATION.FIRE_CANNON) {
-                    const impact = () => {
-                        triggerAttackFlash(e.x, e.y, _sCrit);
+                    const impact = attackPrevented ? null : () => {
+                        if (!_sCrit) triggerAttackFlash(e.x, e.y, false);
                         triggerRecoil(_sFromX, _sFromY, e.x, e.y);
                         spawnDirectionalParticles(_sFromX, _sFromY, e.x, e.y, '#ff8844', _sCrit ? 8 : 4);
                         triggerScreenShake(_sCrit ? 6 : 3, _sCrit ? 200 : 120);
                     };
-                    if (e.attackerType === 'fr_heavy_cannon') spawnHeavyCannonShell(_sFromX, _sFromY, e.x, e.y, _sCrit);
+                    if (e.attackerType === 'fr_heavy_cannon') spawnHeavyCannonShell(_sFromX, _sFromY, e.x, e.y, _sCrit, null, {wardBlocked:e.wardBlocked, dodged:e.dodged});
                     else if (e.attackerType === 'ru_katyusha') {
-                        spawnKatyushaBarrage(_sFromX, _sFromY, e.x, e.y, _sCrit, impact, { startedAt: katyushaStartedAt, splash: e.specializationSplashResults });
+                        spawnKatyushaBarrage(_sFromX, _sFromY, e.x, e.y, _sCrit, impact, { startedAt: katyushaStartedAt, splash: e.specializationSplashResults, wardBlocked:e.wardBlocked, dodged:e.dodged });
                     }
-                    else spawnProjectile(_sFromX, _sFromY, e.x, e.y, _sCrit, impact);
+                    else spawnProjectile(_sFromX, _sFromY, e.x, e.y, _sCrit, impact, {noImpact:attackPrevented});
                 } else if (_sPres === ATTACK_PRESENTATION.FIRE_TRACER) {
-                    (e.attackerType === 'cpc_guerrilla' ? spawnGuerrillaBullet : spawnDroneProjectile)(_sFromX, _sFromY, e.x, e.y, _sCrit, () => {
-                        triggerAttackFlash(e.x, e.y, _sCrit);
+                    (e.attackerType === 'cpc_guerrilla' ? spawnGuerrillaBullet : spawnDroneProjectile)(_sFromX, _sFromY, e.x, e.y, _sCrit, attackPrevented ? null : () => {
+                        if (!_sCrit) triggerAttackFlash(e.x, e.y, false);
                         spawnDirectionalParticles(_sFromX, _sFromY, e.x, e.y, '#ff8844', _sCrit ? 4 : 2);
-                    });
+                    }, {noImpact:attackPrevented});
                 } else {
-                    triggerAttackFlash(e.x, e.y, _sCrit);
-                    if(!e.berserkerQixue) {
-                        spawnSlashMarks(e.x, e.y, _sFromX, _sFromY, _sCrit);
+                    if (!attackPrevented && !e.berserkerQixue) {
+                        presentAssaultImpact(e.x, e.y, _sFromX, _sFromY, _sCrit, {
+                            replayMarks: true,
+                            at: _sCrit && (e.cityHpAfter ?? 1) > 0 ? performance.now() + 35 : undefined
+                        });
                         triggerScreenShake(_sCrit ? 6 : 3, _sCrit ? 200 : 120);
                     }
                     if ((e.cityHpAfter ?? 1) > 0 || qixueRelease) {
@@ -4279,18 +4287,22 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
                                 }, i * 24);
                             }
                         }, 500);
-                        setTimeout(() => {
+                        if (!attackPrevented) later(() => {
+                            if (e.isCrit) {
+                                const muzzle = getDiveStrafeMuzzlePosition(e.x, e.y, CARRIER_STRAFE_IMPACT_MS - 100);
+                                triggerPhysicalCriticalImpact(e.x, e.y, muzzle.x, muzzle.y, 'shot');
+                            }
                             triggerScreenShake(e.isCrit ? 6 : 3, e.isCrit ? 200 : 120);
-                        }, 780);
+                        }, CARRIER_STRAFE_IMPACT_MS);
                     } else if (_rmPresentation === ATTACK_PRESENTATION.FIRE_TRACER) {
                         (e.attackerType === 'cpc_guerrilla' ? spawnGuerrillaBullet : spawnDroneProjectile)(_rmFromX, _rmFromY, e.x, e.y, e.isCrit, attackPrevented ? null : () => {
-                            triggerAttackFlash(e.x, e.y, e.isCrit);
+                            if (!e.isCrit) triggerAttackFlash(e.x, e.y, false);
                             spawnDirectionalParticles(_rmFromX, _rmFromY, e.x, e.y, '#ff8844', e.isCrit ? 4 : 2);
                         }, { muteFire: pursuitAudio, noImpact:attackPrevented });
                     } else if (_rmPresentation === ATTACK_PRESENTATION.FIRE_CANNON) {
                         if (e.attackerType === 'ru_katyusha') {
                             spawnKatyushaBarrage(_rmFromX, _rmFromY, e.x, e.y, e.isCrit, attackPrevented ? null : () => {
-                                triggerAttackFlash(e.x, e.y, e.isCrit);
+                                if (!e.isCrit) triggerAttackFlash(e.x, e.y, false);
                                 triggerRecoil(_rmFromX, _rmFromY, e.x, e.y);
                                 spawnDirectionalParticles(_rmFromX, _rmFromY, e.x, e.y, '#ff8844', e.isCrit ? 8 : 4);
                                 triggerScreenShake(e.isCrit ? 6 : 3, e.isCrit ? 200 : 120);
@@ -4302,17 +4314,22 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
                         } else {
                             spawnProjectile(_rmFromX, _rmFromY, e.x, e.y, e.isCrit, null, {noImpact:attackPrevented});
                             if (!attackPrevented) {
-                                triggerAttackFlash(e.x, e.y, e.isCrit);
+                                if (!e.isCrit) triggerAttackFlash(e.x, e.y, false);
                                 triggerRecoil(_rmFromX, _rmFromY, e.x, e.y);
                                 spawnDirectionalParticles(_rmFromX, _rmFromY, e.x, e.y, '#ff8844', e.isCrit ? 8 : 4);
                             }
                         }
                     } else if (!e.ambushFx) {
                         if (!attackPrevented) later(()=>{
-                            triggerAttackFlash(e.x, e.y, e.isCrit);
-                            if (!e.berserkerQixue) {
-                                spawnDirectionalParticles(_rmFromX, _rmFromY, e.x, e.y, '#ff8844', e.isCrit ? 22 : 10);
-                                spawnSlashMarks(e.x, e.y, _rmFromX, _rmFromY, e.isCrit);
+                            if (!e.berserkerQixue && !_rmSmite) {
+                                if (!e.isCrit) spawnDirectionalParticles(_rmFromX, _rmFromY, e.x, e.y, '#ff8844', 10);
+                                if (e.pursuitContactMs == null || !e.isCrit) {
+                                    presentAssaultImpact(e.x, e.y, _rmFromX, _rmFromY, e.isCrit, {
+                                        replayMarks: true,
+                                        at: e.isCrit && !e.killed && e.attackerType !== 'mgNest'
+                                            ? performance.now() + 35 : undefined
+                                    });
+                                }
                             }
                         },_pursuitFlight);
                         if ((!e.killed || e.pursuitContactMs != null) && !_rmSmite && e.attackerType !== 'mgNest') {
@@ -4431,7 +4448,7 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
                         } else if (counterPresentation === ATTACK_PRESENTATION.FIRE_TRACER || e.counterUsesDroneProjectile || e.counterIsDrone) {
                             if (e.counterType !== 'cpc_guerrilla') playSound('machinegun');
                             (e.counterType === 'cpc_guerrilla' ? spawnGuerrillaBullet : spawnDroneProjectile)(e.x, e.y, e.counterX, e.counterY, e.counterIsCrit, () => {
-                                triggerAttackFlash(e.counterX, e.counterY, e.counterIsCrit);
+                                if (!e.counterIsCrit) triggerAttackFlash(e.counterX, e.counterY, false);
                                 spawnDirectionalParticles(e.x, e.y, e.counterX, e.counterY, '#ff8844', e.counterIsCrit ? 8 : 4);
                                 triggerScreenShake(e.counterIsCrit ? 6 : 3, e.counterIsCrit ? 200 : 120);
                             });
@@ -4441,12 +4458,14 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
                             spawnKatyushaBarrage(e.x, e.y, e.counterX, e.counterY, e.counterIsCrit, null, { startedAt: katyushaStartedAt, splash: e.katyushaCounterSplash });
                         } else {
                             playSound('cannon');
-                            triggerAttackFlash(e.counterX, e.counterY, e.counterIsCrit);
+                            if (!e.counterIsCrit) triggerAttackFlash(e.counterX, e.counterY, false);
                             spawnProjectile(e.x, e.y, e.counterX, e.counterY, e.counterIsCrit);
                             triggerRecoil(e.x, e.y, e.counterX, e.counterY);
                             spawnDirectionalParticles(e.x, e.y, e.counterX, e.counterY, '#ff8844', e.counterIsCrit ? 8 : 4);
                             triggerScreenShake(e.counterIsCrit ? 6 : 3, e.counterIsCrit ? 200 : 120);
                         }
+                    } else if (e.counterDmg > 0 && e.counterIsCrit) {
+                        triggerPhysicalCriticalImpact(e.counterX, e.counterY, e.x, e.y, 'assault', performance.now() + 35);
                     }
                     },pursuitRelease ? _pursuitFlight+COMMANDER_CONTACT_HOLD_MS : 0);
                     // 至圣斩魔法伤害数字由 e.floatTexts 重放；此处只放光束/特效/震屏

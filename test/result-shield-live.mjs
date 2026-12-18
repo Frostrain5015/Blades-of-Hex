@@ -30,8 +30,8 @@ try {
         const glyphs=[];
         const fill=CanvasRenderingContext2D.prototype.fillText;
         CanvasRenderingContext2D.prototype.fillText=function(text,...args){
-            if((['护盾','+50','-12','护盾失效'].includes(text) && ['#82bfdf','#65c9e6','#a7afb9'].includes(this.fillStyle)
-                || this.fillStyle==='#cc8af0') && !glyphs.some(g=>g.text===text && g.color===this.fillStyle)) {
+            if((['护盾','+50','-12','护盾失效'].includes(text) && ['#82bfdf','#76e7ff','#a7afb9'].includes(this.fillStyle)
+                || this.fillStyle==='#e3a2ff') && !glyphs.some(g=>g.text===text && g.color===this.fillStyle)) {
                 glyphs.push({text,color:this.fillStyle,at:performance.now()});
             }
             return fill.call(this,text,...args);
@@ -57,7 +57,7 @@ try {
     });
     await page.waitForFunction(()=>audit.glyphs.some(g=>g.text==='+50'));
     assert.deepEqual(await page.evaluate(()=>audit.contact), []);
-    assert.deepEqual(await page.evaluate(()=>audit.glyphs.slice(0,2).map(g=>[g.text,g.color])),[['护盾','#82bfdf'],['+50','#65c9e6']]);
+    assert.deepEqual(await page.evaluate(()=>audit.glyphs.slice(0,2).map(g=>[g.text,g.color])),[['护盾','#82bfdf'],['+50','#76e7ff']]);
     assert.ok(await page.evaluate(()=>audit.glyphs[1].at-audit.glyphs[0].at>240));
     await page.evaluate(()=>{
         const {target}=audit;
@@ -95,7 +95,7 @@ try {
         if (target.activeShield!==40 || damage<=0) throw Error('magic poison changed the shield rule or dealt no damage');
         return '-'+damage;
     });
-    await page.waitForFunction(text=>audit.glyphs.some(g=>g.text===text&&g.color==='#cc8af0'),expected);
+    await page.waitForFunction(text=>audit.glyphs.some(g=>g.text===text&&g.color==='#e3a2ff'),expected);
     assert.deepEqual(errors,[]);
     console.log('Stage 10: shield label/gain, blue absorption with icon, grey expiry; actual poison in lilac');
 } catch(error) {

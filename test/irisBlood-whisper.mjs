@@ -3,26 +3,31 @@ import assert from 'node:assert/strict';
 import { createServer } from 'vite';
 import { launchBrowser } from './lib/helpers.mjs';
 
-const vite=await createServer({cacheDir:'.tmp-iris/vite-whisper',server:{port:0,host:'127.0.0.1',hmr:false},logLevel:'error'});
-await vite.listen();
+const external=process.env.BOH_RESULT_TEST_URL;
+const vite=external ? null : await createServer({cacheDir:'.tmp-iris/vite-whisper',server:{port:0,host:'127.0.0.1',hmr:false},logLevel:'error'});
+await vite?.listen();
 let browser;
 try {
     browser=await launchBrowser();
     const page=await browser.newPage({reducedMotion:'reduce'});
     const errors=[];
     page.on('pageerror',error=>errors.push(error.message));
-    await page.goto(vite.resolvedUrls.local[0]+'iris-blood?stage=iris-16',{waitUntil:'domcontentloaded'});
+    await page.goto(new URL('/iris-blood?stage=iris-16',external || vite.resolvedUrls.local[0]).href,{waitUntil:'domcontentloaded'});
     await page.locator('.iris-theatre[data-scene="palace"] .skip').click();
     const next=()=>page.locator('.iris-theatre[data-scene="battle"] .next').click();
     for(let i=0;i<3;i++)await next();
     await page.waitForFunction(()=>!document.querySelector('.iris-sequence-lock'));
     await page.evaluate(async()=>{
-        const {gameState:s}=await import('/js/state.js');
-        const {endTurn,getMovableTiles,getAttackableTiles}=await import('/js/gameLogic.js');
-        const {getBaseMorale}=await import('/rules/morale.js');
-        const {selectTargets}=await import('/campaign/content/irisBlood/palaceRules.js');
-        const {createRng}=await import('/core/rng.js');
-        const {on}=await import('/js/eventBus.js');
+        // A long-running Vite preview may hydrate modules with a timestamp query.
+        // Import the loaded URL so probes see the active game, not a fresh singleton.
+        window.whisperImport=path=>import(performance.getEntriesByType('resource')
+            .findLast(({name})=>new URL(name).pathname===path)?.name || path);
+        const {gameState:s}=await whisperImport('/js/state.js');
+        const {endTurn,getMovableTiles,getAttackableTiles}=await whisperImport('/js/gameLogic.js');
+        const {getBaseMorale}=await whisperImport('/rules/morale.js');
+        const {selectTargets}=await whisperImport('/campaign/content/irisBlood/palaceRules.js');
+        const {createRng}=await whisperImport('/core/rng.js');
+        const {on}=await whisperImport('/js/eventBus.js');
         const find=id=>s.tiles.find(t=>t.unit?.id===id)?.unit;
         const unit=find('crown-north-gun'),boss=find('severus');
         unit._shield=unit._shieldMax=200;
@@ -106,7 +111,7 @@ try {
     // during the cut and the later board refresh clears only that new penalty.
     await page.evaluate(async()=>{
         const {s,unit,boss,find}=whisperProbe;
-        const {Unit}=await import('/js/Unit.js');
+        const {Unit}=await whisperImport('/js/Unit.js');
         const {q,r}=unit.tile;
         whisperProbe.flank=[-1,1].map(d=>{
             const at=s.tileMap.get((q+d)+','+r);
@@ -122,9 +127,9 @@ try {
     assert.deepEqual([during.base,during.visible,during.penalty,during.act,during.mp],[2,1,0,false,1]);
     const edict=await page.evaluate(async()=>{
         const {s,flank,boss,find}=whisperProbe;
-        const {Unit}=await import('/js/Unit.js');
-        const {hexDistance}=await import('/rules/hex.js');
-        const {edictSplashTiles,relocate}=await import('/campaign/content/irisBlood/palaceRules.js');
+        const {Unit}=await whisperImport('/js/Unit.js');
+        const {hexDistance}=await whisperImport('/rules/hex.js');
+        const {edictSplashTiles,relocate}=await whisperImport('/campaign/content/irisBlood/palaceRules.js');
         for(const u of flank)u.tile.unit=null;
         const center=s.tiles.find(t=>!t.unit&&!t.isCity&&t.q<=0&&edictSplashTiles(s,t).filter(n=>!n.unit&&!n.isCity).length>=3
             && s.tiles.some(n=>!n.unit&&!n.isCity&&hexDistance(t,n)===2));
@@ -146,9 +151,14 @@ try {
     const after=await page.evaluate(()=>whisperProbe.check());
     assert.deepEqual([after.base,after.visible,after.penalty,after.act,after.mp],[2,2,0,false,1]);
     const impact=await page.evaluate(ids=>{
-        const {find,hits}=whisperProbe;
+        const {s,find,hits}=whisperProbe;
         return {hits:hits.filter(([, ,effect])=>effect.startsWith('regentEdict')),
-            locks:ids.map(id=>Boolean(find(id)?._irisLock))};
+            locks:ids.map(id=>Boolean(find(id)?._irisLock)),
+            labels:ids.map(id=>{
+                const {q,r}=find(id).tile;
+                return (s._pendingFloatTexts||[]).filter(f=>f.q===q && f.r===r && f.tone==='imprison')
+                    .map(f=>[f.text,f.kind]);
+            })};
     },edict.map(([id])=>id));
     const timing=await page.evaluate(()=>({windups:whisperProbe.windups,timing:whisperProbe.timing}));
     assert.equal(timing.windups.filter(e=>e.phase===1).length,5);
@@ -163,11 +173,13 @@ try {
     for(const [i,[id,hp]] of edict.slice(0,3).entries()) assert.deepEqual(
         fixtureHits.find(row=>row[0]===id),[id,hp,i===0?'regentEdict':'regentEdictSplash','severus']);
     assert.deepEqual(impact.locks,[true,false,false,false,false]);
+    assert.deepEqual(impact.labels,[[['禁锢','status']],[],[],[],[]],
+        'only the center target announces the applied lock through the shared result queue');
 
     const beforeFallback=await page.evaluate(async()=>{
         const {s,boss,find}=whisperProbe;
-        const {selectTargets}=await import('/campaign/content/irisBlood/palaceRules.js');
-        const {bindGeneral,clearPalaceLock}=await import('/campaign/content/irisBlood/royal.js');
+        const {selectTargets}=await whisperImport('/campaign/content/irisBlood/palaceRules.js');
+        const {bindGeneral,clearPalaceLock}=await whisperImport('/campaign/content/irisBlood/royal.js');
         const choose=()=>selectTargets(s,boss).map(u=>u.id);
         const [adrian,agrius,marcus]=['adrian','agrius','marcus'].map(find);
         const normal=choose();
@@ -196,11 +208,14 @@ try {
         throw Error(JSON.stringify(diagnostic),{cause:error});
     }
     const punished=await page.evaluate(()=>{
-        const {find,hits}=whisperProbe, king=find('adrian');
+        const {s,find,hits}=whisperProbe, king=find('adrian');
+        const {q,r}=king.tile;
         return {lock:king._irisLock, hit:hits.find(([id,,effect])=>id==='adrian' && effect==='regentEdict'),
-            tooltip:king._campaignEffects.find(e=>e.id==='palace-edict')?.desc};
+            tooltip:king._campaignEffects.find(e=>e.id==='palace-edict')?.desc,
+            labels:(s._pendingFloatTexts||[]).filter(f=>f.q===q && f.r===r && f.tone==='imprison').map(f=>f.text)};
     });
     assert.equal(punished.lock,3);
+    assert.deepEqual(punished.labels,['禁锢']);
     assert.deepEqual(punished.hit,['adrian',beforeFallback.expected,'regentEdict','severus']);
     assert.equal(punished.tooltip,'受到塞维鲁的【紫电镇殿之律】压制，无法移动');
     console.log('Edict fallback: live Guard turn can strike and lock Adrian once; cleansing restores standard priority');
@@ -209,5 +224,5 @@ try {
     console.log('Edict: center damage and lock, adjacent Crown/Petra damage only; Guard and distance-two units unharmed');
 } finally {
     await browser?.close();
-    await vite.close();
+    await vite?.close();
 }

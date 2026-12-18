@@ -30,6 +30,7 @@ import { isUnitVisibleToCamp } from '../rules/visibility.js';
 import {
     particles, attackFlashes, confettiPieces, screenShake, turnFlash,
     drawAttackFlashes, drawSlashMarks, drawSoftFlashes, drawConfetti, updateConfetti,
+    drawPhysicalCriticalImpacts,
     VisualParticle, iconEffects, borderFlash, drawMeleeSlashes,
     rainParticles, splashParticles, fogBlobs, windStreaks, spawnWeatherParticles,
     drawProjectiles, updateProjectiles,
@@ -1183,6 +1184,15 @@ function _renderGame() {
     // 斩击标记
     drawSlashMarks(ctx, now);
     drawMeleeSlashes(ctx, now);
+    // Target-space critical streaks precede fog and result typography. Do
+    // not leak a hit in unexplored terrain through translucent fog.
+    drawPhysicalCriticalImpacts(ctx, now, (q, r) => {
+        const tile = gameState.tileMap.get(`${q},${r}`);
+        if (!tile || tile.unit?._campaignHidden) return false;
+        const viewer = getViewingCamp();
+        return getPresentedTileVisibilityState(tile, viewer, gameState, now) === 'visible'
+            && (!tile.unit || isUnitVisibleToCamp(tile.unit, viewer, gameState));
+    });
 
     // 治疗 / 招募光环
     drawSoftFlashes(ctx, now);
@@ -3588,6 +3598,43 @@ const COMBAT_RESULT_INK = Object.freeze({
     continueMoving:'#adc591', specialization:'#e9bb69', construction:'#caba9e', cityDisabled:'#e99378'
 });
 const combatResultPainter=createCombatResultPainter();
+
+// Numeric feedback intentionally uses the pre-compaction board ink. Keep the
+// frequent text labels on the small raster cache; numeric glows are native
+// Canvas shadows so their original screen-space softness survives zoom.
+const LEGACY_NUMBER_INK=Object.freeze({
+    damage: ['#ffffff','#000000',5,18],
+    physicalCrit: ['#ff4400','#ff4400',14,24],
+    cityDamage: ['#ffc45c','#8a3f0b',10,18],
+    cityCrit: ['#ff7a32','#ff3d00',15,24],
+    magic: ['#e3a2ff','#6923d8',12,24,'#36134d'],
+    cityHeal: ['#8fe3b0','#1d5c38',8,18],
+    heal: ['#44ff88','#00aa44',8,18],
+    shield: ['#76e7ff','#0d5a75',8,18]
+});
+
+function drawLegacyResultNumber(label,x,y,style,scale=1) {
+    const [fill,shadow,blur,size,outline]=style;
+    ctx.save();
+    if (scale!==1) {
+        ctx.translate(x,y);
+        ctx.scale(scale,scale);
+        x=0;y=0;
+    }
+    ctx.textAlign='center';
+    ctx.font=`bold ${size}px ${COMBAT_FLOAT_FONT}`;
+    ctx.fillStyle=fill;
+    ctx.shadowColor=shadow;
+    ctx.shadowBlur=blur;
+    if (outline) {
+        ctx.strokeStyle=outline;
+        ctx.lineWidth=2;
+        ctx.lineJoin='round';
+        ctx.strokeText(label,x,y);
+    }
+    ctx.fillText(label,x,y);
+    ctx.restore();
+}
 const MORALE_RESULT_INK=[0,1,3].map(level=>({
     label:MORALE_CONFIG[level].name,fill:MORALE_CONFIG[level].color,size:14
 }));
@@ -3638,21 +3685,22 @@ function drawDamageTexts(now,viewer,texts) {
         const bounce=Math.sin(progress*Math.PI)*12;
         const isMagic=isMagicDamageFloat(text);
         const isCritical=Boolean(text.isCrit&&!isMagic);
-        const scale=isCritical ? 1+Math.max(0,1-progress)*.16 : 1;
         const x=text.x,y=text.y-30-bounce-(text.kind==='status' ? text.offsetY || 0 : 0);
         ctx.globalAlpha=Math.max(0,Math.min(1,1-progress*.6));
         if (text.text) {
             const fill=text.tone==='converted' ? getFlagColors(text.factionColor).light
                 : text.tone==='morale' ? MORALE_CONFIG[text.moraleLevel]?.color || '#a0a8b0'
                 : COMBAT_RESULT_INK[text.tone] || (text.kind==='dodge' ? '#b6d3d8' : text.color || '#92c8e6');
+            // Keep the existing compact word treatment unchanged.
+            const scale=isCritical ? 1+Math.max(0,1-progress)*.16 : 1;
             combatResultPainter.draw(ctx,text.text,x,y,fill,14,undefined,scale);
-        } else if (text.isCityHeal) {
-            combatResultPainter.draw(ctx,`+${Math.round(text.value)}`,x,y,'#78c898',16,undefined,scale);
         } else {
-            const fill=isMagic ? '#cc8af0' : text.isCityDamage ? (isCritical ? '#f48942' : '#ecb34e')
-                : isCritical ? '#ff6535' : '#efebe2';
-            combatResultPainter.draw(ctx,`-${Math.round(text.value)}`,x,y,fill,isCritical ? 20 : isMagic ? 17 : 16,
-                isMagic ? '#351842' : undefined,scale);
+            const ink=text.isCityHeal ? LEGACY_NUMBER_INK.cityHeal
+                : isMagic ? LEGACY_NUMBER_INK.magic
+                : text.isCityDamage ? (isCritical ? LEGACY_NUMBER_INK.cityCrit : LEGACY_NUMBER_INK.cityDamage)
+                : isCritical ? LEGACY_NUMBER_INK.physicalCrit : LEGACY_NUMBER_INK.damage;
+            const scale=isMagic||isCritical ? 1+(1-progress)*.5 : 1;
+            drawLegacyResultNumber(`${text.isCityHeal?'+':'-'}${Math.round(text.value)}`,x,y,ink,scale);
         }
     }
     texts.length=kept;
@@ -3676,9 +3724,9 @@ function drawVitalTexts(now,viewer,texts,shield) {
         const progress=1-text.timeLeft/1000;
         const x=text.x,y=text.y-30-progress*20-(text.offsetY || 0);
         ctx.globalAlpha=Math.max(0,Math.min(1,1-progress));
-        if (!shield) combatResultPainter.draw(ctx,`+${Math.round(text.value)}`,x,y,'#62d48b',16);
+        if (!shield) drawLegacyResultNumber(`+${Math.round(text.value)}`,x,y,LEGACY_NUMBER_INK.heal);
         else if (text.text) combatResultPainter.draw(ctx,text.text,x,y,text.tone==='muted' ? '#a7afb9' : '#82bfdf',14);
-        else combatResultPainter.draw(ctx,`${text.sign || '-'}${Math.round(text.value)}`,x,y,'#65c9e6',16);
+        else drawLegacyResultNumber(`${text.sign || '-'}${Math.round(text.value)}`,x,y,LEGACY_NUMBER_INK.shield);
     }
     texts.length=kept;
 }

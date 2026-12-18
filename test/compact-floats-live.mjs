@@ -19,11 +19,14 @@ try {
         const observe=row=>{if(!resultPaint.some(r=>r.text===row.text))resultPaint.push(row);};
         const original=CanvasRenderingContext2D.prototype.fillText;
         CanvasRenderingContext2D.prototype.fillText=function(text,x,y,...tail){
-            if (['护盾','攻击提高','防御降低','-57','-79','-98','+23','继续行动','再次行动','隐匿'].includes(text)
+            if (['护盾','攻击提高','防御降低','继续行动','再次行动','隐匿'].includes(text)
                 && this.lineWidth>=1.5 && this.lineWidth<2) {
                 const row={text,font:this.font,fill:this.fillStyle,outline:this.strokeStyle,blur:this.shadowBlur};
                 if (this.canvas.id==='gameCanvas') observe(row); // direct miss/fallback
                 else outlinedSprites.set(this.canvas,row);
+            } else if (this.canvas.id==='gameCanvas'
+                && ['-57','-79','-98','+23','-64','-86','+41','+19','-13'].includes(text) && this.shadowBlur>0) {
+                observe({text,font:this.font,fill:this.fillStyle,shadow:this.shadowColor,blur:this.shadowBlur});
             }
             return original.call(this,text,x,y,...tail);
         };
@@ -49,26 +52,43 @@ try {
     assert.ok(opening.expected.length>=3&&opening.sequential);
     assert.deepEqual(opening.actual,opening.expected,'actual opening ward announces every occupied covered tile once');
     await page.evaluate(async()=>{
-        const {enqueueResultFloatText}=await actual('/js/floatTexts.js');
+        const {enqueueResultFloatText,enqueueFloatText}=await actual('/js/floatTexts.js');
         const centre=s._griffinGate.sites.outwork;
-        const near=s.tiles.filter(t=>t.unit?.hp>0).sort((a,b)=>Math.hypot(a.x-centre.x,a.y-centre.y)-Math.hypot(b.x-centre.x,b.y-centre.y)).slice(0,9);
+        const near=s.tiles.filter(t=>t.unit?.hp>0).sort((a,b)=>Math.hypot(a.x-centre.x,a.y-centre.y)-Math.hypot(b.x-centre.x,b.y-centre.y)).slice(0,11);
         const styles=[
             {result:'statIncreased',stat:'attack',before:40,after:45},
             {result:'statReduced',stat:'defense',before:.2,after:.1},
             {result:'damage',amount:57},
             {result:'damage',amount:79,damageType:'magic'},
             {result:'damage',amount:98,isCrit:true},
-            {result:'heal',amount:23}
+            {result:'heal',amount:23},
+            {result:'damage',amount:64,isCityDamage:true},
+            {result:'damage',amount:86,isCityDamage:true,isCrit:true},
+            {kind:'damage',value:41,isCityHeal:true,timeLeft:900},
+            {result:'shield',before:20,after:39},
+            {result:'shield',before:40,after:27}
         ];
-        near.forEach(({x,y,q,r},i)=>enqueueResultFloatText({...styles[i%styles.length],x,y,q,r},{gs:s,stagger:false}));
+        near.forEach(({x,y,q,r},i)=>{
+            const entry={...styles[i],x,y,q,r};
+            (entry.kind ? enqueueFloatText : enqueueResultFloatText)(entry,{gs:s,stagger:false});
+        });
     });
-    try {await page.waitForFunction(()=>resultPaint.length>=7,{},{timeout:6500});}
+    try {await page.waitForFunction(()=>resultPaint.length>=12,{},{timeout:6500});}
     catch(error){throw Error(JSON.stringify(await page.evaluate(()=>resultPaint)),{cause:error});}
     const paint=await page.evaluate(()=>resultPaint);
     const sizes=Object.fromEntries(paint.map(({text,font})=>[text,Number(font.match(/(\d+)px/)?.[1])]));
-    assert.deepEqual(sizes,{'护盾':14,'攻击提高':14,'防御降低':14,'-57':16,'-79':17,'-98':20,'+23':16});
-    assert.ok(paint.every(row=>row.blur===0&&['#22202a','#351842'].includes(row.outline)));
-    assert.equal(new Set(paint.map(row=>row.fill)).size,paint.length);
+    assert.deepEqual(sizes,{'护盾':14,'攻击提高':14,'防御降低':14,'-57':18,'-79':24,'-98':24,'+23':18,
+        '-64':18,'-86':24,'+41':18,'+19':18,'-13':18});
+    const byText=Object.fromEntries(paint.map(row=>[row.text,row]));
+    for (const word of ['护盾','攻击提高','防御降低']) {
+        assert.equal(byText[word].blur,0);
+        assert.equal(byText[word].outline,'#22202a');
+    }
+    for (const [number,fill,shadow,blur] of [
+        ['-57','#ffffff','#000000',5],['-79','#e3a2ff','#6923d8',12],['-98','#ff4400','#ff4400',14],
+        ['-64','#ffc45c','#8a3f0b',10],['-86','#ff7a32','#ff3d00',15],['+23','#44ff88','#00aa44',8],
+        ['+41','#8fe3b0','#1d5c38',8],['+19','#76e7ff','#0d5a75',8],['-13','#76e7ff','#0d5a75',8]
+    ]) assert.deepEqual([byText[number].fill,byText[number].shadow,byText[number].blur],[fill,shadow,blur],number);
     const rasterComparison=await page.evaluate(async()=>{
         const {createCombatResultPainter}=await actual('/js/rendering/combatResultPainter.js');
         const capture=(scale,cached)=>{
