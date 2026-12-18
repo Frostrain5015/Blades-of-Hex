@@ -21,7 +21,7 @@ function clearFrames(style) {
 }
 
 function paintArt(style) {
-    const {art,image,main,dark,commander}=style,c=art.getContext('2d');
+    const {art,image,main,dark}=style,c=art.getContext('2d');
     c.clearRect(0,0,WIDTH,HEIGHT);
     if (image?.complete && image.naturalWidth) c.drawImage(image,0,0,WIDTH,HEIGHT);
     else {
@@ -29,31 +29,19 @@ function paintArt(style) {
         cloth.addColorStop(0,main);cloth.addColorStop(1,dark);
         c.fillStyle=cloth;c.fillRect(0,0,WIDTH,HEIGHT);
     }
-    if (commander) {
-        c.beginPath();
-        c.moveTo(WIDTH*.64,0);c.lineTo(WIDTH,HEIGHT*.428);c.lineTo(WIDTH,HEIGHT*.646);
-        c.lineTo(WIDTH*.64,HEIGHT*.218);c.closePath();
-        c.fillStyle='#9f7232';c.fill();c.lineWidth=2.5;c.strokeStyle='#35230a';c.stroke();
-        c.beginPath();
-        c.moveTo(WIDTH*.65,0);c.lineTo(WIDTH,HEIGHT*.452);c.lineTo(WIDTH,HEIGHT*.592);
-        c.lineTo(WIDTH*.65,HEIGHT*.14);c.closePath();
-        const sash=c.createLinearGradient(WIDTH*.65,0,WIDTH,0);
-        sash.addColorStop(0,'#ffe295');sash.addColorStop(1,'#a87825');
-        c.fillStyle=sash;c.fill();
-    }
     clearFrames(style);
 }
 
 function getStyle(flag) {
     const main=flag.colors?.main||'#737373',dark=flag.colors?.dark||'#4a4a4a';
-    const key=[flag.flagUrl||'',main,dark,flag.commander?1:0].join('|');
+    const key=[flag.flagUrl||'',main,dark].join('|');
     let style=styles.get(key);
     if(style)return style;
     if(styles.size>=MAX_STYLES) {
         const oldest=styles.keys().next().value;
         clearFrames(styles.get(oldest));styles.delete(oldest);
     }
-    style={art:makeCanvas(),main,dark,commander:flag.commander,frames:new Map()};
+    style={art:makeCanvas(),main,dark,frames:new Map()};
     styles.set(key,style);
     if(flag.flagUrl) {
         const image=new Image();

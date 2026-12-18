@@ -519,15 +519,15 @@ export async function run(browser) {
             wind: flags.getFlagWindStrength('wind'),
             gravitySag: flags.FLAG_CLOTH_PHYSICS.gravitySag,
             windFlattening: flags.FLAG_CLOTH_PHYSICS.windFlattening,
-            usesCommandSash: rendererSource.includes('commandSashMask'),
+            hasNoCommandSash: !rendererSource.includes('commandSashMask'),
             hasNoStarOverlay: !rendererSource.includes('starMask')
         };
     });
     R.assert(flagWindContract.clear === 0.7 && flagWindContract.rain === 0.7
         && flagWindContract.fog === 0.7 && flagWindContract.wind === 1.5
         && flagWindContract.gravitySag === 0.1 && flagWindContract.windFlattening === 0.22
-        && flagWindContract.usesCommandSash && flagWindContract.hasNoStarOverlay,
-    '旗帜保持风力与重力效果；将领旗使用右上斜向绶带且不再叠加五角星');
+        && flagWindContract.hasNoCommandSash && flagWindContract.hasNoStarOverlay,
+    '旗帜保持风力与重力效果；将领旗不再额外叠加绶带或五角星');
     const flagArtworkContract = await page.evaluate(async () => {
         const readTextMetrics = async url => {
             const source = await fetch(url).then(response => response.text());

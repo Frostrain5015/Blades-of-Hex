@@ -13,6 +13,11 @@ test('group ward only announces changed occupied hexes, without touching persona
     const gs={};
     presentGriffinWardChanges(gs,null,full);
     assert.equal(gs._pendingFloatTexts,undefined);
+    const opening={};
+    presentGriffinWardChanges(opening,null,full,{opening:true,quiet:true});
+    assert.deepEqual(opening._pendingFloatTexts.map(f=>[f.q,f.text]),[[1,'护盾'],[4,'护盾'],[5,'护盾']]);
+    presentGriffinWardChanges(opening,full,full,{opening:true});
+    assert.equal(opening._pendingFloatTexts.length,3);
     presentGriffinWardChanges(gs,full,partial,{quiet:true});
     assert.deepEqual(gs._pendingFloatTexts.map(f=>[f.q,f.text,f.tone,f.value,Boolean(f.shieldImpact)]),
         [[1,'护盾失效','muted',0,false],[4,'护盾失效','muted',0,false]]);

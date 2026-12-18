@@ -3583,6 +3583,23 @@ function drawRangeApertures(now) {
 }
 
 // ===== 伤害文本（弹跳+强击特效） =====================
+// Compact serif lettering and tight dark rims stay legible without the
+// large translucent halos multiplying when an entire squad gets a result.
+const COMBAT_RESULT_INK = Object.freeze({
+    poison:'#8ec760', statusRemoved:'#89cba1', auraGain:'#85c997', statReduced:'#e48775',
+    attackReady:'#edba73', concealment:'#8fbfc6', card:'#d7bc85', actAgain:'#efba65',
+    continueMoving:'#adc591', specialization:'#e9bb69', construction:'#caba9e', cityDisabled:'#e99378'
+});
+function paintCombatResult(label,x,y,fill,size,outline='#22202a') {
+    ctx.font = `bold ${size}px ${COMBAT_FLOAT_FONT}`;
+    ctx.shadowBlur = 0;
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = size>=19 ? 1.85 : 1.6;
+    ctx.strokeStyle = outline;
+    ctx.fillStyle = fill;
+    ctx.strokeText(label,x,y);
+    ctx.fillText(label,x,y);
+}
 function drawDamageTexts(now, hidden = false) {
     const viewer = gameState.skirmishFog ? getViewingCamp() : null;
     flushFloatTexts(now, gameState, viewer ? text => floatTextVisible(text, viewer, now) : null);
@@ -3604,71 +3621,27 @@ function drawDamageTexts(now, hidden = false) {
         const bounce = Math.sin(progress * Math.PI) * 12;
         const alpha = Math.max(0, 1 - progress * 0.6);
         const isMagic = isMagicDamageFloat(text);
-        const isBig = text.isCrit || isMagic;
-        const scale = isBig ? 1 + (1 - progress) * 0.5 : 1;
+        const isCritical = Boolean(text.isCrit && !isMagic);
+        const scale = isCritical ? 1 + Math.max(0,1 - progress) * 0.16 : 1;
 
         ctx.save();
         ctx.globalAlpha = alpha;
         ctx.translate(text.x, text.y - 30 - bounce - (text.kind === 'status' ? text.offsetY || 0 : 0));
         ctx.scale(scale, scale);
         ctx.textAlign = 'center';
-        ctx.font = `bold ${isBig ? 24 : 18}px ${COMBAT_FLOAT_FONT}`;
-        ctx.shadowColor = '#000';
-        ctx.shadowBlur = isBig ? 8 : 4;
 
         if (text.text) {
-            const conversionColors=text.tone==='converted' ? getFlagColors(text.factionColor) : null;
-            const statusPalette = conversionColors ? [conversionColors.light,conversionColors.dark]
-                : text.tone === 'poison' ? ['#b2ec78','#26441a']
-                : text.tone === 'morale' ? [MORALE_CONFIG[text.moraleLevel]?.color || '#a0a8b0','#272833']
-                : text.tone === 'statusRemoved' ? ['#c4f1d6','#284e41']
-                : text.tone === 'auraGain' ? ['#bdecc8','#28523d']
-                : text.tone === 'statReduced' ? ['#f5b4aa','#662d2d']
-                : text.tone === 'attackReady' ? ['#ffedc7','#684629']
-                : text.tone === 'concealment' ? ['#b3d8da','#234b53']
-                : text.tone === 'card' ? ['#f5ecd1','#44371d']
-                : text.tone === 'actAgain' ? ['#fff1b6','#664420']
-                : text.tone === 'continueMoving' ? ['#e4f1d9','#344c34']
-                : text.tone === 'specialization' ? ['#ffe4a4','#624218']
-                : text.tone === 'construction' ? ['#e5decb','#3b3c41']
-                : text.tone === 'cityDisabled' ? ['#ffb9a5','#6d3029'] : null;
-            ctx.fillStyle = statusPalette?.[0] ?? (text.kind === 'dodge' ? '#eaf5f6' : text.color || '#bae6fd');
-            ctx.shadowColor = statusPalette?.[1] ?? (text.kind === 'dodge' ? '#334e5d' : text.shadowColor || '#0284c7');
-            ctx.shadowBlur = 10;
-            ctx.font = `bold 17px ${COMBAT_FLOAT_FONT}`;
-            ctx.fillText(text.text, 0, 0);
+            const fill = text.tone==='converted' ? getFlagColors(text.factionColor).light
+                : text.tone==='morale' ? MORALE_CONFIG[text.moraleLevel]?.color || '#a0a8b0'
+                : COMBAT_RESULT_INK[text.tone] || (text.kind==='dodge' ? '#b6d3d8' : text.color || '#92c8e6');
+            paintCombatResult(text.text,0,0,fill,14);
         } else if (text.isCityHeal) {
-            // 城市脱战回复：浅绿 +N
-            ctx.fillStyle = '#8fe3b0';
-            ctx.shadowColor = '#1d5c38';
-            ctx.shadowBlur = 8;
-            ctx.fillText(`+${Math.round(text.value)}`, 0, 0);
-        } else if (isMagic) {
-            // Lilac foreground for all magic sources, readable even over purple territory.
-            const label = `-${Math.round(text.value)}`;
-            ctx.fillStyle = '#e3a2ff';
-            ctx.strokeStyle = '#36134d';
-            ctx.lineWidth = 2;
-            ctx.lineJoin = 'round';
-            ctx.shadowColor = '#6923d8';
-            ctx.shadowBlur = 12;
-            ctx.strokeText(label, 0, 0);
-            ctx.fillText(label, 0, 0);
-        } else if (text.isCityDamage) {
-            ctx.fillStyle = text.isCrit ? '#ff7a32' : '#ffc45c';
-            ctx.shadowColor = text.isCrit ? '#ff3d00' : '#8a3f0b';
-            ctx.shadowBlur = text.isCrit ? 15 : 10;
-            ctx.fillText(`-${Math.round(text.value)}`, 0, 0);
-        } else if (text.isCrit) {
-            ctx.fillStyle = '#ff4400';
-            ctx.shadowColor = '#ff4400';
-            ctx.shadowBlur = 14;
-            ctx.fillText(`-${Math.round(text.value)}`, 0, 0);
+            paintCombatResult(`+${Math.round(text.value)}`,0,0,'#78c898',16);
         } else {
-            ctx.fillStyle = '#ffffff';
-            ctx.shadowColor = '#000';
-            ctx.shadowBlur = 5;
-            ctx.fillText(`-${Math.round(text.value)}`, 0, 0);
+            const fill = isMagic ? '#cc8af0' : text.isCityDamage ? (isCritical ? '#f48942' : '#ecb34e')
+                : isCritical ? '#ff6535' : '#efebe2';
+            paintCombatResult(`-${Math.round(text.value)}`,0,0,fill,isCritical ? 20 : isMagic ? 17 : 16,
+                isMagic ? '#351842' : '#22202a');
         }
         ctx.restore();
         return true;
@@ -3689,11 +3662,7 @@ function drawHealTexts(now) {
         ctx.save();
         ctx.globalAlpha = alpha;
         ctx.textAlign = 'center';
-        ctx.font = `bold 18px ${COMBAT_FLOAT_FONT}`;
-        ctx.shadowColor = '#00aa44';
-        ctx.shadowBlur = 8;
-        ctx.fillStyle = '#44ff88';
-        ctx.fillText(`+${Math.round(text.value)}`, text.x, text.y - 30 - floatUp - (text.offsetY || 0));
+        paintCombatResult(`+${Math.round(text.value)}`,text.x,text.y - 30 - floatUp - (text.offsetY || 0),'#62d48b',16);
         ctx.restore();
         return true;
     });
@@ -3720,19 +3689,11 @@ function drawShieldTexts(now) {
         ctx.save();
         ctx.globalAlpha = alpha;
         ctx.textAlign = 'center';
-        ctx.font = `bold 18px ${COMBAT_FLOAT_FONT}`;
-        ctx.shadowColor = '#0d5a75';
-        ctx.shadowBlur = 8;
+        const y=text.y - 30 - floatUp - (text.offsetY || 0);
         if (text.text) {
-            ctx.font = `bold 17px ${COMBAT_FLOAT_FONT}`;
-            const muted = text.tone === 'muted';
-            ctx.shadowColor = muted ? '#313741' : '#0284c7';
-            ctx.shadowBlur = 10;
-            ctx.fillStyle = muted ? '#bdc2ca' : '#bae6fd';
-            ctx.fillText(text.text, text.x, text.y - 30 - floatUp - (text.offsetY || 0));
+            paintCombatResult(text.text,text.x,y,text.tone==='muted' ? '#a7afb9' : '#82bfdf',14);
         } else {
-            ctx.fillStyle = '#76e7ff';
-            ctx.fillText(`${text.sign || '-'}${Math.round(text.value)}`, text.x, text.y - 30 - floatUp - (text.offsetY || 0));
+            paintCombatResult(`${text.sign || '-'}${Math.round(text.value)}`,text.x,y,'#65c9e6',16);
         }
         ctx.restore();
         return true;

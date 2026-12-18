@@ -15,7 +15,7 @@ const ATLAS_COLUMNS = 4;
 const ATLAS_ROWS = 4;
 const ATLAS_CELL_W = 256;
 const ATLAS_CELL_H = 171;
-const INSTANCE_FLOATS = 13;
+const INSTANCE_FLOATS = 12;
 export const FLAG_WIND_STRENGTH = Object.freeze({ normal: 0.7, wind: 1.5 });
 export const FLAG_CLOTH_PHYSICS = Object.freeze({ gravitySag: 0.1, windFlattening: 0.22 });
 
@@ -75,7 +75,6 @@ in float aPhase;
 in float aAtlasIndex;
 in vec3 aMainColor;
 in vec3 aDarkColor;
-in float aCommander;
 uniform vec2 uResolution;
 uniform float uTime;
 uniform float uWind;
@@ -85,7 +84,6 @@ out float vFold;
 flat out float vAtlasIndex;
 flat out vec3 vMainColor;
 flat out vec3 vDarkColor;
-flat out float vCommander;
 void main() {
     float u = aUv.x;
     float v = aUv.y;
@@ -114,7 +112,6 @@ void main() {
     vAtlasIndex = aAtlasIndex;
     vMainColor = aMainColor;
     vDarkColor = aDarkColor;
-    vCommander = aCommander;
 }`;
 
 const FRAGMENT_SOURCE = `#version 300 es
@@ -125,16 +122,7 @@ in float vFold;
 flat in float vAtlasIndex;
 flat in vec3 vMainColor;
 flat in vec3 vDarkColor;
-flat in float vCommander;
 out vec4 outColor;
-float commandSashMask(vec2 uv, float padding) {
-    float gate = smoothstep(0.635 - padding, 0.645 + padding, uv.x);
-    float top = (uv.x - 0.645) * 0.84 - padding;
-    float bottom = top + 0.13 + padding * 2.0;
-    float begins = smoothstep(top - 0.006, top + 0.006, uv.y);
-    float ends = 1.0 - smoothstep(bottom - 0.006, bottom + 0.006, uv.y);
-    return gate * begins * ends;
-}
 void main() {
     vec4 texel;
     if (vAtlasIndex >= 0.0) {
@@ -147,14 +135,6 @@ void main() {
         texel = vec4(mix(vMainColor, vDarkColor, smoothstep(0.05, 1.0, vUv.x) * 0.45), 1.0);
     }
     vec3 color = texel.rgb;
-    if (vCommander > 0.5) {
-        float sashOutline = commandSashMask(vUv, 0.025);
-        float sash = commandSashMask(vUv, 0.0);
-        vec3 darkThread = vec3(0.16, 0.09, 0.035);
-        vec3 goldThread = mix(vec3(1.0, 0.89, 0.58), vec3(0.55, 0.31, 0.08), vUv.x);
-        color = mix(color, darkThread, sashOutline * 0.96);
-        color = mix(color, goldThread, sash);
-    }
     float foldLight = 0.90 + vFold * 0.115;
     color *= foldLight;
     float edgeDistance = min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y));
@@ -205,7 +185,6 @@ export class BatchedFlagRenderer {
         this.locations = {
             aUv: attr('aUv'), aAnchor: attr('aAnchor'), aSize: attr('aSize'), aPhase: attr('aPhase'),
             aAtlasIndex: attr('aAtlasIndex'), aMainColor: attr('aMainColor'), aDarkColor: attr('aDarkColor'),
-            aCommander: attr('aCommander'),
             uResolution: gl.getUniformLocation(this.program, 'uResolution'),
             uTime: gl.getUniformLocation(this.program, 'uTime'),
             uWind: gl.getUniformLocation(this.program, 'uWind'),
@@ -255,7 +234,6 @@ export class BatchedFlagRenderer {
         instanceAttribute(this.locations.aAtlasIndex, 1, 5);
         instanceAttribute(this.locations.aMainColor, 3, 6);
         instanceAttribute(this.locations.aDarkColor, 3, 9);
-        instanceAttribute(this.locations.aCommander, 1, 12);
         gl.bindVertexArray(null);
     }
 
@@ -317,7 +295,7 @@ export class BatchedFlagRenderer {
                 const prev = this.uploadedInstances[index];
                 const colors = item.colors || getFlagColors(item.color);
                 return item.x === prev.x && item.y === prev.y && item.width === prev.width && item.height === prev.height
-                    && item.phase === prev.phase && item.flagUrl === prev.flagUrl && item.commander === prev.commander
+                    && item.phase === prev.phase && item.flagUrl === prev.flagUrl
                     && colors.main === prev.colors.main && colors.dark === prev.colors.dark;
             })) return;
 
@@ -331,7 +309,7 @@ export class BatchedFlagRenderer {
             this.instanceData.set([
                 item.x, item.y, item.width, item.height, item.phase || 0,
                 this.registerTexture(item.flagUrl),
-                ...main, ...dark, item.commander ? 1 : 0
+                ...main, ...dark
             ], offset);
             this.uploadedInstances[index] = { ...item, colors: { main: colors.main, dark: colors.dark } };
         });
@@ -408,7 +386,6 @@ export function collectBattlefieldFlags(gameState, now) {
             y: pos.y + UNIT_FLAG_LAYOUT.poleTop + UNIT_FLAG_LAYOUT.clothOffsetY,
             width: UNIT_FLAG_LAYOUT.width,
             height: UNIT_FLAG_LAYOUT.height,
-            commander: Boolean(unit.isCommanderUnit ?? unit.commander),
             phase: phaseFrom(`unit:${unit.id}`),
             ...appearance
         });

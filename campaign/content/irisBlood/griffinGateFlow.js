@@ -175,7 +175,10 @@ export function createGriffinGateFlow(state,api) {
                 outerBroken:stage.outerBroken,recharge:stage.recharge&&bossAlive(),
                 towerLayoutVersion:stage.towerLayoutVersion,reveal});
             const next=new Set(coveredTiles);
-            presentGriffinWardChanges(state,previousWardTiles,next,{quiet:quiet()||settings.performanceProfile==='low',recast:reveal==='recast'});
+            presentGriffinWardChanges(state,previousWardTiles,next,{
+                quiet:quiet()||settings.performanceProfile==='low',recast:reveal==='recast',
+                opening:reveal==='stagger'||reveal==='instant'
+            });
             previousWardTiles=next;
         }
         invalidateBoard();

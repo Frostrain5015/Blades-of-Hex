@@ -67,7 +67,7 @@ try {
     await page.waitForFunction(()=>qa.seen.some(r=>r.text==='🎖️卫戍步兵')&&qa.seen.some(r=>r.text==='城市瘫痪'));
     const results=await page.evaluate(()=>
         ['🎖️卫戍步兵','城市瘫痪'].map(text=>qa.seen.find(r=>r.text===text)));
-    assert.deepEqual(results.map(r=>r.color),['#ffe4a4','#ffb9a5']);
+    assert.deepEqual(results.map(r=>r.color),['#e9bb69','#e99378']);
     assert.ok(results[0].at<results[1].at,'paralysis is a second result beat after impact');
     await page.waitForFunction(()=>qa.seen.some(r=>r.text==='混乱'&&r.color==='#a0a8b0')
         && qa.fx.iconEffects.some(f=>f.unitId==='drone-confusion-live'&&f.kind==='morale'&&f.glyph==='？'));
