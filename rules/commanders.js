@@ -37,10 +37,10 @@ function buildAstrologer() {
 }
 
 function buildBerserker() {
-    const balance = { hpLossPerStackPct: 0.02, maxStacks: 40, statBonusPerStackPct: 0.01, qixueHpCostPct: 0.30, qixueDamageBonus: 0.35, qixueCritBonus: 0.50, qixueFan: { rear: 0.66, side: 0.44, rearSide: 0.38 }, qixueRange: 1, cooldown: 1 };
+    const balance = { hpLossPerStackPct: 0.02, statBonusPerStackPct: 0.01, qixueHpCostPct: 0.30, qixueDamageBonus: 0.35, qixueCritBonus: 0.50, qixueFan: { rear: 0.66, side: 0.44, rearSide: 0.38 }, qixueRange: 1, cooldown: 1 };
     const stackLoss = percent(balance.hpLossPerStackPct);
     const statBonus = percent(balance.statBonusPerStackPct);
-    const passive = `每损失${stackLoss}最大生命值，攻击力与防御力各提高${statBonus}（至多${percent(balance.maxStacks * balance.statBonusPerStackPct)}）`;
+    const passive = `每损失${stackLoss}最大生命值，攻击力与防御力各提高${statBonus}。`;
     const qixueText = `立即消耗${percent(balance.qixueHpCostPct)}当前生命值，使下一次攻击获得${percent(balance.qixueDamageBonus)}伤害加成与${percent(balance.qixueCritBonus)}暴击率。沿攻击方向扇形斩击，溅射敌军：主目标正后${balance.qixueRange}格${percent(balance.qixueFan.rear)}、左右侧各${percent(balance.qixueFan.side)}、左右后侧各${percent(balance.qixueFan.rearSide)}。`;
     return {
         definition: {

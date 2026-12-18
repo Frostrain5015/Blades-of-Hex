@@ -6,6 +6,13 @@ export function findStoryCommander(config, id) {
     return (config?.storyCommanders || []).find(commander => commander?.id === id) || null;
 }
 
+// All appearances use the same defensive body without changing the
+// character's portrait, allegiance, authored HP percentage or abilities.
+export function resolveCampaignUnitSpec(spec) {
+    if (spec.storyCommander !== 'adrian') return spec;
+    return {...spec,type:'infantry',rank:4,specializationKey:'garrisonInfantry',hpPct:spec.hpPct ?? 100};
+}
+
 export function resolveCommanderMount(config, spec = {}) {
     const story = findStoryCommander(config, spec.storyCommander);
     if (!story) {
@@ -43,6 +50,10 @@ export function applyCommanderMount(unit, mount) {
     unit.storyCommanderId = mount.storyCommanderId || null;
     unit.commanderName = mount.commanderName || '';
     unit.commanderPortrait = mount.commanderPortrait || mount.commander || null;
+    if (unit.storyCommanderId === 'adrian') {
+        unit._campaignCanAttack = false;
+        unit._campaignNoCounter = true;
+    }
     return unit;
 }
 

@@ -1,5 +1,5 @@
 // 狂战士 —— 血怒（被动）
-// 实时根据已损生命值计算加成：每损失2%生命 → +1%攻击力、+1%防御力，上限各40%
+// 实时根据已损生命值计算加成：每损失2%生命 → +1%攻击力、+1%防御力
 import { COMMANDER_CONFIG } from '../rules/commanders.js';
 import { getBloodRageStacks, getBloodRageAttackBonus, getBloodRageDefenseBonus } from '../rules/bloodRage.js';
 import { getAttackReadyEffects } from '../rules/attackReadyEffects.js';

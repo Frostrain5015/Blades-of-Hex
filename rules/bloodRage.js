@@ -4,8 +4,10 @@ const { balance } = COMMANDER_CONFIG.berserker;
 
 export function getBloodRageStacks(unit, hp = unit?.hp) {
     if (!unit || !(unit.maxHp > 0) || !Number.isFinite(hp) || hp >= unit.maxHp) return 0;
-    const hpLostRatio = (unit.maxHp - hp) / unit.maxHp;
-    return Math.min(balance.maxStacks, Math.floor(hpLostRatio / balance.hpLossPerStackPct));
+    const lost = unit.maxHp - Math.max(0,hp);
+    // Scale the whole HP fraction first so exact 2% breakpoints don't
+    // fall a stack short from floating-point division (e.g. 58/2).
+    return Math.floor((lost*100) / (unit.maxHp*(balance.hpLossPerStackPct*100)));
 }
 
 export function getBloodRageAttackBonus(unit, hp = unit?.hp) {

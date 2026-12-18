@@ -1776,7 +1776,7 @@ function _buildPassiveItems(unit) {
         return items;
     }
 
-    const specialization = unit.specializationKey ? getSpecialization(unit.type, unit.specializationKey) : null;
+    const specialization = unit.specializationKey && unit.storyCommanderId !== 'adrian' ? getSpecialization(unit.type, unit.specializationKey) : null;
     const specializationPassive = specialization && SPECIALIZATION_PASSIVES[unit.specializationKey];
     const unitPassive = PASSIVE_DEFS[unit.type];
     const siegePassive = getCannonSiegeDamageBonus(unit) > 0 ? FRONTEND_TEXT.unitPassives.cannonSiege : null;
@@ -2410,7 +2410,7 @@ function _syncSelectionHud(tile) {
 
     if (unit) {
         const commander = unit.commander ? getCommander(unit.commander) : null;
-        const typeName = unit._isDrone ? '无人机' : (unit.specializationKey ? getUnitDisplayName(unit) : (UNIT_TYPE_NAMES[unit.type] || unit.config.name));
+        const typeName = unit._isDrone ? '无人机' : (unit.specializationKey && unit.storyCommanderId !== 'adrian' ? getUnitDisplayName(unit) : (UNIT_TYPE_NAMES[unit.type] || unit.config.name));
         const faction = getFaction(gameState, unit.camp);
         const relation = getRelation(gameState, getViewingCampKey(gameState), unit.camp);
         const relationMeta = RELATION_META[relation] || RELATION_META.unknown;

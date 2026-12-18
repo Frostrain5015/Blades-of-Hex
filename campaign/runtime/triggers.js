@@ -11,7 +11,7 @@ import {
     campFromKey, canAttack, createDefaultDiplomacy, getRelation, normalizeCampKey, setRelation
 } from '../../rules/diplomacy.js';
 import { isMechanicEnabled, setMechanicEnabled } from '../../rules/mechanics.js';
-import { applyCommanderMount, resolveCommanderMount } from './storyCommanders.js';
+import { applyCommanderMount, resolveCampaignUnitSpec, resolveCommanderMount } from './storyCommanders.js';
 import { canUnitOccupyTile } from '../../rules/movement.js';
 import { isLandTile } from '../../rules/surfaces.js';
 import { revealFogTiles, updateAllFogOfWar, setOnTilesRevealed } from '../../js/fogOfWar.js';
@@ -106,7 +106,8 @@ function readOperand(operand, ctx) {
 
 export function spawnUnitsInto(state, specs, config = null) {
     const created = [];
-    for (const spec of (specs || [])) {
+    for (const authored of (specs || [])) {
+        const spec = resolveCampaignUnitSpec(authored);
         const tile = state.tileMap.get(coordKey(spec.q, spec.r));
         if (!tile || tile.unit) continue;
         if (!canUnitOccupyTile({ type: spec.type }, tile, state)) continue;
@@ -118,6 +119,7 @@ export function spawnUnitsInto(state, specs, config = null) {
         unit._xp = Math.max(0, Number(spec.xp) || 0);
         unit.specializationKey = spec.specializationKey || null;
         unit._rebuildRankProfile({ adjustResources: false });
+        if (unit.storyCommanderId === 'adrian') unit.remainingMP = unit.displaySpeed;
         const controller = state.factions?.[spec.camp]?.controller;
         if (unit.pendingSpecialization && controller !== 'human') {
             unit.chooseSpecialization(chooseDefaultSpecialization(unit, state));

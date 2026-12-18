@@ -45,14 +45,20 @@ test('healing and self-inflicted qixue cost get separate realized attack and def
     assert.deepEqual(labels().filter(f=>f.tone==='auraGain').map(f=>f.text),
         ['攻击提高','防御提高','暴击率提高']);
 });
-test('a multi-bucket crossing produces two labels, no capped or lethal results, and no stack counter text', () => {
+test('low HP keeps giving stat bonuses past 40%, but lethal damage gives no status labels', () => {
     const unit=troop();
     unit.applyDamage(80,{source:'true'});
     assert.equal(berserker.getAttackBonus(unit),16);
     assert.equal(berserker.getDefenseBonus(unit),.40);
     assert.deepEqual(labels().map(f=>[f.text,f.value]),[['攻击提高',0],['防御提高',0]]);
     unit.applyDamage(17,{source:'true'});
-    assert.deepEqual(labels(),[]);
+    assert.equal(berserker.getAttackBonus(unit),19);
+    assert.equal(berserker.getDefenseBonus(unit),.48);
+    assert.deepEqual(labels().map(f=>f.text),['攻击提高','防御提高']);
+    unit.applyDamage(2,{source:'true'});
+    assert.equal(unit.hp,1);
+    assert.equal(berserker.getDefenseBonus(unit),.49);
+    labels();
     unit.applyDamage(300,{source:'true'});
     assert.deepEqual(labels(),[]);
 });

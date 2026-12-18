@@ -5,7 +5,7 @@ import { configureMatchFactions } from '../../engine/matchState.js';
 import { createDefaultMechanics } from '../../rules/mechanics.js';
 import { Unit } from '../../js/Unit.js';
 import { computeCampBorders } from '../../js/HexTile.js';
-import { applyCommanderMount, resolveCommanderMount } from './storyCommanders.js';
+import { applyCommanderMount, resolveCampaignUnitSpec, resolveCommanderMount } from './storyCommanders.js';
 import { canUnitOccupyTile } from '../../rules/movement.js';
 import { isLandTile } from '../../rules/surfaces.js';
 import { chooseDefaultSpecialization } from '../../rules/units.js';
@@ -72,7 +72,8 @@ export function buildBattlefieldFromConfig(config, gameState) {
     }
 
     // ── 单位 ──
-    for (const spec of (config.units || [])) {
+    for (const authored of (config.units || [])) {
+        const spec = resolveCampaignUnitSpec(authored);
         const tile = gameState.tileMap.get(`${spec.q},${spec.r}`);
         if (!tile) continue;                 // 越界或坐标无效，跳过
         if (tile.unit) continue;             // 该格已被占用
@@ -92,6 +93,7 @@ export function buildBattlefieldFromConfig(config, gameState) {
         unit._xp = Math.max(0, Number(spec.xp) || 0);
         unit.specializationKey = spec.specializationKey || null;
         unit._rebuildRankProfile({ adjustResources: false });
+        if (unit.storyCommanderId === 'adrian') unit.remainingMP = unit.displaySpeed;
         const controller = gameState.factions?.[spec.camp]?.controller;
         if (unit.pendingSpecialization && controller !== 'human') {
             unit.chooseSpecialization(chooseDefaultSpecialization(unit, gameState), false, {silent:true});

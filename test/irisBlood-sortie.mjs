@@ -57,7 +57,7 @@ try {
     await p.click('[data-wear="5"]');
     await p.click('[data-launch]');
     const equipped = await inspect();
-    assert.deepEqual(equipped,{medals:[1,5],gold:34,hand:[],commanders:[225,244,269,149,400]});
+    assert.deepEqual(equipped,{medals:[1,5],gold:34,hand:[],commanders:[281,244,269,149,400]});
     await p.locator('.iris-theatre .skip').click();
     for(let i=0;i<3;i++) await p.locator('.iris-theatre .next').click();
     await p.waitForFunction(()=>!document.querySelector('.iris-sequence-lock'));
@@ -78,12 +78,12 @@ try {
     await p.click('[data-slot="0"]');
     await p.locator('[data-wear="10"]').dragTo(p.locator('[data-slot="1"]'));
     await p.click('[data-launch]');
-    assert.deepEqual(await inspect(),{medals:[10],gold:24,hand:['forceMarch','shield'],commanders:[180,195,215,149,400]});
+    assert.deepEqual(await inspect(),{medals:[10],gold:24,hand:['forceMarch','shield'],commanders:[225,195,215,149,400]});
     await p.goto(lobby);
     await p.click('#enter');
     await p.click('[data-wear="10"]');
     await p.click('[data-launch]');
-    assert.deepEqual(await inspect(),{medals:[],gold:24,hand:[],commanders:[180,195,215,149,400]});
+    assert.deepEqual(await inspect(),{medals:[],gold:24,hand:[],commanders:[225,195,215,149,400]});
     await win();
     assert.equal(await stars(),3,'a normal victory is still recorded');
 
