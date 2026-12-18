@@ -3,7 +3,8 @@ import test from 'node:test';
 import { engine } from '../core/headless.js';
 import { setRelation } from '../rules/diplomacy.js';
 import { on } from '../js/eventBus.js';
-import { drainPendingFloatTexts } from '../js/floatTexts.js';
+import { drawPurpleHeartImpacts, purpleHeartGlow } from '../js/purpleHeartImpactFx.js';
+import { drainPendingFloatTexts, enqueueResultFloatText, replayFloatTexts } from '../js/floatTexts.js';
 import { applyIrisOpeningMedals } from '../rules/irisBloodMedals.js';
 import { constructionCost } from '../rules/construction.js';
 import { estimateAirCommandDamage } from '../js/gameLogic.js';
@@ -54,12 +55,14 @@ for(const side of ['player1','player3']) {
         assert.deepEqual(bonus.hits,[['target',12]]);
         assert.equal(bare.hp[1]-bonus.hp[1],12);
         assert.deepEqual(bonus.magic.map(f=>f.value),[12]);
+        assert.equal(bonus.magic[0].purpleHeartImpact,true);
     });
     test('purple heart applies to the genuine counter by '+side,()=>{
         const bare=fight('player2',side,false),bonus=fight('player2',side,true);
         assert.deepEqual(bonus.hits,[['attacker',10]]);
         assert.equal(bare.hp[0]-bonus.hp[0],10);
         assert.deepEqual(bonus.magic.map(f=>f.value),[10]);
+        assert.equal(bonus.magic[0].purpleHeartImpact,true);
     });
 }
 test('missed attack does not apply purple heart',()=>{
@@ -88,4 +91,35 @@ test('airfield cost and damage estimates honor the air force medal',()=>{
     state._irisMedals=[];
     const bare=['strafe','bombing','stukaDiveBomb'].map(kind=>estimateAirCommandDamage(kind,a.tile,b,1));
     assert.ok(bonus.every((d,i)=>Math.abs(d-bare[i]*1.20)<=1));
+});
+test('purple ring starts at contact, survives text staggering and replays only on visible tiles',()=>{
+    const tile={q:0,r:1,x:80,y:90};
+    const board=()=>({tiles:[tile],tileMap:new Map([['0,1',tile]])});
+    const live=board();
+    enqueueResultFloatText({...tile,result:'damage',amount:40,delayMs:100},{gs:live});
+    enqueueResultFloatText({...tile,result:'damage',amount:10,delayMs:100,damageType:'magic',
+        purpleHeartImpact:true},{gs:live});
+    const packet=drainPendingFloatTexts(live);
+    assert.equal(packet[1].purpleHeartImpactDelayMs,100);
+    assert.ok(packet[1].delayMs>packet[1].purpleHeartImpactDelayMs);
+    const replay=board(), start=1000;
+    replayFloatTexts(packet,{gs:replay,startedAt:start});
+    const points=[], strokes=[], origin=[];
+    const c={save(){},restore(){},translate:(x,y)=>origin.push([x,y]),rotate(){},
+        beginPath(){},moveTo:(x,y)=>points.push([x,y]),lineTo:(x,y)=>points.push([x,y]),
+        stroke(){strokes.push(this.strokeStyle);},globalAlpha:1};
+    const draw=(t,visible=true)=>drawPurpleHeartImpacts(c,replay,start+t,()=>visible);
+    draw(99); draw(140,false);
+    assert.equal(strokes.length,0);
+    draw(140);
+    assert.deepEqual(origin,[[80,91]]);
+    assert.equal(strokes.length,4);
+    assert.ok(points.every(([x,y])=>Math.hypot(x,y)<23),'only the broken ring, no descending stroke');
+    draw(390);
+    assert.equal(strokes.length,4);
+    draw(550);
+    assert.equal(strokes.length,8);
+    draw(850);
+    assert.equal(strokes.length,8);
+    assert.equal(purpleHeartGlow(450,true),0);
 });

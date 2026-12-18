@@ -27,7 +27,7 @@ try {
     const griffin=page.locator('#campaignInfoBar > #griffinShieldHud');
     const varo=page.locator('#campaignInfoBar > #griffinBossHud');
     const regent=page.locator('#campaignInfoBar > #regentHud');
-    const meter=(view)=>view.getByRole('meter');
+    const meter=(view)=>view.locator('.regent-track');
     const dots=(view)=>view.locator('.regent-life-dot');
     const ready=()=>page.waitForFunction(()=>!window.hudState?._campaignInputLock&&!window.hudState?._campaignSequence);
     const step=()=>page.locator('.iris-theatre[data-scene="battle"] .next').click();
@@ -72,8 +72,12 @@ try {
             const bounds=(part)=>el.querySelector(part).getBoundingClientRect();
             const rail=bounds('.regent-lives'), track=bounds('.regent-track');
             const value=bounds('.regent-value'), percent=bounds('.regent-percent');
-            return rail.width>=10&&rail.left>track.left&&rail.right+2<value.left
-                &&value.right+2<percent.left&&percent.right<track.right&&rail.height<track.height;
+            const hp=el.querySelector('.regent-track');
+            const lit=el.querySelector('.regent-life-dot[data-lit="true"]');
+            return rail.width>=10&&rail.right+2<track.left
+                &&value.right+2<percent.left&&percent.right<track.right&&rail.height<track.height
+                &&getComputedStyle(hp,'::before').content==='none'&&getComputedStyle(hp,'::after').content==='none'
+                &&(!lit||getComputedStyle(lit,'::after').backgroundImage.startsWith('radial-gradient'));
         });
         assert.ok(layout,'reserve lamps, total HP and percentage fit at '+width+'px');
     }

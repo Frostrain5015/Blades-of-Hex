@@ -8,7 +8,7 @@ export const campaignBossHudStyles=new URL('./regentHud.css',import.meta.url).hr
 // supplies only future refills, not the HP bar the player is fighting now.
 export function createCampaignBossHud(state,boss,{
     id,name,title,includeStyle=true,decorateEffects=items=>items,
-    extraLives=0,remainingLives=()=>extraLives,
+    extraLives=0,remainingLives=()=>extraLives, readShield=()=>null,
 }) {
     const hud=document.createElement('section');
     hud.id=id;
@@ -17,10 +17,15 @@ export function createCampaignBossHud(state,boss,{
         <strong class="regent-name"><img class="regent-faction-flag" alt=""><span class="regent-name-label"></span></strong>
         <span class="regent-title"></span>
         <div class="regent-health">
-            <div class="regent-track" role="meter" aria-valuemin="0">
-                <div class="regent-fill"></div>
-                <span class="regent-value"></span>
-                <span class="regent-percent"></span>
+            <div class="regent-health-line">
+                <div class="regent-track" role="meter" aria-valuemin="0">
+                    <div class="regent-fill"></div>
+                    <span class="regent-value"></span>
+                    <span class="regent-percent"></span>
+                </div>
+            </div>
+            <div class="regent-shield-track" role="meter" aria-valuemin="0" hidden>
+                <span class="regent-shield-fill" aria-hidden="true"></span>
             </div>
         </div>
         <div class="regent-effects" role="group" aria-label="当前效果"></div>`;
@@ -29,6 +34,8 @@ export function createCampaignBossHud(state,boss,{
     const flag = hud.querySelector('.regent-faction-flag');
     const track = hud.querySelector('.regent-track');
     track.setAttribute('aria-label',name+'生命');
+    const shieldTrack=hud.querySelector('.regent-shield-track');
+    shieldTrack.setAttribute('aria-label',name+'护盾');
     const value = hud.querySelector('.regent-value');
     const percent = hud.querySelector('.regent-percent');
     const icons = hud.querySelector('.regent-effects');
@@ -44,11 +51,10 @@ export function createCampaignBossHud(state,boss,{
             lifeDots.push(dot);
         }
         lifeRail.append(...lifeDots);
-        // Outside the meter so assistive tech can read the extra lives
-        // separately from the health percent. CSS aligns them inside the rim.
-        track.after(lifeRail);
+        // Reserve lives sit next to the HP line, not in either meter.
+        track.parentElement.before(lifeRail);
     }
-    let lastHp, lastMax, lastRatio, lastEffects, lastFlag, lastLives;
+    let lastHp, lastMax, lastRatio, lastEffects, lastFlag, lastLives, lastShield, lastShieldMax;
     function sync() {
         const flagUrl = boss.camp?.flagUrl || '';
         if (flagUrl !== lastFlag) {
@@ -77,6 +83,19 @@ export function createCampaignBossHud(state,boss,{
             track.setAttribute('aria-valuenow', String(hp));
             track.setAttribute('aria-valuemax', String(max));
             track.setAttribute('aria-valuetext', value.textContent + '，' + percent.textContent);
+        }
+        const shield=readShield(boss,state);
+        const shieldHp=boss.hp>0 ? Math.max(0,shield?.hp ?? (boss.activeShield || 0)) : 0;
+        const shieldMax=shieldHp>0 ? Math.max(shieldHp,shield?.maxHp ?? (boss._shieldMax || 0)) : 0;
+        if(shieldHp!==lastShield || shieldMax!==lastShieldMax) {
+            lastShield=shieldHp;
+            lastShieldMax=shieldMax;
+            shieldTrack.hidden=shieldHp===0;
+            if(shieldHp>0) {
+                shieldTrack.style.setProperty('--shield-remaining',String(shieldHp/shieldMax));
+                shieldTrack.setAttribute('aria-valuenow',String(shieldHp));
+                shieldTrack.setAttribute('aria-valuemax',String(shieldMax));
+            }
         }
         if(lifeRail) {
             const remaining=Math.max(0,Math.min(extraLives,Math.trunc(remainingLives(boss,state))));

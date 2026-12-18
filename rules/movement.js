@@ -63,6 +63,11 @@ export function isEmbarkableLandUnit(unitOrType) {
         && type !== 'drone';
 }
 
+// A land pawn is carried only on open water, not on a deck over it.
+export function isLandTransportTile(unit, tile = unit?.tile) {
+    return isEmbarkableLandUnit(unit) && isWaterTile(tile) && !isLandTravelTile(tile);
+}
+
 export function areCommanderMechanicsSuppressed(unit) {
     return unit?.isEmbarked === true && isEmbarkableLandUnit(unit);
 }
@@ -92,6 +97,11 @@ function isDeckLane(fromTile,toTile) {
         || toTile?._campaignBridgeLinks?.has(tileCoordinateKey(fromTile))===true;
 }
 
+function canEnterDryDeck(unitOrType,fromTile,toTile) {
+    return isDeckLane(fromTile,toTile)
+        || (isLandTransportTile(unitOrType,fromTile) && isCampaignBridgeDeckTile(toTile));
+}
+
 function usesDryDeck(unitOrType,fromTile,toTile) {
     if (!touchesBridgeDeck(fromTile,toTile)) return false;
     const type=typeof unitOrType==='string'?unitOrType:unitOrType?.type;
@@ -100,7 +110,7 @@ function usesDryDeck(unitOrType,fromTile,toTile) {
 
 export function canUnitAssaultOccupiedTile(unit, targetTile, state = null) {
     return !!unit && !!targetTile && !isBoardWallBetween(state,unit.tile,targetTile)
-        && (!usesDryDeck(unit,unit.tile,targetTile) || isDeckLane(unit.tile,targetTile));
+        && (!usesDryDeck(unit,unit.tile,targetTile) || canEnterDryDeck(unit,unit.tile,targetTile));
 }
 
 export function isPortTile(tile, state = null) {
@@ -230,7 +240,7 @@ export function resolveMovementStep(unitOrType, fromTile, toTile, state = null, 
         return Object.freeze({ allowed: false, reason: 'wall', cost: Infinity, requiresFullCost: true });
     }
     const dryDeck=usesDryDeck(unitOrType,fromTile,toTile);
-    if (dryDeck ? !isDeckLane(fromTile,toTile) : !canTraverseSurfaceBoundary(unitOrType, fromTile, toTile, state)) {
+    if (dryDeck ? !canEnterDryDeck(unitOrType,fromTile,toTile) : !canTraverseSurfaceBoundary(unitOrType, fromTile, toTile, state)) {
         return Object.freeze({ allowed: false, reason: 'surface', cost: Infinity, requiresFullCost: true });
     }
 
@@ -238,8 +248,8 @@ export function resolveMovementStep(unitOrType, fromTile, toTile, state = null, 
         ? options.baseCost
         : 1;
     const domain = getUnitMovementDomain(unitOrType);
-    const embarking = !dryDeck && isEmbarkableLandUnit(unitOrType) && isLandTile(fromTile) && isWaterTile(toTile);
-    const disembarking = !dryDeck && isEmbarkableLandUnit(unitOrType) && isWaterTile(fromTile) && isLandTile(toTile);
+    const embarking = isLandTravelTile(fromTile) && isLandTransportTile(unitOrType,toTile);
+    const disembarking = isLandTransportTile(unitOrType,fromTile) && isLandTravelTile(toTile);
     if (embarking && unitOrType?.commander === 'martyr' && unitOrType?._martyrPrimed) {
         return Object.freeze({ allowed: false, reason: 'martyr-primed', cost: Infinity, requiresFullCost: true });
     }

@@ -501,6 +501,7 @@ export function serializeMatchState(match) {
         fieldFortification: waterTile ? null : (t.fieldFortification ? { ...t.fieldFortification } : null),
         installation: waterTile ? null : (t.installation ? structuredClone(t.installation) : null),
         isPort: !!t.isPort,
+        ...(t._campaignBridgeLinks?.size ? { campaignBridgeLinks:[...t._campaignBridgeLinks] } : {}),
         portCapturedIndependent: !!t._portCapturedIndependent,
         portOperationalAtRound: t._portOperationalAtRound || 0,
         startColor: t.startColor,
@@ -962,6 +963,11 @@ export function restoreMatchState(match, data, deps) {
         tile.surface = normalizeSurfaceKind(td.surface);
         const waterTile = isWaterSurface(tile.surface);
         const restoredPort = waterTile && restoredPortKeys.has(tileCoordinateKey(td.q, td.r));
+        if (waterTile && Array.isArray(td.campaignBridgeLinks)) {
+            const links=HEX_NEIGHBORS.map(([dq,dr])=>tileCoordinateKey(td.q+dq,td.r+dr))
+                .filter(key=>serializedTileKeys.has(key) && td.campaignBridgeLinks.includes(key));
+            if (links.length) tile._campaignBridgeLinks=new Set(links);
+        }
         tile.camp = waterTile && !restoredPort ? null : (campMap[td.campKey] || campMap.neutral || null);
         tile.isCity = waterTile ? false : !!td.isCity;
         tile.isUrban = waterTile ? false : (td.isUrban ?? !!td.isCity);
@@ -1063,7 +1069,6 @@ export function restoreMatchState(match, data, deps) {
                 }
             }
             unit.remainingMP = td.unit.remainingMP ?? unit.getEffectiveSpeed();
-              unit.isEmbarked = td.unit.isEmbarked === true;
             unit._portGuardUntilRound = td.unit.portGuardUntilRound || 0;
             unit._submarineAttackExposed = td.unit.submarineAttackExposed === true;
             unit._submarineLastAttackRound = Number.isFinite(td.unit.submarineLastAttackRound) ? td.unit.submarineLastAttackRound : null;

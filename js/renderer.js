@@ -6,6 +6,7 @@ import { getPortrait, getTransparentPortrait } from './portraitLoader.js';
 import { gameState } from './state.js';
 import { getBoardCamera } from './boardCamera.js';
 import { flushFloatTexts } from './floatTexts.js';
+import { drawPurpleHeartImpacts } from './purpleHeartImpactFx.js';
 import { createCombatResultPainter } from './rendering/combatResultPainter.js';
 import { canViewConcealment } from '../rules/concealmentVisibility.js';
 import { isMagicDamageFloat } from '../rules/damageTypes.js';
@@ -1189,13 +1190,15 @@ function _renderGame() {
     drawMeleeSlashes(ctx, now);
     // Target-space critical streaks precede fog and result typography. Do
     // not leak a hit in unexplored terrain through translucent fog.
-    drawPhysicalCriticalImpacts(ctx, now, (q, r) => {
+    const canSeeCombatImpact=(q,r)=>{
         const tile = gameState.tileMap.get(`${q},${r}`);
         if (!tile || tile.unit?._campaignHidden) return false;
         const viewer = getViewingCamp();
         return getPresentedTileVisibilityState(tile, viewer, gameState, now) === 'visible'
             && (!tile.unit || isUnitVisibleToCamp(tile.unit, viewer, gameState));
-    });
+    };
+    drawPhysicalCriticalImpacts(ctx, now, canSeeCombatImpact);
+    drawPurpleHeartImpacts(ctx,gameState,now,canSeeCombatImpact,settings.reducedMotion);
 
     // 治疗 / 招募光环
     drawSoftFlashes(ctx, now);

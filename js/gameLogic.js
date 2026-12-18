@@ -2870,7 +2870,7 @@ function applyPurpleHeartImpact(attacker,target,tile,delayMs,publish,deferBloodR
     const killed=target.applyDamage(damage,{source:'true',attacker,effect:'irisPurpleHeart',
         impactDelayMs:delayMs,damageResult,deferBloodRage});
     if(damageResult.amount>0)publish({x:tile.x+10,y:tile.y-10,q:tile.q,r:tile.r,
-        value:damageResult.amount,damageType:damageResult.damageType,delayMs,timeLeft:900});
+        value:damageResult.amount,damageType:damageResult.damageType,delayMs,timeLeft:900,purpleHeartImpact:true});
     return killed;
 }
 
@@ -3190,7 +3190,7 @@ function _attackUnit(attackerUnit, targetUnit, options) {
             }, isKatyusha, barrageDamage);
         }
         if (!isTargetDead && targetUnit.tile===primaryTargetTile) {
-            isTargetDead=applyPurpleHeartImpact(attackerUnit,targetUnit,primaryTargetTile,strongholdImpactMs,
+            isTargetDead=applyPurpleHeartImpact(attackerUnit,targetUnit,primaryTargetTile,strongholdImpactMs || nativeContact,
                 entry=>incomingNumber(entry,false),pursuitCandidate ? publish=>pursuitBloodRage.push(publish) : undefined);
             hpDamageDealt=Math.max(0,hpBeforeDmg-targetUnit.hp);
         }
@@ -3580,7 +3580,7 @@ function _attackUnit(attackerUnit, targetUnit, options) {
                     });
                 }
                 if (attackerUnit.tile===attackerStartTile) {
-                    applyPurpleHeartImpact(targetUnit,attackerUnit,attackerStartTile,strongholdImpactMs,
+                    applyPurpleHeartImpact(targetUnit,attackerUnit,attackerStartTile,strongholdImpactMs || counterDodgeAt,
                         entry=>enqueueAttackDamageText(entry,false));
                 }
                 if (attackerUnit._campaignHpLossCapRatio || hasIrisBloodline(attackerUnit)) {
@@ -3654,6 +3654,7 @@ function _attackUnit(attackerUnit, targetUnit, options) {
                 && !isCitySiegeBlocked(targetTile, attackerUnit.camp, gameState)) {
                 attackerUnit.tile.unit = null;
                 attackerUnit.tile = targetTile;
+                if (isCampaignBridgeDeckTile(targetTile) && isEmbarkableLandUnit(attackerUnit)) attackerUnit.isEmbarked=false;
                 targetTile.unit = attackerUnit;
                 attackerUnit.moveDistance++;
                 attackerUnit.startMovePath?.([{ x: fromX, y: fromY }, { x: toX, y: toY }],

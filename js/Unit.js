@@ -52,7 +52,7 @@ import {
     getMountedCommanderAirAttackBonus
 } from '../rules/airCommands.js';
 import { presentBloodRageHpChange, readBloodRageHpChanges } from './bloodRageFeedback.js';
-import { areCommanderMechanicsSuppressed, canUnitOccupyTile, getTransportBaseDefense, getUnitCombatRange, getUnitMovementDomain, isBoardWallBetween, isEmbarkableLandUnit, TRANSPORT_RULES, TRANSPORT_SPEED_CAP } from '../rules/movement.js';
+import { areCommanderMechanicsSuppressed, canUnitOccupyTile, getTransportBaseDefense, getUnitCombatRange, getUnitMovementDomain, isBoardWallBetween, isEmbarkableLandUnit, isLandTransportTile, TRANSPORT_RULES, TRANSPORT_SPEED_CAP } from '../rules/movement.js';
 import { isWaterTile } from '../rules/surfaces.js';
 import { canUnitTargetUnit, getCrossDomainDamageBonus, getMarineAssaultDamageBonus, getRoyalEscortBonus, ROYAL_ESCORT_DODGE } from '../rules/naval.js';
 import {
@@ -163,8 +163,7 @@ export class Unit {
         this.config = UNIT_CONFIG[type];
         if (!this.config) throw new TypeError(`Unknown unit type: ${type}`);
         this.isEmbarked = transportState?.isEmbarked === true
-            && isWaterTile(tile)
-            && isEmbarkableLandUnit({ type, config: this.config });
+            && isLandTransportTile({ type, config: this.config }, tile);
         if (!canUnitOccupyTile({ type, config: this.config, isEmbarked: this.isEmbarked }, tile)) {
             throw new TypeError(`Unit ${type} cannot occupy tile ${tile?.q},${tile?.r}`);
         }

@@ -19,24 +19,6 @@ export function mountGriffinGateHud(state,towers,boss) {
     const cards=document.createElement('section');
     cards.id='griffinShieldHud';
     cards.setAttribute('aria-label','供能塔耐久');
-    const shared=document.createElement('span');
-    shared.className='griffin-shared-ward';
-    shared.setAttribute('role','meter');
-    shared.setAttribute('aria-label','瓦罗个人护盾');
-    shared.setAttribute('aria-valuemin','0');
-    let shownWard='';
-    function syncWard() {
-        const ward=state._griffinGate?.personalWard;
-        shared.hidden=!ward?.active;
-        if(!ward?.active)return;
-        const key=ward.hp+' / '+ward.maxHp;
-        if(key===shownWard)return;
-        shownWard=key;
-        shared.textContent='个人护盾 '+key;
-        shared.setAttribute('aria-valuenow',String(ward.hp));
-        shared.setAttribute('aria-valuemax',String(ward.maxHp));
-        shared.dataset.empty=String(ward.hp===0);
-    }
     const meters=towers.map((tower,index)=>{
         const card=document.createElement('div');
         card.className='griffin-tower';
@@ -76,41 +58,45 @@ export function mountGriffinGateHud(state,towers,boss) {
     });
     const bossView=boss?createCampaignBossHud(state,boss,{
         id:'griffinBossHud',name:'瓦罗',title:'奥雷利亚王国近卫军统领',includeStyle:false,
+        readShield:(_unit,gs)=>{
+            const ward=gs._griffinGate?.personalWard;
+            return ward?.active ? ward : null;
+        },
         extraLives:1,
         remainingLives:(_unit,gs)=>gs._griffinGate?.varoRetreated?0:1,
     }):null;
-    let active=cards,bossHp,bossMax,bossShield,bossCamp,lastDetailAt=-Infinity;
-    cards.append(shared);
+    let active=cards,bossHp,bossMax,bossShield,bossWardHp,bossWardMax,bossCamp,lastDetailAt=-Infinity;
     slot.append(...sheets,active);
-    syncWard();
     for(const meter of meters)meter.sync();
     function syncBoss(now) {
         bossHp=boss._campaignRefilling?boss.displayHp:boss.hp;
-        bossMax=boss.maxHp;bossShield=boss._shield;bossCamp=boss.camp;
+        const ward=state._griffinGate?.personalWard;
+        bossMax=boss.maxHp;bossShield=boss.activeShield;bossCamp=boss.camp;
+        bossWardHp=ward?.active ? ward.hp : 0;bossWardMax=ward?.active ? ward.maxHp : 0;
         lastDetailAt=now;bossView.sync();
     }
     return {
         get root(){return active;},
         tick(now) {
-            syncWard();
             // Tower health/layout is event-driven. Varo's gauge still reacts
             // on the exact paint a hit or refill changes a value, with a
             // low-rate fallback for status-only changes.
             if(active!==bossView?.root)return;
             const visibleHp=boss._campaignRefilling?boss.displayHp:boss.hp;
-            if(visibleHp!==bossHp||boss.maxHp!==bossMax||boss._shield!==bossShield
+            const ward=state._griffinGate?.personalWard;
+            if(visibleHp!==bossHp||boss.maxHp!==bossMax||boss.activeShield!==bossShield
+                ||(ward?.active ? ward.hp : 0)!==bossWardHp||(ward?.active ? ward.maxHp : 0)!==bossWardMax
                 ||boss.camp!==bossCamp||now-lastDetailAt>=100)syncBoss(now);
         },
         sync(view) {
             if(!view)return;
-            syncWard();
             // Tower HP alone selects the card: shields and phase-transfer
             // animation can remain active after both tower gauges reach zero.
             const showBoss = bossView && towers.length===2 && towers.every(tower=>tower.hp<=0);
             const next=showBoss?bossView.root:cards;
             if(next===cards)meters.forEach(meter=>meter.sync());
             else syncBoss(performance.now());
-            if(next!==active){next.append(shared);active.replaceWith(next);active=next;}
+            if(next!==active){active.replaceWith(next);active=next;}
         },
         dispose() {
             cards.remove();bossView?.dispose();

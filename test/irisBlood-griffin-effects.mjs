@@ -402,7 +402,7 @@ try {
     assert.equal(await varo.locator('.regent-value').textContent(),maximum+' / '+maximum);
     assert.equal(await varo.locator('.regent-percent').textContent(),'100%');
     assert.equal(await varo.locator('.regent-track').evaluate(el=>getComputedStyle(el).font),towerFont,'tower and boss HP use the exact same numeral typography');
-    assert.equal(await varo.locator('.griffin-shared-ward').textContent(),'个人护盾 '+GRIFFIN_PERSONAL_WARD_HP[1]+' / '+GRIFFIN_PERSONAL_WARD_HP[1]);
+    assert.equal(await varo.locator('.regent-shield-track').getAttribute('aria-valuenow'),String(GRIFFIN_PERSONAL_WARD_HP[1]));
     assert.doesNotMatch(await varo.innerText(),/第|轮|复盾|攻击窗口/);
     await settle();
     await page.screenshot({path:root+'/iris14-shield-open.png'});

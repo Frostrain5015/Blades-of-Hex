@@ -1,5 +1,4 @@
-import { getTransportBaseDefense, isEmbarkableLandUnit } from '../rules/movement.js';
-import { isLandTravelTile } from '../rules/surfaces.js';
+import { getTransportBaseDefense, isEmbarkableLandUnit, isLandTransportTile } from '../rules/movement.js';
 import { getCommanderAuraDefenseBonus, getCommanderDefenseBonus } from './commanderInterface.js';
 import { enqueueResultFloatText } from './floatTexts.js';
 
@@ -14,7 +13,7 @@ function transportSensitiveDefense(unit,state) {
 // Runtime movement only. A preset or loaded transport has no new result.
 export function applyMovedTransportState(unit,state,delayMs=0,departureTile=unit?.tile) {
     if (!unit?.tile || !isEmbarkableLandUnit(unit)) return false;
-    const next=!isLandTravelTile(unit.tile);
+    const next=isLandTransportTile(unit);
     const entered=next && !unit.isEmbarked;
     if(!entered) {
         unit.isEmbarked=next;

@@ -19,6 +19,7 @@
 // 所有调用方也可经 options.gs 显式传入目标状态（headless 测试的自定义状态对象）。
 
 import { queueDodgeMotion } from './dodgeMotion.js';
+import { queuePurpleHeartImpact } from './purpleHeartImpactFx.js';
 import { getCommanderWindupEnd } from './commanderImpactFx.js';
 import { emit } from './eventBus.js';
 import { MORALE_CONFIG } from '../rules/terrain.js';
@@ -244,6 +245,7 @@ function _makeRecord(entry, kind) {
     if (Number.isFinite(entry.offsetY)) record.offsetY = entry.offsetY;
     if (kind === 'damage' && isMagicDamageFloat(entry)) {
         record.damageType = MAGIC_DAMAGE;
+        if (entry.purpleHeartImpact) record.purpleHeartImpact=true;
         record.isTrueDmg = true; // Keep older readers and historical replay records compatible.
     } else if (entry.isCrit) record.isCrit = true;
     if (entry.isCityDamage) record.isCityDamage = true;
@@ -278,6 +280,10 @@ export function enqueueFloatText(entry, options = {}) {
     const now = _impactTiming?.startedAt ?? performance.now();
     const impactDelay = _impactTiming ? _impactTiming.impactMs + (entry.afterImpactMs || 0) : Math.max(0, entry.delayMs || 0);
     const contactAt = now + impactDelay;
+    if(record.purpleHeartImpact) {
+        record.purpleHeartImpactDelayMs=impactDelay;
+        queuePurpleHeartImpact(state,record,contactAt);
+    }
     const windupEnd = getCommanderWindupEnd(now);
     let showAt = Math.max(contactAt, windupEnd);
     if (kind === 'dodge') {
@@ -333,6 +339,8 @@ export function replayFloatTexts(entries, options = {}) {
             now + Math.max(0, record.evadeImpactDelayMs ?? record.delayMs ?? 0), record.evadeDurationMs);
         if (!Number.isFinite(record.timeLeft)) record.timeLeft = _defaultTimeLeft(kind);
         const delayMs = Math.max(0, record.delayMs || 0);
+        if (record.purpleHeartImpact) queuePurpleHeartImpact(state,record,
+            now+Math.max(0,record.purpleHeartImpactDelayMs ?? delayMs));
         const contactDelay = Number.isFinite(record.shieldContactDelayMs)
             ? Math.max(0, Math.min(delayMs, record.shieldContactDelayMs)) : delayMs;
         delete record.delayMs;

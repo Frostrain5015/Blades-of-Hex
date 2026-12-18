@@ -15,7 +15,8 @@ import {
     createStandardFactions,
     getFlagPresetColor
 } from '../rules/diplomacy.js';
-import { isWaterSurface } from '../rules/surfaces.js';
+import { isCampaignBridgeDeckTile, isWaterSurface } from '../rules/surfaces.js';
+import { isLandTransportTile } from '../rules/movement.js';
 import { normalizeFactionRuleMode } from '../rules/cultures.js';
 import { MAGIC_DAMAGE } from '../rules/damageTypes.js';
 import { getStandardMap } from '../rules/standardMaps.js';
@@ -530,6 +531,7 @@ function applyChangesBucket(changes, step, state, deps, preUnits, impactDelay, f
         const oldTile = unit.tile;
         if (oldTile && oldTile.unit === unit) oldTile.unit = null;
         unit.tile = toTile;
+        if (isCampaignBridgeDeckTile(toTile)) unit.isEmbarked = false;
         toTile.unit = unit;
         const animPath = Array.isArray(p.path) && p.path.length >= 2 && String(p.unitId) === String(unit.id)
             ? p.path.map(node => {
@@ -603,7 +605,7 @@ function applyChangesBucket(changes, step, state, deps, preUnits, impactDelay, f
         if (c.canAct) unit.canAct = !!c.canAct.after;
         if (c.remainingMP) unit.remainingMP = Number(c.remainingMP.after || 0);
         if (c.commanderId) unit.commander = c.commanderId.after || null;
-        if (c.embarked) unit.isEmbarked = !!c.embarked.after;
+        if (c.embarked) unit.isEmbarked = !!c.embarked.after && isLandTransportTile(unit);
         if (c.activeSkillCD) unit.activeSkillCD = Number(c.activeSkillCD.after || 0);
         if (c.activeSkillDur) unit.activeSkillDur = Number(c.activeSkillDur.after || 0);
         if (c.berserkerQixue) unit._berserkerQixue = !!c.berserkerQixue.after;

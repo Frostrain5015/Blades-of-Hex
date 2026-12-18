@@ -1,11 +1,11 @@
 // 王庭禁令 · one instantaneous main discharge, two weaker return strokes,
 // then only the unit-local current. No gameplay RNG, screen flash or timers.
+import { drawEdictBrokenRing, noisy, plasma } from '../../../js/edictLightningRing.js';
 import { UNIT_BADGE_CENTER_Y } from '../../../js/unitBadgeRenderer.js';
 import { quietSky, skyFrame, skyPass } from './skyFlight.js';
 
 const TAU=2*Math.PI;
 const step=(t,start,ms)=>Math.min(1,Math.max(0,(t-start)/ms));
-const noisy=(k,seed)=>Math.sin(k*24.321+seed*17.61)*Math.cos(k*7.03+seed*4.317);
 // Don't make a visible target wait for an off-screen camera move.
 export function planEdict(source,target,view) {
     const quiet=quietSky();
@@ -19,16 +19,6 @@ function glow(c,x,y,r) {
     g.addColorStop(0,'#fcf4ff'); g.addColorStop(.15,'#e5baffdb');
     g.addColorStop(.42,'#a83df797'); g.addColorStop(1,'#690fff00');
     c.fillStyle=g; c.fillRect(x-r,y-r,r*2,r*2);
-}
-
-function plasma(c,width) {
-    const main=width>2;
-    c.lineJoin=main?'bevel':'round'; c.lineCap=main?'butt':'round';
-    c.strokeStyle='#6413df4d'; c.lineWidth=width*(main?4.7:6); c.stroke();
-    c.strokeStyle='#9d37ffc4'; c.lineWidth=width*3; c.stroke();
-    if(main) { c.lineJoin='miter'; c.miterLimit=2.4; }
-    c.strokeStyle='#d5a1ff'; c.lineWidth=width*1.7; c.stroke();
-    c.strokeStyle='#fff5ff'; c.lineWidth=width*.65; c.stroke();
 }
 
 // Short currents on the immobilised unit retain their gradual descent.
@@ -143,15 +133,7 @@ export function drawParalysis(c,{x,y},now,quiet=quietSky()) {
     const t=quiet?0:now, seed=Math.floor(t/86);
     c.save(); c.translate(x,y+UNIT_BADGE_CENTER_Y);
     c.globalAlpha*=quiet ? .72 : .83+.13*Math.sin(t/155);
-    c.beginPath();
-    for (const side of [-1,1]) {
-        for (let i=0;i<=11;i++) {
-            const a=-1.28+i*.236, r=22+noisy(i+side,seed)*4;
-            const px=side*Math.cos(a)*r,py=Math.sin(a)*r;
-            if(!i)c.moveTo(px,py); else c.lineTo(px,py);
-        }
-    }
-    plasma(c,1.38);
+    drawEdictBrokenRing(c,seed);
     if(!quiet) {
         // Short peripheral arcs keep falling, but never put a sky beam
         // through the rest of the board during somebody else's turn.

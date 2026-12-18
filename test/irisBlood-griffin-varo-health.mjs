@@ -45,7 +45,7 @@ try {
             gate.personalWard.active,gate.personalWard.hp];
     });
     assert.deepEqual(first,[280,280,0,true,false,0]);
-    assert.equal(await page.locator('#griffinShieldHud .griffin-shared-ward').isVisible(),false);
+    assert.equal(await page.locator('#griffinShieldHud .regent-shield-track').isVisible(),false);
     const blocked=await page.evaluate(()=>{
         const {gate,s,damageCityWithFeedback,executeAirCommand,hexDistance}=varoHealth;
         const {boss,sites}=gate,before=sites.outwork.hp;
@@ -108,7 +108,24 @@ try {
     const second=await page.evaluate(()=>{const {boss,personalWard}=varoHealth.gate;
         return [boss.hp,personalWard.active,personalWard.hp,personalWard.maxHp];});
     assert.deepEqual(second,[280,true,300,300]);
-    await page.waitForFunction(()=>document.querySelector('#griffinBossHud .griffin-shared-ward')?.textContent==='个人护盾 300 / 300');
+    const shield=page.locator('#griffinBossHud .regent-shield-track');
+    await shield.waitFor({state:'visible'});
+    assert.equal(await shield.getAttribute('aria-valuenow'),'300');
+    const geometry=await shield.evaluate(el=>{
+        const hp=el.parentElement.querySelector('.regent-track').getBoundingClientRect();
+        const box=el.getBoundingClientRect();
+        return [hp.bottom===box.top, hp.left===box.left, hp.width===box.width, el.textContent.trim()];
+    });
+    assert.deepEqual(geometry,[true,true,true,'']);
+    const hit=damage=>page.evaluate(n=>varoHealth.gate.boss.applyDamage(n,
+        {source:'ranged',sourceCampKey:'crown',skipIrisBloodline:true}),damage);
+    await hit(75);
+    await page.waitForFunction(()=>document.querySelector('#griffinBossHud .regent-shield-track')
+        ?.getAttribute('aria-valuenow')==='225');
+    assert.equal(await shield.evaluate(el=>el.style.getPropertyValue('--shield-remaining')),'0.75');
+    assert.equal(await page.evaluate(()=>varoHealth.gate.boss.hp),280);
+    await hit(225);
+    await shield.waitFor({state:'hidden'});
     assert.deepEqual(errors,[]);
     console.log('Stage 14 native Varo: 280/280 HP, tower-powered infinite city wards and 200/300 adjacent personal ward with no stacking.');
 } finally {

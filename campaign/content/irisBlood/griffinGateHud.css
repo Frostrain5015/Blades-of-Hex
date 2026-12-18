@@ -99,14 +99,3 @@
     .griffin-tower-fill {transition:none}
 }
 #griffinShieldHud[data-still="true"] .griffin-tower-fill {transition:none}
-
-.griffin-shared-ward {
-    grid-column: 1 / -1;
-    justify-self: center;
-    color: #9adfff;
-    font-size: 11px;
-    line-height: 1.15;
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-}
-.griffin-shared-ward[data-empty="true"] { color: #a7afb9 }
