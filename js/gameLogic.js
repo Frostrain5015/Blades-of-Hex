@@ -5025,14 +5025,14 @@ function _nativeAttackImpactDelay(unit, target, presentation = classifyAttackPre
     return 35; // native lunge reaches its apex at .22 × 160 ms
 }
 
-function _showWardCityBlock(targetTile, delayMs) {
-    presentCampaignWardBlock(gameState, targetTile, delayMs);
+function _showWardCityBlock(targetTile, delayMs, options) {
+    presentCampaignWardBlock(gameState, targetTile, delayMs,options);
     logMessage('城防护盾格挡了本次攻击。');
 }
 
 function _presentWardSiegeBlock(unit, targetTile, delayMs) {
     _presentSiegeAttack(unit, targetTile, { damage: 0, wardBlocked: true, antiAir: 1 });
-    _showWardCityBlock(targetTile, delayMs);
+    _showWardCityBlock(targetTile, delayMs,{air:unit.type==='carrier'?'strafe':false});
 }
 
 // Only presentation is shared. A tower is never occupied, so even its
@@ -5409,8 +5409,9 @@ function _executeAirCommand(kind, launcherTile, targetTile, aiPhase, campaignSta
                     hit.hpDamage=damageCampaignStructure(gameState,tile,hit.damage,{kind:'air',sourceCampKey:airCampKey});
                     if(hit.hpDamage>0)hit.resolvedDamage=Math.max(1,Math.round(hit.damage));
                 } else if (hit.wardBlocked) {
-                    if (tile.unit) presentCampaignWardBlock(gameState, tile, impactDelay);
-                    else _showWardCityBlock(tile, impactDelay);
+                    const air=kind==='strafe'?'strafe':'bomb';
+                    if (tile.unit) presentCampaignWardBlock(gameState, tile, impactDelay,{air});
+                    else _showWardCityBlock(tile, impactDelay,{air});
                     hit.hpDamage=0;
                 } else if (campaignProtected(gameState,tile,tile.unit)) {
                     hit.hpDamage=0;

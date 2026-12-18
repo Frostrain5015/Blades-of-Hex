@@ -2,8 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { createServer } from 'vite';
 import { launchBrowser, skipGriffinPrologue } from './lib/helpers.mjs';
-import { GRIFFIN_SHARED_WARD_HP, GRIFFIN_VARO_PHASE_HP } from '../campaign/content/irisBlood/griffinGateRules.js';
-import { WARD_HAIRLINE } from '../campaign/content/irisBlood/griffinGateArt.js';
+import { GRIFFIN_PERSONAL_WARD_HP, GRIFFIN_VARO_PHASE_HP } from '../campaign/content/irisBlood/griffinGateRules.js';
 import { towerIgnition, WARD_SCAN_START, WARD_SCAN_MS } from '../campaign/content/irisBlood/griffinVaroArt.js';
 
 const root='.tmp-iris';
@@ -73,7 +72,7 @@ try {
     assert.equal(await hud.locator('.griffin-tower-glyph').count(),2);
     const initialValues=openingSet.map(t=>t.max+' / '+t.max);
     assert.deepEqual(await hud.locator('.griffin-tower-value').allTextContents(),initialValues);
-    assert.equal((await hud.innerText()).trim().replace(/\n+/g,'|'),[...initialValues,'群盾 '+GRIFFIN_SHARED_WARD_HP[0]+' / '+GRIFFIN_SHARED_WARD_HP[0]].join('|'),'tower and shared shield gauges, no duplicate unit shield');
+    assert.equal((await hud.innerText()).trim().replace(/\n+/g,'|'),initialValues.join('|'),'no personal ward meter behind the powered wards');
     const towerFont=await hud.locator('.griffin-tower-value').first().evaluate(el=>getComputedStyle(el).font);
 
     // Sample the real in-scene FX callbacks on an isolated transparent canvas.
@@ -111,6 +110,7 @@ try {
             return {canvas,c};
         };
         const maskedArt=new WeakMap();
+        const wardProfileInk='#80dbff';
         window.griffinVisualProbe={
             sample,camera:getBoardCamera(s),s,refs:[...s._griffinGate.towers],
             foundations() {
@@ -138,7 +138,7 @@ try {
                 c.drawImage=(bitmap,...args)=>{
                     // Spell strands remain vector paths. Pale pixels in a
                     // resting tower sprite are not an airborne recast beam.
-                    if(!colors.includes('#b8e9f9ad')&&!colors.includes('#122542'))return;
+                    if(!colors.includes(wardProfileInk)&&!colors.includes('#122542'))return;
                     if(!bitmap.width||!bitmap.height)return;
                     const immutable=bitmap instanceof ImageBitmap,key=colors.join('|');
                     let variants=immutable?maskedArt.get(bitmap):null;
@@ -176,11 +176,6 @@ try {
             envelope(which) {
                 const gate=s._griffinGate,city=gate.sites[which];
                 const cells=s.tiles.filter(t=>getCityPoolTile(t,s.tileMap)===city);
-                if(which==='barracks'&&gate.varoRetreated&&gate.sharedWard.hp>0){
-                    const aura=s.tiles.filter(t=>s._campaignCombat.wardZone(t,gate.boss)==='varo');
-                    const dist=(a,b)=>Math.max(Math.abs(a.q-b.q),Math.abs(a.r-b.r),Math.abs(a.q+a.r-b.q-b.r));
-                    if(cells.some(t=>aura.some(a=>dist(a,t)<=1)))for(const t of aura)if(!cells.includes(t))cells.push(t);
-                }
                 return buildGateEnvelope(cells);
             },
             feedMatches(which) {
@@ -359,14 +354,14 @@ try {
     await page.locator('.iris-theatre[data-scene="battle"][data-cut="tower-restore-1"] .next').click();
     await released();
     assert.deepEqual(await readSet(),openingSet,'second failed attempt still announces an in-place repair');
-    const failing=await page.evaluate((hairline)=>{
+    const failing=await page.evaluate(()=>{
         const q=griffinVisualProbe,{outwork}=q.s._griffinGate.sites;
         const east={x:Math.max(...q.envelope('barracks').map(region=>region.right))-6};
         q.damage([0,1],999);
         const stamp=performance.now();
         return {outer:[45,120,175,237,275,525].map(ms=>q.sample(outwork,'wardGlass',ms,null,stamp).coverage),
-            inner:[45,120,175,237,275,525].map(ms=>q.attackProfile(stamp,ms,east,[hairline],'wardGlass').coverage)};
-    },WARD_HAIRLINE);
+            inner:[45,120,175,237,275,525].map(ms=>q.attackProfile(stamp,ms,east,['#80dbff'],'wardGlass').coverage)};
+    });
     const [bright,dip,again,secondDip,residual]=failing.outer.map(v=>v-failing.outer.at(-1));
     assert.ok(bright>dip*1.6 && again>dip*1.55 && again>secondDip*1.55 && residual>secondDip*1.15,
         'collapsing outer ward flickers over the unchanged road before disappearing: '+JSON.stringify(failing));
@@ -375,7 +370,10 @@ try {
     assert.equal(await varo.count(),1,'Varo at the gate is exposed after the outer circuit falls');
     assert.equal(await varo.locator('.regent-value').textContent(),GRIFFIN_VARO_PHASE_HP[0]+' / '+GRIFFIN_VARO_PHASE_HP[0]);
     [outer,inner]=await pixels();
-    assert.ok(outer.richBlue<35&&inner.richBlue>200,'only the outer footprint falls with its towers');
+    assert.ok(outer.richBlue>200&&inner.richBlue>200,'Varo’s smaller personal glass is now visible inside the fallen outer footprint; barracks glass remains');
+    assert.deepEqual(await page.evaluate(()=>{const {s}=griffinVisualProbe,g=s._griffinGate;
+        return [s._campaignCombat.wardZone(g.sites.outwork,null),s._campaignCombat.wardZone(g.boss.tile,g.boss),
+            s._campaignCombat.wardZone(g.sites.barracks,null)];}),[null,'varo','barracks']);
     for(const cut of ['wounded','passage','soldier','cover']) {
         await page.locator('.iris-theatre[data-scene="battle"][data-cut="'+cut+'"] .next').click();
     }
@@ -395,7 +393,7 @@ try {
     assert.deepEqual(await page.evaluate(async()=>{
         const {s}=griffinVisualProbe;
         return ['outwork','barracks'].map(id=>s._campaignCombat.wardZone(s._griffinGate.sites[id],null));
-    }),[null,'varo']);
+    }),[null,null]);
     assert.equal(await hud.count(),0,'Varo replaces the complete tower strip');
     assert.equal(await varo.locator('.regent-name-label').textContent(),'瓦罗');
     assert.equal(await varo.locator('.regent-title').textContent(),'奥雷利亚王国近卫军统领');
@@ -404,7 +402,7 @@ try {
     assert.equal(await varo.locator('.regent-value').textContent(),maximum+' / '+maximum);
     assert.equal(await varo.locator('.regent-percent').textContent(),'100%');
     assert.equal(await varo.locator('.regent-track').evaluate(el=>getComputedStyle(el).font),towerFont,'tower and boss HP use the exact same numeral typography');
-    assert.equal(await varo.locator('.griffin-shared-ward').textContent(),'群盾 '+GRIFFIN_SHARED_WARD_HP[1]+' / '+GRIFFIN_SHARED_WARD_HP[1]);
+    assert.equal(await varo.locator('.griffin-shared-ward').textContent(),'个人护盾 '+GRIFFIN_PERSONAL_WARD_HP[1]+' / '+GRIFFIN_PERSONAL_WARD_HP[1]);
     assert.doesNotMatch(await varo.innerText(),/第|轮|复盾|攻击窗口/);
     await settle();
     await page.screenshot({path:root+'/iris14-shield-open.png'});
@@ -485,11 +483,11 @@ try {
     assert.equal(field.still,true,'the reduced-motion signal is static');
     await page.screenshot({path:root+'/iris14-varo-recharge.png'});
     assert.doesNotMatch(await varo.innerText(),/第|轮|复盾|禁锢/,'warning remains outside the boss HUD');
-    const release=await page.evaluate(({ignition,scanAt,scanMs,hairline})=>{
+    const release=await page.evaluate(({ignition,scanAt,scanMs})=>{
         const q=griffinVisualProbe,gate=q.s._griffinGate;
         q.round();
         const stamp=performance.now(), sites=gate.towers.map(({tile})=>tile);
-        const edges=[hairline], violet=['#fff0ff'], blue=['#e4ffff'];
+        const edges=['#80dbff'], violet=['#fff0ff'], blue=['#e4ffff'];
         const rim=ms=>q.attackProfile(stamp,ms,null,edges,'wardGlass');
         return {
             lock:!!q.s._campaignInputLock,closed:gate.closed,charge:gate.recharge,
@@ -503,8 +501,9 @@ try {
             rim:[scanAt-32,scanAt+scanMs*.36,scanAt+scanMs*.71,scanAt+scanMs+37].map(rim),
             foundation:q.foundations(),
         };
-    },{ignition:[towerIgnition(0),towerIgnition(1)],scanAt:WARD_SCAN_START,scanMs:WARD_SCAN_MS,hairline:WARD_HAIRLINE});
+    },{ignition:[towerIgnition(0),towerIgnition(1)],scanAt:WARD_SCAN_START,scanMs:WARD_SCAN_MS});
     assert.ok(release.lock&&release.closed&&!release.charge,'the cast holds the Guard turn with the rule already active');
+    assert.equal(await page.evaluate(()=>griffinVisualProbe.s._griffinGate.personalWard.active),false,'restored city coverage ends the personal projector');
     assert.ok(release.focus>200,'Varo initiates the spell visibly: '+JSON.stringify(release));
     assert.ok(release.descents.every(([early,late])=>['violet','blue'].every(color=>
         (early[color].count>10||(early[color].count===0&&late[color].top===0&&late[color].count>10))
@@ -513,7 +512,7 @@ try {
     assert.ok(release.assembly.every(([early,late])=>early.count>0&&late.top<early.top-12),
         'tower housing grows from its fixed base toward the crystal: '+JSON.stringify(release.assembly));
     const [before,near,mid,full]=release.rim;
-    assert.ok(before.count===0&&near.count>0&&mid.count>near.count*1.24&&full.count>mid.count&&full.meanX>near.meanX+24,
+    assert.ok(before.count===0&&near.count>0&&mid.count>near.count*1.24&&full.coverage>mid.coverage*.8&&full.meanX>near.meanX+24,
         'first directional scan draws the true boundary from near to far instead of jumping to the full zone: '+JSON.stringify(release.rim));
     assert.equal(release.foundation,true,'phase change keeps exactly the still-blocked pads marked');
     await hudMode('closed');

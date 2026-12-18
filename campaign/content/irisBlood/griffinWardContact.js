@@ -1,6 +1,7 @@
 // A finite, world-space response to a confirmed absorption. No match RNG, timers,
 // full-board masks, per-frame geometry searches or new permanent icon layer.
 import { BOARD_RULES } from '../../../rules/constants.js';
+import { paintWardGlow } from './griffinGateArt.js';
 
 const H=BOARD_RULES.hexSize, TAU=Math.PI*2;
 const clamp=n=>Math.max(0,Math.min(1,n));
@@ -44,18 +45,6 @@ export function wardImpactContact(source,target,envelopes) {
     return best;
 }
 
-// Freeze a small exact polyline on each side of contact; illumination actually
-// turns the hex corners rather than painting an unrelated circle over the edge.
-function edgeWalk(hit,direction) {
-    const pts=[{x:hit.x,y:hit.y,d:0}],loop=hit.ward.loop;
-    let i=hit.index+(direction>0?1:0),d=0;
-    for(let n=0;n<=loop.length&&d<H*1.65;n++,i+=direction) {
-        const p=loop[(i+loop.length)%loop.length];
-        d+=distance(pts.at(-1),p);
-        if(d>pts.at(-1).d+.0001)pts.push({x:p.x,y:p.y,d});
-    }
-    return pts;
-}
 const splashes=[
     [-.31,-.12,0,.37],[.25,-.27,38,.31],[.36,.21,78,.39],[-.13,.31,104,.29]
 ];
@@ -70,7 +59,7 @@ export function makeWardImpact(source,target,envelopes,{air=false,at=0}={}) {
     const angle=sequence*TAU/32,sa=Math.sin(angle),ca=Math.cos(angle);
     return {at,x:source.x,y:source.y,tx:target.x,ty:target.y,angle:Math.atan2(edge.y-source.y,edge.x-source.x),
         length,travel,end:at+Math.max(travel+245,air?470:0),
-        width:Math.min(13,6+length*.038),ward:edge.ward,sides:[edgeWalk(edge,-1),edgeWalk(edge,1)],
+        width:Math.min(13,6+length*.038),edge,
         drops:air?splashes.map(([x,y,delay,size])=>({x:target.x+H*(x*ca-y*sa),y:target.y+H*(x*sa+y*ca),
             delay,reach:H*size})):null,source,target};
 }
@@ -100,32 +89,33 @@ function transfer(c,v,ms) {
     c.restore();
 }
 
-function traceSide(c,side,limit) {
-    c.moveTo(side[0].x,side[0].y);
-    for(let i=1;i<side.length;i++){
-        const a=side[i-1],b=side[i];
-        if(b.d<limit){c.lineTo(b.x,b.y);continue;}
-        const p=clamp((limit-a.d)/(b.d-a.d));
-        c.lineTo(a.x+(b.x-a.x)*p,a.y+(b.y-a.y)*p);
-        break;
-    }
-}
 function rim(c,v,ms,quiet){
     const time=ms-(quiet?0:v.travel-20);
     if(time<0||time>245)return;
     const level=(quiet?.63:1)*clamp((time+4)/28)*(1-clamp((time-55)/190))**1.55;
-    const limit=quiet?H*.64:H*(.14+1.44*out(time/158));
-    c.save();c.globalAlpha*=level;c.lineCap='round';c.lineJoin='round';
-    if(v.ward.path)c.clip(v.ward.path);
-    else {
-        const [first,...points]=v.ward.loop;
-        c.beginPath();c.moveTo(first.x,first.y);
-        for(const p of points)c.lineTo(p.x,p.y);
-        c.closePath();c.clip();
+    if(level<=0)return;
+    const reach=H*1.8;
+    if(!v.contactCanvas) {
+        const dim=Math.ceil(reach*2);
+        const surface=typeof OffscreenCanvas==='function'?new OffscreenCanvas(dim,dim):document.createElement('canvas');
+        surface.width=surface.height=dim;
+        v.contactCanvas=surface.getContext('2d');
     }
-    c.beginPath();for(const side of v.sides)traceSide(c,side,limit);
-    paint(c,'#49acff21',16);paint(c,'#87e6ff62',7);paint(c,'#c4f4ffb0',3);paint(c,'#efffffee',1.65);
-    c.restore();
+    const b=v.contactCanvas;
+    if(!b)return;
+    const {x,y,ward}=v.edge,left=x-reach,top=y-reach;
+    const r=quiet?H*.65:H*(.17+1.56*out(time/158));
+    b.resetTransform();b.clearRect(0,0,b.canvas.width,b.canvas.height);
+    b.save();b.translate(-left,-top);
+    const glow=b.createRadialGradient(x,y,0,x,y,r);
+    glow.addColorStop(0,'#ffffffff');glow.addColorStop(.52,'#ffffffbb');glow.addColorStop(1,'#ffffff00');
+    b.fillStyle=glow;b.fillRect(x-r,y-r,2*r,2*r);
+    b.globalCompositeOperation='source-in';paintWardGlow(b,ward);
+    b.restore();
+    // The arriving signal illuminates the SAME soft band, not a temporary
+    // white stroke superimposed on its contour.
+    c.save();c.globalCompositeOperation='screen';c.globalAlpha*=level;
+    c.drawImage(b.canvas,left,top);c.restore();
 }
 // Direct aircraft contact makes several small displaced surface disturbances,
 // not one explosion over the entire victim. Airborne glints fall back into the

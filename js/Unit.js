@@ -876,7 +876,7 @@ export class Unit {
 
     calculateDamage(targetUnit, textDelayMs = 0, options = {}) {
         if (campaignBlocksAttack(_gameState, targetUnit?.tile, targetUnit)) {
-            return presentCampaignWardBlock(_gameState, targetUnit.tile, textDelayMs);
+            return presentCampaignWardBlock(_gameState, targetUnit.tile, textDelayMs,{air:this.type==='carrier'?'strafe':false});
         }
         if (targetUnit?.rollDodge?.(_gameState)) {
             return targetUnit._triggerDodge(_gameState, textDelayMs, {durationMs:options.dodgeDurationMs});
@@ -1113,7 +1113,7 @@ export class Unit {
         if (campaignProtected(_gameState,this.tile,this)) {
             if (dmg > 0 && campaignBlocksAttack(_gameState,this.tile,this)) {
                 const delayMs = Math.max(impactDelayMs || 0,(this._deferImpactFxUntil || 0) - performance.now());
-                presentCampaignWardBlock(_gameState,this.tile,delayMs);
+                presentCampaignWardBlock(_gameState,this.tile,delayMs,{air:opts.wardAir||(source==='air'?'bomb':attacker?.type==='carrier'?'strafe':false)});
             }
             return false;
         }

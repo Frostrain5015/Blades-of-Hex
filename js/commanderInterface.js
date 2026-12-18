@@ -254,8 +254,7 @@ export function getCommanderAuraDefenseBonus(unit) {
   if (!unit.tile) return 0;
   const igCmd = getCommander('ironGuard');
   if (!igCmd || !igCmd.getAuraDefenseBonus) return 0;
-  // A scripted shared ward may power the defence aura without creating
-  // a second personal shield pool or invoking native adjacent absorption.
+  // Varo’s scenario ward uses the same defense aura without duplicating the shield pool.
   const shielded = (u) => u._shield > 0 || u._campaignWardAura?.hp > 0;
   // 铁卫自身也受灵光保护
   if (unit.commander === 'ironGuard' && _commanderEnabled(unit) && shielded(unit)) {

@@ -55,11 +55,36 @@ export function paintGriffinArtwork(c,art,x=0,y=0) {
 const scanX=.94,scanY=Math.sqrt(1-scanX*scanX);
 export const wardScanCoordinate=({x,y})=>scanX*x+scanY*y;
 const wardGradients=new WeakMap();
-export const WARD_HAIRLINE='#b8e9f9ad';
+const WARD_GLOW_REACH=20,WARD_GLOW_DENSITY=2;
+const glowLut=new Uint8Array(257*4);
+for(let i=0;i<=256;i++){
+    const d=i/256*WARD_GLOW_REACH;
+    // A bright blue ridge just INSIDE the tessellated perimeter. Its two
+    // soft shoulders, instead of a white core, leave no drawn border.
+    const inside=ease(Math.min(1,d/5.3));
+    const crest=Math.exp(-((d-4.6)**2)/23);
+    const bloom=Math.exp(-((d-7.4)**2)/67)*(1-ease(Math.max(0,(d-13)/7)));
+    glowLut.set([Math.round(63+65*crest),Math.round(155+67*crest),255,
+        Math.round(226*inside*(.66*crest+.27*bloom))],i*4);
+}
 
 export function buildGateEnvelope(tiles) {
     if (!tiles.length) return [];
     const contours=buildHexRegionContours(tiles.map(tile=>({q:tile.q,r:tile.r,center:tile})),H);
+    return makeGateEnvelopes(contours);
+}
+
+// The original Iron Guard silhouette is a regular point-up hex, not a
+// union of terrain cells. Three circumradii enclose the seven hex cells.
+export function buildVaroWardEnvelope(tile) {
+    const loop=Array.from({length:6},(_,i)=>{
+        const theta=(-.5+i/3)*Math.PI;
+        return {x:tile.x+3*H*Math.cos(theta),y:tile.y+3*H*Math.sin(theta)};
+    });
+    return makeGateEnvelopes([loop]);
+}
+
+function makeGateEnvelopes(contours) {
     return contours.filter(loop=>loop.length>2).map(loop=>{
         const xs=loop.map(p=>p.x), ys=loop.map(p=>p.y);
         const left=Math.min(...xs),right=Math.max(...xs), top=Math.min(...ys),bottom=Math.max(...ys);
@@ -158,21 +183,51 @@ function wardBed(c,region) {
     else {traceRegion(c,region);c.fill();}
 }
 
-function wardEdge(c,region) {
-    const {path}=region;
-    c.save();
-    if(path)c.clip(path);
-    else {traceRegion(c,region);c.clip();}
-    // Feathered refraction deposits more light near the edge; clip the entire
-    // stack to the shield so undisturbed neighbouring pieces are never tinted.
-    // Once formed this is rasterized once per shape, not a live blur per frame.
-    stroke(c,'#5baff607',29,path);
-    stroke(c,'#5baff60b',21,path);
-    stroke(c,'#68bcff10',14,path);
-    stroke(c,'#7cccf917',8,path);
-    stroke(c,'#9edff847',3.9,path);
-    stroke(c,WARD_HAIRLINE,1.85,path);
-    c.restore();
+function makeWardGlow(region) {
+    const {left,right,top,bottom,loop,path}=region;
+    const ox=Math.floor(left),oy=Math.floor(top),scale=WARD_GLOW_DENSITY;
+    const w=(Math.ceil(right)-ox)*scale,h=(Math.ceil(bottom)-oy)*scale;
+    if(!(w>0&&h>0))return null;
+    let surface;
+    if(typeof OffscreenCanvas==='function')surface=new OffscreenCanvas(w,h);
+    else if(typeof document!=='undefined') {
+        surface=document.createElement('canvas');surface.width=w;surface.height=h;
+    }
+    const c=surface?.getContext('2d');
+    if(!c)return null;
+    // Bake a distance field only in a narrow box around each real hex edge.
+    // Nearest-edge falloff means concave corners never stack/double-brighten.
+    const radius=WARD_GLOW_REACH*scale,cutoff=radius*radius;
+    const distances=new Float32Array(w*h);
+    for(let i=0;i<loop.length;i++){
+        const a=loop[i],b=loop[(i+1)%loop.length],ax=(a.x-ox)*scale,ay=(a.y-oy)*scale;
+        const bx=(b.x-ox)*scale,by=(b.y-oy)*scale,dx=bx-ax,dy=by-ay,denom=dx*dx+dy*dy;
+        const x0=Math.max(0,Math.floor(Math.min(ax,bx)-radius)),x1=Math.min(w,Math.ceil(Math.max(ax,bx)+radius));
+        const y0=Math.max(0,Math.floor(Math.min(ay,by)-radius)),y1=Math.min(h,Math.ceil(Math.max(ay,by)+radius));
+        for(let y=y0;y<y1;y++){
+            const py=y+.5-ay,row=y*w;
+            for(let x=x0;x<x1;x++){
+                const px=x+.5-ax,t=Math.min(1,Math.max(0,(px*dx+py*dy)/denom));
+                const rx=px-t*dx,ry=py-t*dy,d2=rx*rx+ry*ry;
+                if(d2>=cutoff)continue;
+                const at=row+x,weight=cutoff-d2;
+                if(weight>distances[at])distances[at]=weight;
+            }
+        }
+    }
+    const image=c.createImageData(w,h),rgba=image.data;
+    for(let i=0;i<distances.length;i++){
+        if(!distances[i])continue;
+        const index=4*Math.round(256*Math.sqrt(cutoff-distances[i])/radius),pixel=i*4;
+        rgba[pixel]=glowLut[index];rgba[pixel+1]=glowLut[index+1];rgba[pixel+2]=glowLut[index+2];rgba[pixel+3]=glowLut[index+3];
+    }
+    c.putImageData(image,0,0);
+    // Keep refraction on the shielded side. No outline or glow bleeding onto
+    // the neighbours; the body glass remains its own much lighter layer.
+    c.setTransform(scale,0,0,scale,-ox*scale,-oy*scale);
+    c.globalCompositeOperation='destination-in';c.fillStyle='#fff';
+    if(path)c.fill(path);else {traceRegion(c,region);c.fill();}
+    return {bitmap:surface.transferToImageBitmap?.()??surface,x:ox,y:oy,width:w/scale,height:h/scale};
 }
 
 // Clip only the tiny padded bounds of the current ward, rather than asking
@@ -199,14 +254,17 @@ const stillWardArt=new WeakMap();
 function getWardLayers(region) {
     if(stillWardArt.has(region))return stillWardArt.get(region);
     const {left,right,top,bottom}=region;
-    // Blit one compact 2x tile at every zoom. A close camera never falls
-    // back to paying for six clipped vector strokes per frame.
+    // Both surfaces are compact immutable bitmaps, shared across frames and zoom.
     const raster=paint=>makeGriffinArtwork(left-4,top-4,right+4,bottom+4,c=>{
         c.lineJoin='round';paint(c,region);
     });
-    const layers={bed:raster(wardBed),edge:raster(wardEdge)};
+    const layers={bed:raster(wardBed),glow:makeWardGlow(region)};
     stillWardArt.set(region,layers);
     return layers;
+}
+
+export function paintWardGlow(c,region) {
+    return paintGriffinArtwork(c,getWardLayers(region).glow);
 }
 
 // During the first scan, varying clipped paths can force a full-viewport
@@ -281,7 +339,7 @@ function drawShieldFootprintDirect(c,envelopes,strength,formation,{quiet,now,sta
             } else clipWardFront(c,region,front);
         }
         c.globalAlpha*=strength;
-        const art=formation>=.08 ? getWardLayers(region) : null;
+        const art=getWardLayers(region);
         if(!paintGriffinArtwork(c,art?.bed))wardBed(c,region);
         if(band&&bandAlpha>0) {
             c.save();c.globalAlpha*=bandAlpha;c.fillStyle=band;
@@ -307,7 +365,7 @@ function drawShieldFootprintDirect(c,envelopes,strength,formation,{quiet,now,sta
             }
             c.restore();
         }
-        if(!paintGriffinArtwork(c,art?.edge))wardEdge(c,region);
+        paintGriffinArtwork(c,art.glow);
         c.restore();
     }
     c.restore();

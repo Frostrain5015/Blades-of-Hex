@@ -22,55 +22,84 @@ try {
         const {damageCityWithFeedback}=await import(resource('/js/cityDamageFeedback.js'));
         const {executeAirCommand}=await import(resource('/js/gameLogic.js'));
         const {hexDistance}=await import(resource('/rules/hex.js'));
+        const {buildVaroWardEnvelope}=await import(resource('/campaign/content/irisBlood/griffinGateArt.js'));
+        const [shape]=buildVaroWardEnvelope(boss.tile);
+        const sides=shape.loop.map((p,i)=>Math.hypot(p.x-shape.loop[(i+1)%6].x,p.y-shape.loop[(i+1)%6].y));
+        if(sides.length!==6||Math.max(...sides)-Math.min(...sides)>1e-6)throw Error('Personal ward is not a regular hexagon');
         window.varoHealth={gate,s,damageCityWithFeedback,executeAirCommand,hexDistance,closeShield:()=>withCampaignCombatAction(s,'attack',()=>{
             const attacker=s.tiles.find(t=>t.unit?.id==='marcus').unit;
             for (const tower of gate.towers) damageCampaignStructure(s,tower.tile,tower.hp,{attacker});
         })};
-        return [boss.hp,boss.maxHp,boss.displayHp,boss.activeShield,boss.tile===gate.sites.outwork,
-            gate.sharedWard.hp,gate.sharedWard.maxHp];
+        return [boss.hp,boss.maxHp,boss.activeShield,boss.tile===gate.sites.outwork,
+            gate.personalWard.active,gate.personalWard.hp];
     });
-    assert.deepEqual(first,[280,280,280,0,true,200,200]);
-    assert.equal(await page.locator('#griffinShieldHud .griffin-shared-ward').textContent(),'群盾 200 / 200');
-    const absorbed=await page.evaluate(()=>{
-        const {gate,s,damageCityWithFeedback}=varoHealth;
-        const {boss,sites}=gate;
-        const unitHit={},cityHit={},before=sites.outwork.hp;
-        boss.applyDamage(75,{source:'ranged',sourceCampKey:'crown',damageResult:unitHit});
-        const mid=gate.sharedWard.hp;
-        damageCityWithFeedback(sites.outwork,150,s,{sourceCampKey:'crown',damageResult:cityHit});
-        return [boss.hp,unitHit.wardAbsorbed,mid,cityHit.wardAbsorbed,cityHit.amount,
-            before-sites.outwork.hp,gate.sharedWard.hp];
+    assert.deepEqual(first,[280,280,0,true,false,0]);
+    assert.equal(await page.locator('#griffinShieldHud .griffin-shared-ward').isVisible(),false);
+    const blocked=await page.evaluate(()=>{
+        const {gate,s,damageCityWithFeedback,executeAirCommand,hexDistance}=varoHealth;
+        const {boss,sites}=gate,before=sites.outwork.hp;
+        const hit={};
+        boss.applyDamage(999,{source:'ranged',sourceCampKey:'crown',damageResult:hit});
+        damageCityWithFeedback(sites.outwork,999,s,{sourceCampKey:'crown'});
+        const launcher=s.tiles.find(tile=>tile.playable!==false&&!tile.renderOnly&&!tile.unit
+            &&!tile._campaignReservedForTower&&tile.surface==='land'&&hexDistance(tile,boss.tile)<=3);
+        launcher.camp=s.currentCamp=s.factions.crown;
+        Object.assign(launcher,{isCity:true,isUrban:true,maxHp:250,hp:250,installation:{type:'airfield',status:'ready'}});
+        s.playerGold.crown=999;
+        window.varoHealth.launcher=launcher;
+        const fired=executeAirCommand('strafe',launcher,boss.tile);
+        return [boss.hp,before-sites.outwork.hp,hit.amount,gate.personalWard.active,fired];
     });
-    assert.deepEqual(absorbed,[280,75,125,125,25,25,0],'units and cities spend one shared pool and overflow reaches HP');
+    assert.deepEqual(blocked,[280,0,0,false,true],'powered district blocks ordinary and air damage without a finite balance');
+    await page.waitForFunction(()=>!varoHealth.s._campaignSequence&&!varoHealth.s._campaignInputLock);
     await page.evaluate(()=>varoHealth.closeShield());
     for(const cut of ['wounded','passage','soldier','cover']) {
         await page.locator('.iris-theatre[data-cut="'+cut+'"] .next').click();
     }
     await page.waitForFunction(()=>!varoHealth.s._campaignSequence&&!varoHealth.s._campaignInputLock);
-    await page.evaluate(()=>varoHealth.gate.boss.applyDamage(280,{source:'true',sourceCampKey:'crown'}));
+    const firstPersonal=await page.evaluate(async()=>{
+        const {gate,s,hexDistance,damageCityWithFeedback}=varoHealth;
+        const {boss,sites}=gate,ward=gate.personalWard;
+        const near=s.tiles.find(t=>t.unit?.camp===s.factions.guard&&t.unit!==boss
+            &&hexDistance(t,boss.tile)===1&&!s._campaignCombat.protects(t,t.unit))?.unit;
+        if(!near)throw Error('No nearby guard fixture');
+        const far=s.tiles.find(t=>t.unit?.camp===s.factions.guard&&hexDistance(t,boss.tile)>1
+            &&!s._campaignCombat.protects(t,t.unit))?.unit;
+        if(!far)throw Error('No distant guard fixture');
+        const before=sites.outwork.hp, farBefore=far.hp, nearBefore=near.hp;
+        const initial=[ward.active,ward.hp,ward.maxHp];
+        damageCityWithFeedback(sites.outwork,15,s,{sourceCampKey:'crown'});
+        far.applyDamage(5,{source:'ranged',sourceCampKey:'crown',skipIrisBloodline:true});
+        near.applyDamage(15,{source:'ranged',sourceCampKey:'crown',skipIrisBloodline:true});
+        boss.applyDamage(200,{source:'ranged',sourceCampKey:'crown',skipIrisBloodline:true});
+        return [initial,before-sites.outwork.hp,farBefore-far.hp,nearBefore-near.hp,boss.hp,ward.hp];
+    });
+    assert.deepEqual(firstPersonal,[[true,200,200],15,5,0,265,0],'finite shield protects one-hex allies, not the district or distant troops; excess goes to HP');
+    await page.evaluate(async()=>{
+        const {gate,s}=varoHealth;
+        gate.boss.applyDamage(265,{source:'ranged',sourceCampKey:'crown',skipIrisBloodline:true});
+    });
     await page.waitForFunction(()=>varoHealth.gate.varoRetreated&&!varoHealth.gate.varoRetreating);
-    const second=await page.evaluate(()=>{
-        const {boss,sites}=varoHealth.gate;
-        const ward=varoHealth.gate.sharedWard;
-        return [boss.hp,boss.maxHp,boss.displayHp,boss.activeShield,boss.tile===sites.barracks,ward.hp,ward.maxHp];
+    const landed=await page.evaluate(()=>{
+        const {boss,sites,personalWard}=varoHealth.gate;
+        return [boss.hp,boss.maxHp,boss.tile===sites.barracks,personalWard.active];
     });
-    assert.deepEqual(second,[280,280,280,0,true,300,300]);
-    await page.waitForFunction(()=>document.querySelector('#griffinBossHud .griffin-shared-ward')?.textContent==='群盾 300 / 300');
-    const air=await page.evaluate(()=>{
-        const {gate,s,executeAirCommand,hexDistance}=varoHealth;
-        const {boss}=gate;
-        const launcher=s.tiles.find(tile=>tile.playable!==false && !tile.renderOnly && !tile.unit && !tile._campaignReservedForTower
-            && tile.surface==='land' && hexDistance(tile,boss.tile)<=3);
-        launcher.camp=s.currentCamp=s.factions.crown;
-        Object.assign(launcher,{isCity:true,isUrban:true,maxHp:250,hp:250,installation:{type:'airfield',status:'ready'}});
-        s.playerGold.crown=999;
-        const fired=executeAirCommand('strafe',launcher,boss.tile);
-        return [fired,boss.hp,gate.sharedWard.hp];
+    assert.deepEqual(landed,[280,280,true,false],'while the protected barracks still stand, retreat does not create a second stacked shield');
+    await page.evaluate(async()=>{
+        const mod=path=>import(performance.getEntriesByType('resource').findLast(({name})=>new URL(name).pathname===path)?.name||path);
+        const {updateDistrictColor}=await mod('/js/gameLogic.js');
+        updateDistrictColor(varoHealth.gate.sites.outwork,varoHealth.s.factions.crown);
     });
-    assert.deepEqual(air.slice(0,2),[true,280]);
-    assert.ok(air[2]<300 && air[2]>0,'native air sorties consume finite ward HP instead of being intercepted for free');
+    for(const cut of ['amnesty','retreat','plea','stand']) {
+        await page.locator('.iris-theatre[data-cut="'+cut+'"] .next').click();
+    }
+    await page.waitForFunction(()=>!varoHealth.s._campaignSequence&&!varoHealth.s._campaignInputLock);
+    const second=await page.evaluate(()=>{const {boss,personalWard}=varoHealth.gate;
+        return [boss.hp,personalWard.active,personalWard.hp,personalWard.maxHp];});
+    assert.deepEqual(second,[280,true,300,300]);
+    await page.waitForFunction(()=>document.querySelector('#griffinBossHud .griffin-shared-ward')?.textContent==='个人护盾 300 / 300');
     assert.deepEqual(errors,[]);
-    console.log('Stage 14 native Varo: 280/280 HP, 200/300 group ward, shared unit/city absorption with overflow, native air strafe.');
+    console.log('Stage 14 native Varo: 280/280 HP, tower-powered infinite city wards and 200/300 adjacent personal ward with no stacking.');
 } finally {
     await browser.close();
     await vite?.close();

@@ -22,16 +22,17 @@ export function mountGriffinGateHud(state,towers,boss) {
     const shared=document.createElement('span');
     shared.className='griffin-shared-ward';
     shared.setAttribute('role','meter');
-    shared.setAttribute('aria-label','群体护盾');
+    shared.setAttribute('aria-label','瓦罗个人护盾');
     shared.setAttribute('aria-valuemin','0');
     let shownWard='';
     function syncWard() {
-        const ward=state._griffinGate?.sharedWard;
-        if(!ward)return;
+        const ward=state._griffinGate?.personalWard;
+        shared.hidden=!ward?.active;
+        if(!ward?.active)return;
         const key=ward.hp+' / '+ward.maxHp;
         if(key===shownWard)return;
         shownWard=key;
-        shared.textContent='群盾 '+key;
+        shared.textContent='个人护盾 '+key;
         shared.setAttribute('aria-valuenow',String(ward.hp));
         shared.setAttribute('aria-valuemax',String(ward.maxHp));
         shared.dataset.empty=String(ward.hp===0);

@@ -26,7 +26,7 @@ import { CAMPAIGN_RESULT_BOARD_HOLD_MS } from '../../runtime/resultTiming.js';
 import { createGriffinGarrison, createNorthRaidTactics, nextGuardStep, nextPetraStep, nextTowerEscortStep } from './griffinGarrison.js';
 import { executeGriffinGuardAir, launchGriffinReprisal, planGriffinGuardAir } from './griffinAir.js';
 import {
-    GRIFFIN_VARO_PHASE_HP, GRIFFIN_REQUIRED, GRIFFIN_ROUTE_VARIABLE, createGriffinSharedWard,
+    GRIFFIN_VARO_PHASE_HP, GRIFFIN_REQUIRED, GRIFFIN_ROUTE_VARIABLE, createGriffinVaroWard,
     createGriffinClock, chooseGriffinTowerSites, griffinTowerMatchesPhase, canAdvanceGriffin, isGriffinRoute, persistedGriffinRoute
 } from './griffinGateRules.js';
 import { createGriffinGateFx } from './griffinGateFx.js';
@@ -70,7 +70,7 @@ function recallVaro(state,boss,destination) {
 export function createGriffinGateFlow(state,api) {
     const sequence=createSequence(state), {signal}=sequence;
     let stage,clock,ward,camera,fx,stopRoyal,unbind,active=false,failed=false,closing=false,visible=false;
-    let pendingWardFadeAt=-Infinity;
+    let pendingWardFadeAt=-Infinity, personalLife=0;
     let bossDefeated=false,varoHeard=false,queuedCheck=false,reprisalRound=null,defeatScene;
     const fallenLeaders=new Map();
     const anchors=new Map();
@@ -161,10 +161,11 @@ export function createGriffinGateFlow(state,api) {
     function sync(reveal) {
         reconcileTowerReservations();
         Object.assign(stage,clock.view);
-        const charged=ward.view.hp>0 || now()<pendingWardFadeAt;
-        const coverOuter=charged&&outerWard()?outerTiles:[];
-        const coverBarracks=charged&&barracksWard()?barracksTiles:[];
-        const varoWardTiles=charged&&stage.varoRetreated&&bossAlive()?varoWardHexes():[];
+        const coverOuter=outerWard()?outerTiles:[];
+        const coverBarracks=barracksWard()?barracksTiles:[];
+        syncPersonalWard();
+        const personalVisible=ward.view.active&&(ward.view.hp>0||now()<pendingWardFadeAt);
+        const varoWardTiles=personalVisible?[stage.boss.tile]:[];
         const targetCity=stage.outerBroken?stage.sites.barracks:stage.sites.outwork;
         const feedTiles=targetCity.camp===guard()?(stage.outerBroken?barracksTiles:outerTiles):[];
         if(bossAlive())stage.boss._campaignCanMove=varoMayRoam();
@@ -174,7 +175,7 @@ export function createGriffinGateFlow(state,api) {
             } else forgetTower(tower);
         }
         if (fx && visible) {
-            const coveredTiles=[...new Set([...coverOuter,...coverBarracks,...varoWardTiles])];
+            const coveredTiles=[...new Set([...coverOuter,...coverBarracks])];
             fx.update({...clock.view,coverOuter,coverBarracks,feedTiles,coveredTiles,varoWardTiles,
                 outerBroken:stage.outerBroken,recharge:stage.recharge&&bossAlive(),
                 towerLayoutVersion:stage.towerLayoutVersion,reveal});
@@ -193,37 +194,66 @@ export function createGriffinGateFlow(state,api) {
         if (barracksSet.has(tile) && barracksWard()) return stage.sites.barracks;
         return null;
     }
-    function varoWardHexes() {
-        const at=stage.boss.tile;
-        if(!at)return [];
-        return [at,...HEX_NEIGHBORS.map(([dq,dr])=>state.tileMap.get((at.q+dq)+','+(at.r+dr)))]
-            .filter(t=>t&&t.playable!==false&&t.renderOnly!==true);
+    function protects(tile,unit=null) {
+        if (!airWardAt(tile)) return false;
+        return unit ? unit.camp===guard() : tile.camp===guard()
+            || tile.installation?.campKey===guard().id || tile.fieldFortification?.campKey===guard().id;
     }
-    function wardZone(tile,unit) {
-        if(!tile || !fighting() || !ward.view.hp || !bossAlive() || (unit?.camp || tile.camp)!==guard())return null;
-        if(stage.varoRetreated&&varoWardHexes().includes(tile))return 'varo';
+    function syncPersonalWard() {
+        const boss=stage.boss;
+        const open=bossAlive()&&!stage.varoRetreating&&!clock.view.closed&&!airWardAt(boss.tile);
+        const life=stage.varoRetreated?2:1;
+        if(open && (!ward.view.active || life!==personalLife)) {
+            personalLife=life;
+            ward.open(life);
+            pendingWardFadeAt=-Infinity;
+            if(visible) {
+                const {x,y,q,r}=boss.tile;
+                enqueueResultFloatText({result:'shield',before:0,after:ward.view.hp,x,y,q,r},{gs:state});
+            }
+        } else if(!open&&ward.view.active) {
+            if(visible&&bossAlive()&&ward.view.hp>0&&!stage.varoRetreating) {
+                const {x,y,q,r}=boss.tile;
+                enqueueResultFloatText({result:'shield',before:ward.view.hp,after:0,expired:true,x,y,q,r},{gs:state});
+            }
+            ward.close();
+            pendingWardFadeAt=-Infinity;
+        }
+        const skills=COMMANDER_CONFIG.ironGuard.definition.skills;
+        const base=skills.find(skill=>skill.name==='守护');
+        if(ward.view.active&&ward.view.hp>0&&base) {
+            if(boss._campaignWardAura!==ward.view) {
+                boss._campaignWardAura=ward.view;
+                boss._campaignBossPassives=[{...base,shieldMax:ward.view.maxHp,
+                    desc:'能量塔护盾失效后，瓦罗建立 '+ward.view.maxHp+' 点个人护盾，为自身及周边一格友军吸收伤害。'}];
+            }
+        } else if(boss._campaignWardAura) {
+            delete boss._campaignWardAura;
+            boss._campaignBossPassives=[];
+        }
+    }
+    const personalCovers=(tile,unit)=>ward.view.active&&ward.view.hp>0&&bossAlive()&&!stage.varoRetreating&&unit?.camp===guard()
+        && unit.tile===tile&&hexDistance(tile,stage.boss.tile)<=1;
+    const wardZone=(tile,unit)=>protects(tile,unit)
+        ?(airWardAt(tile)===stage.sites.outwork?'outer':'barracks')
+        :personalCovers(tile,unit)?'varo':null;
+    function presentWardBlock(tile,{air=false,delayMs=0}={}) {
         const city=airWardAt(tile);
-        return city===stage.sites.outwork?'outer':city===stage.sites.barracks?'barracks':null;
+        if(!city||!visible)return;
+        fx?.shieldImpact?.({source:city,target:tile,zone:city===stage.sites.outwork?'outer':'barracks',air,at:now()+delayMs});
     }
-    const protects=(tile,unit=null)=>!!wardZone(tile,unit);
     function absorbWard(tile,unit,damage,{attacker,sourceCampKey,air=false,delayMs=0}={}) {
         const sourceCamp=sourceCampKey || attacker?.camp?.id;
-        // Untargeted scripted HP writes (/kill, life transitions) are not hits.
-        if(!sourceCamp || isFriendly(state,sourceCamp,guard()))return 0;
-        const zone=wardZone(tile,unit);
-        if(!zone)return 0;
+        // Only units in the one-hex personal aura can spend Varo’s pool. Cities never do.
+        if(!personalCovers(tile,unit) || protects(tile,unit)
+            || !fighting() || !sourceCamp || isFriendly(state,sourceCamp,guard()))return 0;
         const {before,after,absorbed}=ward.absorb(damage);
         if(!absorbed)return 0;
-        const origin=stage.varoRetreated?stage.boss.tile:stage.sites.outwork;
-        const {x,y,q,r}=tile;
-        const at=now()+delayMs;
-        fx?.shieldImpact?.({source:origin,target:tile,zone,air,at});
+        const {x,y,q,r}=tile,at=now()+delayMs;
+        fx?.shieldImpact?.({source:stage.boss.tile,target:tile,zone:'varo',air,at});
         enqueueResultFloatText({result:'shield',before,after,x,y,q,r,
             delayMs,shieldImpact:true,timeLeft:1000},{gs:state});
         if(after===0) {
-            releaseWardCaptives();
-            // Rules spend charge immediately; the glass remains until the
-            // actual projectile contact, then follows its normal fade.
             pendingWardFadeAt=at;
             if(delayMs>0)void delay(delayMs,signal).then(()=>{
                 if(!fighting() || pendingWardFadeAt!==at)return;
@@ -325,13 +355,6 @@ export function createGriffinGateFlow(state,api) {
             delete boss._campaignRefilling;
             if(arrived) {
                 boss.hp=boss.displayHp=boss.maxHp=GRIFFIN_VARO_PHASE_HP[1];
-                pendingWardFadeAt=-Infinity;
-                ward.repair(true);
-                boss._campaignWardAura=ward.view;
-                boss._campaignBossPassives=COMMANDER_CONFIG.ironGuard.definition.skills
-                    .filter(skill=>skill.name==='守护')
-                    .map(skill=>({...skill,shieldMax:ward.view.maxHp,
-                        desc:`瓦罗与相邻友军共用 ${ward.view.maxHp} 点群体护盾；群盾存在时守护灵光生效，超过剩余吸收量的伤害会穿透。`}));
                 logMessage(carryingCharge?'瓦罗退回近卫兵营，继续为护盾蓄力。':'瓦罗退回近卫兵营。');
             }
             sync();updateUI();
@@ -344,7 +367,7 @@ export function createGriffinGateFlow(state,api) {
     }
     function refreshGuardTowers({reprisal=false}={}) {
         const wasClosed=clock.view.closed;
-        const wasOuter=ward.view.hp>0&&outerWard(), wasBarracks=ward.view.hp>0&&barracksWard();
+        const wasOuter=outerWard(), wasBarracks=barracksWard();
         const partial=wasClosed && stage.towers.some(t=>t.hp<t.maxHp);
         const oneTowerDown=wasClosed && stage.towers.some(t=>t.hp===0);
         // In the inner phase a foundation that changed owners cannot be
@@ -357,16 +380,12 @@ export function createGriffinGateFlow(state,api) {
         clock.beginGuard({canReclose:!redraw||!!layout,reprisal,displaced});
         let freshlyReclosed=false;
         const arriving=layout&&clock.view.closed?useTowerLayout(layout):[];
-        if(layout&&clock.view.closed){
-            pendingWardFadeAt=-Infinity;
-            ward.repair(stage.varoRetreated);
-        }
         const arrival=showGuardReinforcements(arriving);
         // A cavalry recapture does not project an instant shield. Both
         // defensive zones reconnect only when the towers actually rebuild.
         if(layout&&clock.view.closed&&stage.outerRaidRecaptured&&stage.sites.outwork.camp===guard())
             stage.outerRejoined=true;
-        const outerRestored=ward.view.hp>0&&!wasOuter&&outerWard(), barracksRestored=ward.view.hp>0&&!wasBarracks&&barracksWard();
+        const outerRestored=!wasOuter&&outerWard(), barracksRestored=!wasBarracks&&barracksWard();
         if(outerRestored||barracksRestored) {
             logMessage(outerRestored&&barracksRestored?'双塔在新址重建，护盾同时覆盖外郭与兵营。'
                 :outerRestored?'双塔在新址重建，外郭护盾恢复。':'双塔在新址重建，兵营护盾恢复。');
@@ -724,8 +743,8 @@ export function createGriffinGateFlow(state,api) {
             const initialLayout=drawTowerLayout();
             if(initialLayout)useTowerLayout(initialLayout,{initial:true});
             clock=createGriffinClock(stage.towers);
-            ward=createGriffinSharedWard();
-            stage.sharedWard=ward.view;
+            ward=createGriffinVaroWard();
+            stage.personalWard=ward.view;
             if(!initialLayout) {
                 clock.leaveUnpowered();
                 logMessage('缺少可用的供能塔址，城防护盾无法建立。');
@@ -733,7 +752,8 @@ export function createGriffinGateFlow(state,api) {
             for(const unit of troops(guard())) if(unit.movementDomain!=='naval') anchors.set(unit.id,unit.tile);
             active=true;
             salvo=createPetraSalvo(state,{api,sequence,fighting,finishAction,round:()=>clock.view.round});
-            unbind=installCampaignCombat(state,{absorbWard,wardZone,canDamageStructure:canDamage,damageStructure:damageTower,
+            unbind=installCampaignCombat(state,{protects,showProtectedAttackBlock:true,presentWardBlock,airWardAt,
+                airWardSignature:()=>Number(outerWard())+2*Number(barracksWard()),absorbWard,wardZone,canDamageStructure:canDamage,damageStructure:damageTower,
                 skill:salvo,
                 queueStructureImpacts:steps=>sequence.run(async s=>{
                     const began=now();
@@ -784,7 +804,7 @@ export function createGriffinGateFlow(state,api) {
                 bossDefeated=stage.varoRetreated;
                 if(bossDefeated) {
                     pendingWardFadeAt=-Infinity;
-                    ward.view.hp=0;
+                    ward.close();
                     clock.leaveUnpowered();
                     for(const tower of stage.towers)tower.hp=0;
                     releaseWardCaptives();
@@ -795,7 +815,7 @@ export function createGriffinGateFlow(state,api) {
         },
         onUnitMoved({unit}={}) {
             if(!fighting())return;
-            if(unit===stage.boss&&stage.varoRetreated)sync();
+            if(unit===stage.boss)sync();
             winCheck();
         },
         onCityCaptured({cityTile,camp,attackerUnit}) {

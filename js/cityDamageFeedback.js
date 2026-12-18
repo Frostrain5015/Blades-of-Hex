@@ -1,6 +1,7 @@
-import { absorbCampaignWard } from '../rules/campaignCombat.js';
+import { absorbCampaignWard, campaignBlocksAttack, campaignProtected } from '../rules/campaignCombat.js';
 import { damageCityPool, getCityPoolTile } from '../rules/citySiege.js';
 import { enqueueResultFloatText } from './floatTexts.js';
+import { presentCampaignWardBlock } from './wardBlockPresentation.js';
 
 const DISABLED_BEAT_MS = 330;
 
@@ -10,6 +11,12 @@ export function damageCityWithFeedback(tile, amount, state, {delayMs=0, broadcas
     sourceCampKey=state.currentCamp?.id, air=false, damageResult} = {}) {
     const pool=getCityPoolTile(tile,state.tileMap);
     const before=Number(pool?.hp)||0;
+    if(before>0&&amount>0&&(campaignProtected(state,tile)||campaignProtected(state,pool))) {
+        if(damageResult)Object.assign(damageResult,{amount:0,wardAbsorbed:amount});
+        const hit=campaignBlocksAttack(state,tile)?tile:campaignBlocksAttack(state,pool)?pool:null;
+        if(hit)presentCampaignWardBlock(state,hit,delayMs,{air});
+        return before;
+    }
     const absorbed=before>0 ? absorbCampaignWard(state,tile,null,amount,{delayMs,sourceCampKey,air}) : 0;
     const remaining=Math.max(0,amount-absorbed);
     if(damageResult)Object.assign(damageResult,{amount:remaining,wardAbsorbed:absorbed});

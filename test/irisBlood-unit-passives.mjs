@@ -3,7 +3,7 @@ import { createServer } from 'vite';
 import { launchBrowser, skipGriffinPrologue } from './lib/helpers.mjs';
 import { UNIT_SPECIALIZATION_CONFIG } from '../rules/units.js';
 import { FRONTEND_TEXT } from '../rules/uiText.js';
-import { GRIFFIN_SHARED_WARD_HP } from '../campaign/content/irisBlood/griffinGateRules.js';
+import { GRIFFIN_PERSONAL_WARD_HP } from '../campaign/content/irisBlood/griffinGateRules.js';
 
 const vite=await createServer({mode:'iris14-review', cacheDir:'.tmp-iris/vite-unit-passives',
     server:{port:0,host:'127.0.0.1',hmr:false},logLevel:'error'});
@@ -124,19 +124,16 @@ try {
     });
     for(let i=0;i<4;i++)await step();
     await ready();
+    await inspect('varo');
+    assert.equal(await command.count(),1,'Varo gains the first personal shield only after the powered circuit opens');
+    assert.ok((await detail(command.first())).includes(GRIFFIN_PERSONAL_WARD_HP[0]+' 点个人护盾'));
     await page.evaluate(()=>gs._griffinGate.boss.applyDamage(2000,{source:'true'}));
-    await page.waitForFunction(()=>gs._griffinGate.varoRetreated);
+    await page.waitForFunction(()=>gs._griffinGate.varoRetreated&&!gs._griffinGate.varoRetreating);
     await ready();
     await inspect('varo');
-    assert.equal(await command.count(),1,'the ward replaces the obsolete personal shield and powers the aura');
-    const shield=await detail(command.first());
-    assert.ok(shield.includes(GRIFFIN_SHARED_WARD_HP[1]+' 点群体护盾'));
-    await page.evaluate(()=>{ gs._griffinGate.sharedWard.hp=0; });
-    await inspect('varo');
-    assert.equal(await command.count(),1,'depletion is not phase one');
-    assert.equal(await command.first().evaluate(el=>el.classList.contains('is-active')),false);
+    assert.equal(await command.count(),0,'the intact barracks shield prevents the personal shield from stacking');
     assert.deepEqual(errors,[]);
-    console.log('Varo shared ward passive, capacity and depletion passed.');
+    console.log('Varo personal ward passive follows the powered district.');
 } finally {
     await browser?.close();
     await vite.close();

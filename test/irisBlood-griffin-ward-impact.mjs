@@ -51,10 +51,10 @@ try {
         const {settings}=await mod('/js/settingsRuntime.js');
         const {getCityPoolTile}=await mod('/rules/citySiege.js');
         const {drawFxLayer}=await mod('/js/fxRegistry.js');
-        const {absorbCampaignWard}=await mod('/rules/campaignCombat.js');
+        const {presentCampaignWardBlock}=await mod('/js/wardBlockPresentation.js');
         const {wardImpactContact,makeWardImpact,makeWardImpactQueue}=await mod('/campaign/content/irisBlood/griffinWardContact.js');
         const {buildGateEnvelope}=await mod('/campaign/content/irisBlood/griffinGateArt.js');
-        const gate=s._griffinGate,src=gate.sites.outwork;
+        const gate=s._griffinGate,src=gate.sites.barracks;
         const area=s.tiles.filter(t=>getCityPoolTile(t,s.tileMap)===gate.sites.barracks);
         const target=area.find(t=>t.unit&&t!==gate.sites.barracks)||area[0];
         const envelope=buildGateEnvelope(area),edge=wardImpactContact(src,target,envelope);
@@ -73,19 +73,19 @@ try {
             }
             return {lit,x:sx/(alpha||1),y:sy/(alpha||1),points:[...new Set(points.map(([x,y])=>x.toFixed(1)+','+y.toFixed(1)))].length};
         }
-        const opts={sourceCampKey:'crown',delayMs:320};
+        const block=air=>presentCampaignWardBlock(s,target,320,{air}).wardBlocked;
         settings.performanceProfile='high';settings.reducedMotion=false;
         const first=performance.now()+320;
-        const before=gate.sharedWard.hp;
-        const used=absorbCampaignWard(s,target,target.unit,7,opts);
-        for(const t of [-20,30,90,195,310,520])shots.push(draw(first+t));
+        const before=gate.personalWard.hp;
+        const used=block(false);
+        for(const t of [-20,30,90,195,250,520])shots.push(draw(first+t));
         const at=performance.now()+320;
-        const air=absorbCampaignWard(s,target,target.unit,7,{...opts,air:'strafe'});
+        const air=block('strafe');
         const airShot=draw(at+152);
         draw(at+520);
         settings.reducedMotion=true;
         const final=performance.now()+320;
-        const last=absorbCampaignWard(s,target,target.unit,999,{...opts,air:'bomb'});
+        const last=block('bomb');
         const quiet=draw(final+82),expired=draw(final+535);
         const len=Math.hypot(edge.x-src.x,edge.y-src.y);
         const project=v=>((v.x-src.x)*(edge.x-src.x)+(v.y-src.y)*(edge.y-src.y))/(len*len);
@@ -95,14 +95,14 @@ try {
         for(let i=0;i<30;i++)q.push(self);
         let bounded=0;q.draw(c,65,false,()=>{bounded++;return false;});
         q.clear();q.draw(c,65,false,()=>{bounded++;return false;});
-        return {used,air,last,before,after:gate.sharedWard.hp,shots:shots.map(v=>[v.lit,Number(project(v).toFixed(2)),v.points]),
+        return {used,air,last,before,after:gate.personalWard.hp,shots:shots.map(v=>[v.lit,Number(project(v).toFixed(2)),v.points]),
             airPoints:airShot.points,quiet:quiet.points,expired:expired.lit,bounded};
     });
-    assert.equal(result.used,7);assert.equal(result.air,7);assert.equal(result.last,result.before-14);assert.equal(result.after,0);
+    assert.equal(result.used,true);assert.equal(result.air,true);assert.equal(result.last,true);assert.equal(result.before,0);assert.equal(result.after,0);
     const [delay,near,far,contact,fade,gone]=result.shots;
     assert.equal(delay[0],0);assert(near[0]>22);assert(far[1]>near[1]+.16);assert(contact[0]>10&&contact[1]>.81);
     assert(fade[0]>0);assert.equal(gone[0],0);assert.equal(near[2],0);
     assert.equal(result.airPoints,4);assert.equal(result.quiet,2);assert.equal(result.expired,0);assert.equal(result.bounded,12);
     assert.deepEqual(errors,[]);
-    console.log('Real Griffin Gate contact, native delayed/air/last absorption; directed pixels, distinct ripple sites and cleanup:',JSON.stringify(result));
+    console.log('Real Griffin Gate contact, delayed impermeable shield blocks and air contact; directed pixels, distinct ripple sites and cleanup:',JSON.stringify(result));
 }finally{await browser.close();await server?.close();}

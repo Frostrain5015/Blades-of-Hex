@@ -49,7 +49,7 @@ const out=await page.evaluate(async()=>{
  const profile=(api,region,c)=>{c.clearRect(0,0,300,270);
    api.drawShieldFootprint(c,region,1,1,{quiet:true,now:500,start:0,closed:true});
    const data=c.getImageData(0,0,300,270).data,alpha=(x,y)=>data[(y*300+x)*4+3];
-   return {center:alpha(135,y0),profile:[-17,-12,-8,-5,-3,-1,0,1,2,3,4,5].map(dx=>alpha(x0+dx,y0)),x0};
+   return {center:alpha(135,y0),profile:[-18,-15,-12,-9,-7,-6,-5,-4,-3,-2,-1,0,1,2,3,4,5].map(dx=>alpha(x0+dx,y0)),x0};
  };
  return {results,profiles:surfaces.map(({api,c,region})=>profile(api,region,c))};
 });
@@ -58,10 +58,10 @@ for(const q of out.results) {
     if(q.type==='tower')assert(q.heightDelta<=1&&q.mean<8&&q.large<.08,JSON.stringify(q));
 }
 const [shipping,newWard]=out.profiles;
-const [bed,soft,near,glow,lip,innerCore,hairline,...outside]=newWard.profile;
+const inner=newWard.profile.slice(0,12),peak=Math.max(...inner),peakAt=inner.indexOf(peak);
 assert(newWard.center<=shipping.center*.6&&newWard.center>4,JSON.stringify(out.profiles));
-assert(bed<soft&&soft<near&&near<glow&&glow<lip&&lip<innerCore&&innerCore<=hairline,JSON.stringify(newWard));
-assert(hairline>85&&outside.every(a=>a===0),JSON.stringify(newWard));
-assert(newWard.profile.filter(a=>a>120).length<shipping.profile.filter(a=>a>120).length,JSON.stringify(out.profiles));
-console.log('Six unchanged tower frames; six clipped ward reveals. Lighter bed and narrow inward reflection:',JSON.stringify(out.profiles));
+assert(peak>=125&&peakAt>=4&&peakAt<=8&&inner.filter(a=>a>=peak*.73).length>=4,JSON.stringify(newWard));
+assert(inner[0]<inner[2]&&inner[2]<inner[4]&&inner[10]<inner[8]&&inner[11]<peak*.32,JSON.stringify(newWard));
+assert(newWard.profile.slice(12).every(a=>a===0),JSON.stringify(newWard));
+console.log('Six unchanged tower frames; six clipped ward reveals. Lighter bed and soft internal halo:',JSON.stringify(out.profiles));
 }finally{await browser?.close();server.close();}
