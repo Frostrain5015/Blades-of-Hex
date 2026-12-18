@@ -1,40 +1,58 @@
 import assert from 'node:assert/strict';
 import {createServer} from 'vite';
 import {launchBrowser,advanceIrisSurrender} from './lib/helpers.mjs';
-import {nextRegentThreshold,regentPillarBurstTiles} from '../campaign/content/irisBlood/regencyPhaseThree.js';
+import {nextRegentThreshold,regentPillarBurstTiles,regentRuptureTiles,regentRupturePower} from '../campaign/content/irisBlood/regencyPhaseThree.js';
 
 assert.equal(nextRegentThreshold(600,400,600,new Set()),2);
 assert.equal(nextRegentThreshold(600,199,600,new Set()),2);
 assert.equal(nextRegentThreshold(201,200,600,new Set([2])),1);
 assert.equal(nextRegentThreshold(350,390,600,new Set([2])),undefined);
+const origin={q:0,r:0,s:0,districtId:1};
+const grid=[];
+for(let q=-7;q<=7;q++)for(let r=-7;r<=7;r++)grid.push({q,r,s:-q-r,districtId:q<0?2:undefined});
+const footprint=regentRuptureTiles({tiles:grid},origin);
+assert.deepEqual(Array.from({length:8},(_,i)=>footprint.filter(t=>
+    Math.max(Math.abs(t.q),Math.abs(t.r),Math.abs(t.s))===i).length),[1,6,12,18,24,30,36,0]);
+assert.ok(footprint.some(t=>t.districtId===2) && footprint.some(t=>t.districtId==null));
+const powers=Array.from({length:7},(_,i)=>regentRupturePower(i));
+assert.equal(powers[0],85);
+assert.ok(Math.abs(powers[6]-46.75)<1e-9);
+assert.ok(powers.every((v,i)=>i===0||v<powers[i-1]));
+
 const shared={q:1,r:0}, first={q:0,r:0}, second={q:0,r:1};
 assert.equal(regentPillarBurstTiles({tileMap:new Map([['0,0',first],['0,1',second],['1,0',shared]])},
     [{tile:first},{tile:second}]).filter(t=>t===shared).length,1,'overlapping pillars hit a tile only once');
 
-const vite=await createServer({cacheDir:'.tmp-iris/vite-regent-rupture',server:{port:0,host:'127.0.0.1',hmr:false},logLevel:'error'});
-await vite.listen();
+const base=process.env.BOH_RESULT_TEST_URL;
+const vite=base ? null : await createServer({cacheDir:'.tmp-iris/vite-regent-rupture',server:{port:0,host:'127.0.0.1',hmr:false},logLevel:'error'});
+await vite?.listen();
 let engine;
 try {
     engine=await launchBrowser();
     const p=await engine.newPage({viewport:{width:1440,height:900},locale:'zh-CN'});
+    await p.addInitScript(()=>{
+        performance.setResourceTimingBufferSize(4096);
+        // Reuse the actual match modules, including Vite's HMR timestamps.
+        window.importMatchModule=path=>import(performance.getEntriesByType('resource')
+            .findLast(entry=>new URL(entry.name).pathname===path)?.name||path);
+    });
     const errors=[];
     p.on('pageerror',e=>errors.push(e.message));
-    const url=vite.resolvedUrls.local[0]+'iris-blood?stage=iris-16';
+    const url=new URL('/iris-blood?stage=iris-16',base||vite.resolvedUrls.local[0]).href;
     const open=async(phase=3)=>{
         await p.goto(url,{waitUntil:'domcontentloaded'});
         await p.locator('.iris-theatre[data-scene="palace"] .skip').click();
         for(let i=0;i<3;i++)await p.locator('.iris-theatre[data-scene="battle"] .next').click();
         await p.waitForFunction(()=>!document.querySelector('.iris-sequence-lock'));
         await p.evaluate(async phase=>{
-            const {gameState:s}=await import('/js/state.js');
-            const {on}=await import('/js/eventBus.js');
-            const {Unit}=await import('/js/Unit.js');
-            const {updateDistrictColor}=await import('/js/gameLogic.js');
-            const {setPhase,relocate}=await import('/campaign/content/irisBlood/palaceRules.js');
-            const {palaceWallsInArea}=await import('/campaign/content/irisBlood/palaceWalls.js');
-            const {regentDistrictTiles}=await import('/campaign/content/irisBlood/regencyPhaseThree.js');
-            const {isBoardWallBetween}=await import('/rules/movement.js');
-            const {hexDistance}=await import('/rules/hex.js');
+            const {gameState:s}=await window.importMatchModule('/js/state.js');
+            const {on}=await window.importMatchModule('/js/eventBus.js');
+            const {Unit}=await window.importMatchModule('/js/Unit.js');
+            const {updateDistrictColor}=await window.importMatchModule('/js/gameLogic.js');
+            const {setPhase,relocate}=await window.importMatchModule('/campaign/content/irisBlood/palaceRules.js');
+            const {palaceWallsInArea}=await window.importMatchModule('/campaign/content/irisBlood/palaceWalls.js');
+            const {isBoardWallBetween}=await window.importMatchModule('/rules/movement.js');
+            const {hexDistance}=await window.importMatchModule('/rules/hex.js');
             const at=(q,r)=>s.tileMap.get(q+','+r), find=id=>s.tiles.find(t=>t.unit?.id===id)?.unit;
             const boss=find('severus'), marcus=find('marcus');
             const starts=[],hits=[],raidWindups=[];
@@ -48,7 +66,7 @@ try {
             function prepare(q,r){
                 const site=at(q,r);
                 updateDistrictColor(site,s.factions.crown);
-                const area=regentDistrictTiles(s,site);
+                const area=s.tiles.filter(t=>hexDistance(t,site)<=6);
                 const allWalls=s._palacePartitions.walls.slice(), removed=palaceWallsInArea(s._palacePartitions,area);
                 const first=removed[0], latter=allWalls.find(w=>!removed.includes(w));
                 const pixel=w=>{
@@ -64,17 +82,18 @@ try {
                 const visible=area.filter(t=>t!==site && !t.unit);
                 const friendly=fresh(visible.find(t=>hexDistance(t,site)===1),s.factions.crown,'raid-friendly-'+q);
                 const enemy=fresh(visible.find(t=>!t.unit&&hexDistance(t,site)===2),s.factions.guard,'raid-enemy-'+q);
-                const exterior=s.tiles.filter(t=>!t.unit && t.districtId!==site.districtId)
-                    .sort((a,b)=>hexDistance(a,site)-hexDistance(b,site))[0];
+                const edge=fresh(visible.find(t=>!t.unit&&hexDistance(t,site)===6&&t.districtId!==site.districtId),
+                    s.factions.guard,'raid-edge-'+q);
+                const exterior=s.tiles.find(t=>!t.unit && hexDistance(t,site)===7);
                 const outside=fresh(exterior,s.factions.guard,'raid-exterior-'+q);
-                window.R.fixture={site,occupant,friendly,enemy,outside,allWalls,removed,first,latter,pixel,
+                window.R.fixture={site,occupant,friendly,enemy,edge,outside,allWalls,removed,first,latter,pixel,
                     initial:[pixel(first),pixel(latter)]};
                 return {district:site.districtId,walls:removed.length,colors:window.R.fixture.initial};
             }
             function report(){
-                const {site,occupant,friendly,enemy,outside,first,latter,removed,allWalls,pixel,initial}=window.R.fixture;
+                const {site,occupant,friendly,enemy,edge,outside,first,latter,removed,allWalls,pixel,initial}=window.R.fixture;
                 return {hp:boss.hp,camp:site.camp.id,at:[boss.tile.q,boss.tile.r],occupant:occupant.hp,
-                    friendly:friendly.hp,enemy:enemy.hp,outside:outside.hp,
+                    friendly:friendly.hp,enemy:enemy.hp,edge:edge.hp,outside:outside.hp,
                     hits:hits.filter(([id])=>[friendly.id,enemy.id].includes(id)).map(([id,time,lost])=>[id,time,lost]),
                     walls:{removed:allWalls.length-s._palacePartitions.walls.length,expected:removed.length,
                         broken:!isBoardWallBetween(s,first.a,first.b),intact:isBoardWallBetween(s,latter.a,latter.b),
@@ -117,7 +136,8 @@ try {
         assert.ok(raidTiming.hits[0][1]>=raidTiming.charge.releaseAt-8);
         const result=await p.evaluate(()=>R.report());
         assert.deepEqual([result.camp,result.at,result.occupant,result.outside],['guard',point,0,200]);
-        assert.ok([result.friendly,result.enemy].every(hp=>hp>110 && hp<142),JSON.stringify(result));
+        assert.ok([result.friendly,result.enemy].every(hp=>hp>110 && hp<160),JSON.stringify(result));
+        assert.ok(result.edge>result.enemy && result.edge<200,'cross-district ring six is hit with reduced power');
         assert.deepEqual([result.walls.removed,result.walls.broken,result.walls.intact,result.walls.now[0],result.walls.now[1]],
             [result.walls.expected,true,true,0,255]);
         assert.ok(result.hits[1][1]-result.hits[0][1]>=390,'two native distance rings erupt about 0.5 s apart');
@@ -132,8 +152,8 @@ try {
     // Scene cancellation/fallback: the only red city is occupied by Adrian.
     await open();
     await p.evaluate(async()=>{
-        const {Unit}=await import('/js/Unit.js');
-        const {on}=await import('/js/eventBus.js');
+        const {Unit}=await window.importMatchModule('/js/Unit.js');
+        const {on}=await window.importMatchModule('/js/eventBus.js');
         // Only these two adjacent units can defect. Their common neighbour
         // should receive one, not two, light cracks.
         for(const {unit} of R.s.tiles) {
@@ -163,12 +183,11 @@ try {
     await p.emulateMedia({reducedMotion:'no-preference'});
     await open(2);
     const {delayMs,removed,loaded}=await p.evaluate(async()=>{
-        const {Unit}=await import('/js/Unit.js');
-        const {on}=await import('/js/eventBus.js');
-        const {hexDistance}=await import('/rules/hex.js');
-        const {palaceWallsInArea}=await import('/campaign/content/irisBlood/palaceWalls.js');
-        const {regentDistrictTiles}=await import('/campaign/content/irisBlood/regencyPhaseThree.js');
-        const throne=R.at(6,0), area=regentDistrictTiles(R.s,throne);
+        const {Unit}=await window.importMatchModule('/js/Unit.js');
+        const {on}=await window.importMatchModule('/js/eventBus.js');
+        const {hexDistance}=await window.importMatchModule('/rules/hex.js');
+        const {palaceWallsInArea}=await window.importMatchModule('/campaign/content/irisBlood/palaceWalls.js');
+        const throne=R.at(6,0), area=R.s.tiles.filter(t=>hexDistance(t,throne)<=6);
         const friends=R.s.factions.crown, guard=R.s.factions.guard;
         const fixture=[];
         for (const [i,dist] of [1,2,3,4].entries()) {
@@ -178,7 +197,7 @@ try {
             if(i===2) {unit._shield=140;unit._shieldTurns=2;}
             fixture.push(unit);
         }
-        const outside=R.s.tiles.find(t=>!t.unit && !area.includes(t) && hexDistance(t,throne)===3);
+        const outside=R.s.tiles.find(t=>!t.unit && !area.includes(t) && hexDistance(t,throne)===7);
         fixture.push(new Unit('infantry',guard,outside,false,'entry-outside'));
         R.entry={fixture,events:[],windup:[],throne,wallCount:R.s._palacePartitions.walls.length,
             wallChange:palaceWallsInArea(R.s._palacePartitions,area).length,outsideHp:fixture.at(-1).hp};
@@ -238,4 +257,4 @@ try {
     assert.deepEqual(cast.slice(1),[0,0],'phase entry has only its landing shockwave, no threshold or duplicate splash');
     assert.deepEqual(errors,[]);
     console.log('✓ P3 landing and breakpoints, fixed-power armor/shields, delayed impact cue, 500ms rings, wall render+path update, full-motion + quiet, off-throne victory and no-site fallback');
-} finally {await engine?.close();await vite.close();}
+} finally {await engine?.close();await vite?.close();}

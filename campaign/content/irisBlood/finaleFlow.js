@@ -17,14 +17,15 @@ import { IRIS_FINALE_REQUIRED_LEADERS, CATO_FALLEN, CHAPEL_LOST, FINISHED_IN_TIM
 import { createTheatreCurtain, playTheatre } from './theatre.js';
 import { playEndingTitles } from './endingTitles.js';
 import { animate, createSequence, delay } from './sequence.js';
+import { refillCampaignBoss } from './bossRefill.js';
 import { CAMPAIGN_RESULT_BOARD_HOLD_MS } from '../../runtime/resultTiming.js';
 import { settings } from '../../../js/settingsRuntime.js';
 import { enableRoyal, bindGeneral, clearPalaceLock, tickPalaceLocks, refreshRoyalAura } from './royal.js';
 import { createFinaleFx } from './finaleFx.js';
 import { quietSky } from './skyFlight.js';
 import { palaceWalkDistances, palaceWallsInArea, breakPalaceWalls } from './palaceWalls.js';
-import { nextRegentThreshold, pickRegentRaidSite, regentDistrictTiles, regentPillarBurstTiles,
-    REGENT_MAJOR_BURST_POWER, REGENT_PILLAR_BURST_POWER, resolveRegentBurstDamage } from './regencyPhaseThree.js';
+import { nextRegentThreshold, pickRegentRaidSite, regentRuptureTiles, regentRupturePower, regentPillarBurstTiles,
+    REGENT_PILLAR_BURST_POWER, resolveRegentBurstDamage } from './regencyPhaseThree.js';
 import { planRegentRupture } from './regentRuptureFx.js';
 import { at, alive, PHASES, TREASURY_REWARD, REGENT_WHISPER_DAMAGE_RATIO, selectTargets, applyWhisperHits, edictSplashTiles, resetPalaceMorale, planBodyguard,
     markRegentPressure, turnToRegent, clearRegentPressure,
@@ -178,16 +179,16 @@ export function createFinaleFlow(state,api) {
     }
 
     function startRegentRupture(site) {
-        const area=regentDistrictTiles(state,site);
+        const area=regentRuptureTiles(state,site);
         const partitions=state._palacePartitions;
         const walls=palaceWallsInArea(partitions,area);
         const rupture=planRegentRupture(site,area,walls,true);
         const touched=new Set();
-        return fx.rupture(rupture,({tiles,edges})=>{
+        return fx.rupture(rupture,({tiles,edges},distance)=>{
             if(!valid() || defeated)return;
             breakPalaceWalls(partitions,edges);
             if(edges.length)routes.clear();
-            applyRegentBurst(tiles,REGENT_MAJOR_BURST_POWER,'regentRupture',touched);
+            applyRegentBurst(tiles,regentRupturePower(distance),'regentRupture',touched);
             refreshPhaseBoard();
             invalidateBoard();updateUI();
         });
@@ -428,8 +429,6 @@ export function createFinaleFlow(state,api) {
                 await Promise.all([startRegentRupture(throne),reveal]);
                 if(!valid())return;
             }
-            boss._campaignRefilling=true;
-            boss.hp=boss.maxHp;
             // Reinforcements are the first board beat after the interlude,
             // not an escort that teleports in with the regent. Place them on
             // the actual free tiles after the scene, then reveal with sparks.
@@ -443,8 +442,7 @@ export function createFinaleFlow(state,api) {
                 invalidateBoard();
             }
             const reduced=settings.reducedMotion || globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-            if (!reduced) await delay(640,signal);
-            boss.displayHp=boss.maxHp;
+            await refillCampaignBoss(boss,{signal,reduced,onFrame:invalidateBoard});
         } finally {
             delete boss._campaignRefilling;
             restoreView();
@@ -537,6 +535,7 @@ export function createFinaleFlow(state,api) {
         // would be paid three times or on the wrong side of an intermission.
         transitioning=true;
         boss.hp=1;boss.displayHp=0;boss.godMode=true;
+        boss._campaignRefilling=true;
         boss._campaignTargetable=false;boss._campaignNoCounter=true;
         sequence.run(()=>afterVisibleHit(async()=>{
             clearselection();

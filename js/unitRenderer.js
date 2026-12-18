@@ -347,8 +347,10 @@ export function drawUnit(unit, gameState, { deathGhost = false } = {}) {
         } else if (shownHp != null) {
             unit.displayHp += (shownHp - unit.displayHp) * lerpFactor;
         } else if (!unit._hpBarDelayUntil || now >= unit._hpBarDelayUntil) {
-            unit.displayHp += (unit.hp - unit.displayHp) * lerpFactor;
-            if (Math.abs(unit.hp - unit.displayHp) < 0.3) unit.displayHp = unit.hp;
+            if (!unit._campaignRefilling) {
+                unit.displayHp += (unit.hp - unit.displayHp) * lerpFactor;
+                if (Math.abs(unit.hp - unit.displayHp) < 0.3) unit.displayHp = unit.hp;
+            }
             const shield = unit.activeShield;
             unit._displayShield += (shield - unit._displayShield) * lerpFactor;
             if (Math.abs(shield - unit._displayShield) < 0.3) unit._displayShield = shield;

@@ -324,7 +324,7 @@ export function createFinaleFx(state,boss,signal) {
                 // once, even though the earliest flames may already fade.
                 for(;last<index;){
                     const ring=cast.rings[++last];
-                    if (ring && (ring.tiles.length || ring.edges.length) && !signal.aborted)onRing(ring);
+                    if (ring && (ring.tiles.length || ring.edges.length) && !signal.aborted)onRing(ring,last);
                 }
                 if(t>=cast.lastMechanical*REGENT_RING_MS+160) finish();
             },signal).finally(()=>{ruptures.delete(wave);finish();});

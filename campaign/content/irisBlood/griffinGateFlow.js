@@ -22,6 +22,7 @@ import { readProgress } from '../../progress.js';
 import { IRIS_BLOOD_STORAGE_KEY } from './chronicle.js';
 import { enableRoyal } from './royal.js';
 import { animate, createSequence, delay } from './sequence.js';
+import { refillCampaignBoss } from './bossRefill.js';
 import { CAMPAIGN_RESULT_BOARD_HOLD_MS } from '../../runtime/resultTiming.js';
 import { createGriffinGarrison, createNorthRaidTactics, nextGuardStep, nextPetraStep, nextTowerEscortStep } from './griffinGarrison.js';
 import { executeGriffinGuardAir, launchGriffinReprisal, planGriffinGuardAir } from './griffinAir.js';
@@ -350,13 +351,15 @@ export function createGriffinGateFlow(state,api) {
             await fx.recallVaro(boss.tile,destination,land,s,{carryCharge:carryingCharge});
             land();
             if(!fighting())return;
-            stage.varoRetreating=false;
-            boss.godMode=false;boss._campaignTargetable=true;boss._campaignNoCounter=false;
-            delete boss._campaignRefilling;
             if(arrived) {
-                boss.hp=boss.displayHp=boss.maxHp=GRIFFIN_VARO_PHASE_HP[1];
+                boss.maxHp=GRIFFIN_VARO_PHASE_HP[1];
+                await refillCampaignBoss(boss,{signal:s,reduced:quiet(),onFrame:invalidateBoard});
+                if(!fighting())return;
                 logMessage(carryingCharge?'瓦罗退回近卫兵营，继续为护盾蓄力。':'瓦罗退回近卫兵营。');
             }
+            delete boss._campaignRefilling;
+            stage.varoRetreating=false;
+            boss.godMode=false;boss._campaignTargetable=true;boss._campaignNoCounter=false;
             sync();updateUI();
         });
     }

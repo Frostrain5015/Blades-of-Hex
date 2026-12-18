@@ -62,7 +62,7 @@ export function planRegentRupture(source,area,walls,major) {
                 m.lead=188-arc*117;
                 m.wind=(x-source.x)/(Math.hypot(x-source.x,y-source.y)||1);
                 // Near the north edge, compress the plume rather than cutting
-                // its entire crown off against the neighbouring district.
+                // its entire crown off against the blast perimeter.
                 const room=keys.has(q+','+(r-1)) && keys.has((q+1)+','+(r-1));
                 m.height=H*(room ? (m.tile===source?3.6:2.14+.85*hash(m.seed)) : 1.18);
             }
@@ -225,7 +225,7 @@ export function drawRegentRupture(c,cast,t,quiet) {
     const current=Math.floor(t/REGENT_RING_MS);
     c.save();
     // Clip the *whole* burst, including the upward plumes and wall rubble,
-    // to the same district that takes damage. No echo on uninvolved tiles.
+    // to the same footprint that takes damage. No echo on uninvolved tiles.
     c.clip(cast.mask,'evenodd');
     const first=Math.max(0,current-1),last=Math.min(cast.lastMechanical,current+1);
     for(let i=first;i<=last;i++) {

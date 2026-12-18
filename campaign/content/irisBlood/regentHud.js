@@ -48,7 +48,7 @@ export function createCampaignBossHud(state,boss,{
         // separately from the health percent. CSS aligns them inside the rim.
         track.after(lifeRail);
     }
-    let lastHp, lastMax, lastEffects, lastFlag, lastLives;
+    let lastHp, lastMax, lastRatio, lastEffects, lastFlag, lastLives;
     function sync() {
         const flagUrl = boss.camp?.flagUrl || '';
         if (flagUrl !== lastFlag) {
@@ -61,12 +61,17 @@ export function createCampaignBossHud(state,boss,{
         // Show it empty until the theatre ends, then follow the board gauge.
         const betweenPhases = boss.hp === 1 && boss._campaignTargetable === false;
         const max = boss.maxHp;
-        const shownHp = boss._campaignRefilling ? Math.round(boss.displayHp) : boss.hp;
-        const hp = betweenPhases ? 0 : Math.max(0, Math.min(shownHp, max));
+        const shownHp = boss._campaignRefilling ? boss.displayHp : boss.hp;
+        const visualHp = betweenPhases ? 0 : Math.max(0, Math.min(shownHp, max));
+        const ratio = max>0 ? visualHp/max : 0;
+        if (ratio!==lastRatio) {
+            lastRatio=ratio;
+            track.style.setProperty('--remaining', String(ratio));
+        }
+        const hp = Math.round(visualHp);
         if (hp !== lastHp || max !== lastMax) {
             lastHp = hp;
             lastMax = max;
-            track.style.setProperty('--remaining', String(hp / max));
             value.textContent = hp + ' / ' + max;
             percent.textContent = Math.round(hp * 1000 / max) / 10 + '%';
             track.setAttribute('aria-valuenow', String(hp));

@@ -1,18 +1,29 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'vite';
 import { launchBrowser, skipGriffinPrologue } from './lib/helpers.mjs';
+import { bossRefillProgress } from '../campaign/content/irisBlood/bossRefill.js';
 
-const vite=await createServer({mode:'iris14-review',cacheDir:'.tmp-iris/vite-boss-hud',
+assert.deepEqual([0,.5,1].map(bossRefillProgress),[0,.5,1]);
+const stepSize=(a,b)=>bossRefillProgress(b)-bossRefillProgress(a);
+assert.ok(stepSize(0,.2)<stepSize(.4,.6) && stepSize(.8,1)<stepSize(.4,.6));
+
+const base=process.env.BOH_RESULT_TEST_URL;
+const vite=base ? null : await createServer({mode:'iris14-review',cacheDir:'.tmp-iris/vite-boss-hud',
     server:{port:0,host:'127.0.0.1',hmr:false},logLevel:'error'});
-await vite.listen();
+await vite?.listen();
 let browser;
 try {
     browser=await launchBrowser();
     const page=await browser.newPage({viewport:{width:1440,height:900},reducedMotion:'reduce'});
+    await page.addInitScript(()=>{
+        performance.setResourceTimingBufferSize(4096);
+        window.importMatchModule=path=>import(performance.getEntriesByType('resource')
+            .findLast(entry=>new URL(entry.name).pathname===path)?.name||path);
+    });
     const errors=[];
     page.on('pageerror',error=>errors.push(error.message));
     page.setDefaultTimeout(20000);
-    const entry=stage=>vite.resolvedUrls.local[0]+'iris-blood?stage='+stage;
+    const entry=stage=>new URL('/iris-blood?stage='+stage,base||vite.resolvedUrls.local[0]).href;
     const griffin=page.locator('#campaignInfoBar > #griffinShieldHud');
     const varo=page.locator('#campaignInfoBar > #griffinBossHud');
     const regent=page.locator('#campaignInfoBar > #regentHud');
@@ -22,6 +33,28 @@ try {
     const step=()=>page.locator('.iris-theatre[data-scene="battle"] .next').click();
     const skip=()=>page.locator('.iris-theatre .skip').click();
     const skipInterlude=()=>page.locator('.iris-theatre[data-scene="throne"] .skip').click();
+    const watchRefill=(id,selector)=>page.evaluate(({id,selector})=>{
+        const boss=hudState.tiles.find(t=>t.unit?.id===id).unit;
+        const track=document.querySelector(selector+' .regent-track');
+        const frames=[];
+        const watch=new MutationObserver(()=>{
+            const hud=Number(track.style.getPropertyValue('--remaining'));
+            if(hud>0 && (hud<1 || frames.length) && frames.at(-1)?.hud!==hud) {
+                frames.push({hud,board:boss.displayHp/boss.maxHp,time:performance.now(),
+                    heal:hudState.healTexts?.length||0,locked:!!hudState._campaignInputLock});
+            }
+        });
+        watch.observe(track,{attributes:true,attributeFilter:['style']});
+        window.refillSamples=()=>{watch.disconnect();return frames;};
+    },{id,selector});
+    async function verifyRefill(minMs) {
+        const frames=await page.evaluate(()=>refillSamples());
+        assert.ok(frames.length>=5,JSON.stringify(frames));
+        assert.ok(frames.at(-1).time-frames[0].time>=minMs,JSON.stringify(frames));
+        assert.equal(frames.at(-1).hud,1);
+        assert.ok(frames.every((f,i)=>Math.abs(f.hud-f.board)<1e-9 &&
+            !f.heal && (f.locked || f.hud===1) && (i===0||f.hud>frames[i-1].hud)),JSON.stringify(frames));
+    }
     async function life(view,lamps) {
         await view.waitFor({state:'attached'});
         const selector='#'+await view.getAttribute('id');
@@ -45,13 +78,13 @@ try {
         assert.ok(layout,'reserve lamps, total HP and percentage fit at '+width+'px');
     }
 
-    await page.goto(entry('iris-14'));
+    await page.goto(entry('iris-14'),{waitUntil:'domcontentloaded'});
     await skipGriffinPrologue(page);
     await page.evaluate(async()=>{
-        const {gameState:s}=await import('/js/state.js');
-        const {withCampaignCombatAction,damageCampaignStructure}=await import('/rules/campaignCombat.js');
-        const {updateDistrictColor}=await import('/js/gameLogic.js');
-        const {emit}=await import('/js/eventBus.js');
+        const {gameState:s}=await window.importMatchModule('/js/state.js');
+        const {withCampaignCombatAction,damageCampaignStructure}=await window.importMatchModule('/rules/campaignCombat.js');
+        const {updateDistrictColor}=await window.importMatchModule('/js/gameLogic.js');
+        const {emit}=await window.importMatchModule('/js/eventBus.js');
         window.hudState=s;
         const gate=s._griffinGate, crown=s.factions.crown;
         window.griffinHudProbe={
@@ -80,30 +113,37 @@ try {
     await fit(varo,1440);
     for(let i=0;i<4;i++)await step();
     await ready();
+    await page.emulateMedia({reducedMotion:'no-preference'});
+    await watchRefill('varo','#griffinBossHud');
     await page.evaluate(()=>griffinHudProbe.hitVaro());
     await page.waitForFunction(()=>hudState._griffinGate.varoRetreated);
     await life(varo,[false]);
     await ready();
     assert.equal(await meter(varo).getAttribute('aria-valuenow'),await meter(varo).getAttribute('aria-valuemax'),
         'Varo actually refills after spending his only reserve');
-    await page.evaluate(()=>griffinHudProbe.capture());
-    for(let i=0;i<4;i++)await step();
-    await ready();
-    await page.evaluate(()=>griffinHudProbe.round());
-    await page.locator('.iris-theatre[data-cut="varo-reprisal"] .next').click();
-    await ready();
-    assert.equal(await griffin.count(),1,'restored towers replace the boss panel');
-    await page.evaluate(()=>griffinHudProbe.hitTower(0));
-    assert.equal(await griffin.count(),1);
-    assert.deepEqual(await page.evaluate(()=>{
-        griffinHudProbe.hitTower(1);
-        return [hudState._griffinGate.outerBroken,!!document.querySelector('#griffinBossHud')];
-    }),[true,true],'both towers empty switches the real DOM synchronously in the inner phase');
-    await life(varo,[false]);
+    await verifyRefill(950);
+    await page.emulateMedia({reducedMotion:'reduce'});
+    if(!process.argv.includes('--refill-only')) {
+        await page.evaluate(()=>griffinHudProbe.capture());
+        for(let i=0;i<4;i++)await step();
+        await ready();
+        await page.evaluate(()=>griffinHudProbe.round());
+        await page.locator('.iris-theatre[data-cut="varo-reprisal"] .next').click();
+        await ready();
+        assert.equal(await griffin.count(),1,'restored towers replace the boss panel');
+        await page.evaluate(()=>griffinHudProbe.hitTower(0));
+        assert.equal(await griffin.count(),1);
+        assert.deepEqual(await page.evaluate(()=>{
+            griffinHudProbe.hitTower(1);
+            return [hudState._griffinGate.outerBroken,!!document.querySelector('#griffinBossHud')];
+        }),[true,true],'both towers empty switches the real DOM synchronously in the inner phase');
+        await life(varo,[false]);
+    }
 
-    await page.goto(entry('iris-16'));
+    await page.goto(entry('iris-16'),{waitUntil:'domcontentloaded'});
+    await life(regent,[true,true]);
     await page.evaluate(async()=>{
-        const {gameState:s}=await import('/js/state.js');
+        const {gameState:s}=await window.importMatchModule('/js/state.js');
         window.hudState=s;
         window.hitRegent=()=>s.tiles.find(t=>t.unit?.id==='severus').unit.applyDamage(2000,{source:'true'});
     });
@@ -114,6 +154,7 @@ try {
     await fit(regent,1440);
     await fit(regent,540);
     await fit(regent,1440);
+    await watchRefill('severus','#regentHud');
     await page.evaluate(()=>hitRegent());
     await life(regent,[false,true]);
     assert.equal(await meter(regent).getAttribute('aria-valuenow'),'0');
@@ -121,16 +162,19 @@ try {
     await step();await step();
     await ready();
     assert.equal(await meter(regent).getAttribute('aria-valuenow'),'500');
+    await verifyRefill(300);
+    await watchRefill('severus','#regentHud');
     await page.evaluate(()=>hitRegent());
     await life(regent,[false,false]);
     assert.equal(await meter(regent).getAttribute('aria-valuenow'),'0');
     await skipInterlude();
     await page.waitForFunction(()=>document.querySelector('#regentHud .regent-track')?.getAttribute('aria-valuenow')==='600');
     await life(regent,[false,false]);
+    await verifyRefill(300);
     await fit(regent,540);
     assert.deepEqual(errors,[]);
     console.log('✓ Stage 14 both wards and reserve spent; Stage 16 extra lives 2→1→0; narrow/desktop HUD fits');
 } finally {
     await browser?.close();
-    await vite.close();
+    await vite?.close();
 }

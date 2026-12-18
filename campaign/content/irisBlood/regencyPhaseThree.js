@@ -1,6 +1,8 @@
 import { HEX_NEIGHBORS, hexDistance } from '../../../rules/hex.js';
 
-export const REGENT_MAJOR_BURST_POWER = 85;
+const REGENT_MAJOR_BURST_POWER = 85;
+export const REGENT_RUPTURE_RADIUS = 6;
+const REGENT_RUPTURE_EDGE_MULTIPLIER = 0.55;
 export const REGENT_PILLAR_BURST_POWER = 36;
 export const REGENT_PHASE3_HP_CAP = 1 / 3;
 export const REGENT_THRESHOLDS = [2, 1];
@@ -50,8 +52,13 @@ export function pickRegentRaidSite(state, boss, avoided = new Set()) {
     return options[weight.findIndex(end=>roll<end)];
 }
 
-export function regentDistrictTiles(state, site) {
-    return site.districtId == null ? [site] : state.tiles.filter(t=>t.districtId===site.districtId);
+export function regentRuptureTiles(state, site) {
+    return state.tiles.filter(tile=>hexDistance(site,tile)<=REGENT_RUPTURE_RADIUS);
+}
+
+export function regentRupturePower(distance) {
+    const progress=Math.min(REGENT_RUPTURE_RADIUS,Math.max(0,distance))/REGENT_RUPTURE_RADIUS;
+    return REGENT_MAJOR_BURST_POWER*(1-(1-REGENT_RUPTURE_EDGE_MULTIPLIER)*progress);
 }
 
 export function regentPillarBurstTiles(state, targets) {

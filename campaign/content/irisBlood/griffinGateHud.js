@@ -85,7 +85,7 @@ export function mountGriffinGateHud(state,towers,boss) {
     syncWard();
     for(const meter of meters)meter.sync();
     function syncBoss(now) {
-        bossHp=boss._campaignRefilling?Math.round(boss.displayHp):boss.hp;
+        bossHp=boss._campaignRefilling?boss.displayHp:boss.hp;
         bossMax=boss.maxHp;bossShield=boss._shield;bossCamp=boss.camp;
         lastDetailAt=now;bossView.sync();
     }
@@ -97,7 +97,7 @@ export function mountGriffinGateHud(state,towers,boss) {
             // on the exact paint a hit or refill changes a value, with a
             // low-rate fallback for status-only changes.
             if(active!==bossView?.root)return;
-            const visibleHp=boss._campaignRefilling?Math.round(boss.displayHp):boss.hp;
+            const visibleHp=boss._campaignRefilling?boss.displayHp:boss.hp;
             if(visibleHp!==bossHp||boss.maxHp!==bossMax||boss._shield!==bossShield
                 ||boss.camp!==bossCamp||now-lastDetailAt>=100)syncBoss(now);
         },
