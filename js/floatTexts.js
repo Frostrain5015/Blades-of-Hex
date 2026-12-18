@@ -278,7 +278,8 @@ export function enqueueFloatText(entry, options = {}) {
         return record;
     }
     const now = _impactTiming?.startedAt ?? performance.now();
-    const impactDelay = _impactTiming ? _impactTiming.impactMs + (entry.afterImpactMs || 0) : Math.max(0, entry.delayMs || 0);
+    const impactDelay = _impactTiming ? _impactTiming.impactMs + (entry.afterImpactMs || 0)
+        : Math.max(0, Number.isFinite(entry.impactAt) ? entry.impactAt - now : entry.delayMs || 0);
     const contactAt = now + impactDelay;
     if(record.purpleHeartImpact) {
         record.purpleHeartImpactDelayMs=impactDelay;
@@ -291,7 +292,7 @@ export function enqueueFloatText(entry, options = {}) {
         record.evadeImpactDelayMs = impactDelay;
         queueDodgeMotion(state, record.evadeUnitId, contactAt, record.evadeDurationMs);
     }
-    if (!_impactTiming && options.stagger !== false) {
+    if (!_impactTiming && options.stagger !== false && !record.purpleHeartImpact) {
         const key = _tileKey(entry);
         const next=_tileSchedule(state);
         showAt = Math.max(showAt, next.get(key) || 0);

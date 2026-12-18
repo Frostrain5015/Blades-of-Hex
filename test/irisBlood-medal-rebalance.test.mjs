@@ -46,23 +46,33 @@ function fight(camp,defender,withMedal,dodge=false) {
         if(e.effect==='irisPurpleHeart')hits.push([e.unit.id,e.oldHp-e.newHp]);
     });
     try { engine.attackUnit(a,b); } finally { stop(); }
-    const magic=drainPendingFloatTexts(state).filter(x=>x.kind==='damage'&&x.damageType==='magic');
-    return {hp:[a.hp,b.hp],hits,magic};
+    const damage=drainPendingFloatTexts(state).filter(x=>x.kind==='damage');
+    const magic=damage.filter(x=>x.damageType==='magic');
+    const physical=damage.filter(x=>x.damageType!=='magic');
+    return {hp:[a.hp,b.hp],hits,magic,physical};
+}
+function assertPairedHit(bonus,q) {
+    const [magic]=bonus.magic;
+    const physical=bonus.physical.find(f=>f.q===q);
+    assert.equal(magic.purpleHeartImpact,true);
+    assert.ok(physical && Math.abs(physical.delayMs - magic.delayMs)<8);
+    assert.ok(Math.abs(physical.x - magic.x)>=20);
+    assert.ok(Math.abs(magic.delayMs-magic.purpleHeartImpactDelayMs)<.001);
 }
 for(const side of ['player1','player3']) {
     test('purple heart applies a single magic component on primary hit by '+side,()=>{
         const bare=fight(side,'player2',false),bonus=fight(side,'player2',true);
-        assert.deepEqual(bonus.hits,[['target',12]]);
-        assert.equal(bare.hp[1]-bonus.hp[1],12);
-        assert.deepEqual(bonus.magic.map(f=>f.value),[12]);
-        assert.equal(bonus.magic[0].purpleHeartImpact,true);
+        assert.deepEqual(bonus.hits,[['target',17]]);
+        assert.equal(bare.hp[1]-bonus.hp[1],17);
+        assert.deepEqual(bonus.magic.map(f=>f.value),[17]);
+        assertPairedHit(bonus,1);
     });
     test('purple heart applies to the genuine counter by '+side,()=>{
         const bare=fight('player2',side,false),bonus=fight('player2',side,true);
-        assert.deepEqual(bonus.hits,[['attacker',10]]);
-        assert.equal(bare.hp[0]-bonus.hp[0],10);
-        assert.deepEqual(bonus.magic.map(f=>f.value),[10]);
-        assert.equal(bonus.magic[0].purpleHeartImpact,true);
+        assert.deepEqual(bonus.hits,[['attacker',14]]);
+        assert.equal(bare.hp[0]-bonus.hp[0],14);
+        assert.deepEqual(bonus.magic.map(f=>f.value),[14]);
+        assertPairedHit(bonus,0);
     });
 }
 test('missed attack does not apply purple heart',()=>{
@@ -92,7 +102,7 @@ test('airfield cost and damage estimates honor the air force medal',()=>{
     const bare=['strafe','bombing','stukaDiveBomb'].map(kind=>estimateAirCommandDamage(kind,a.tile,b,1));
     assert.ok(bonus.every((d,i)=>Math.abs(d-bare[i]*1.20)<=1));
 });
-test('purple ring starts at contact, survives text staggering and replays only on visible tiles',()=>{
+test('purple ring and magic text ignore the same-tile queue and replay at contact',()=>{
     const tile={q:0,r:1,x:80,y:90};
     const board=()=>({tiles:[tile],tileMap:new Map([['0,1',tile]])});
     const live=board();
@@ -101,7 +111,7 @@ test('purple ring starts at contact, survives text staggering and replays only o
         purpleHeartImpact:true},{gs:live});
     const packet=drainPendingFloatTexts(live);
     assert.equal(packet[1].purpleHeartImpactDelayMs,100);
-    assert.ok(packet[1].delayMs>packet[1].purpleHeartImpactDelayMs);
+    assert.ok(Math.abs(packet[1].delayMs-100)<.001);
     const replay=board(), start=1000;
     replayFloatTexts(packet,{gs:replay,startedAt:start});
     const points=[], strokes=[], origin=[];
@@ -111,7 +121,8 @@ test('purple ring starts at contact, survives text staggering and replays only o
     const draw=(t,visible=true)=>drawPurpleHeartImpacts(c,replay,start+t,()=>visible);
     draw(99); draw(140,false);
     assert.equal(strokes.length,0);
-    draw(140);
+    draw(100);
+    assert.ok(purpleHeartGlow(0)>.8,'first frame is already bright');
     assert.deepEqual(origin,[[80,91]]);
     assert.equal(strokes.length,4);
     assert.ok(points.every(([x,y])=>Math.hypot(x,y)<23),'only the broken ring, no descending stroke');

@@ -2863,21 +2863,24 @@ export function attackUnit(attackerUnit, targetUnit, options) {
 }
 // One additional magic result on the primary target of a landed attack or
 // counter. Splash and individual shells are not separate attacks.
-function applyPurpleHeartImpact(attacker,target,tile,delayMs,publish,deferBloodRage) {
+function applyPurpleHeartImpact(attacker,target,tile,impactAt,publish,deferBloodRage) {
     const damage=getIrisPurpleHeartDamage(gameState,attacker,target);
     if(!damage)return false;
     const damageResult={};
     const killed=target.applyDamage(damage,{source:'true',attacker,effect:'irisPurpleHeart',
-        impactDelayMs:delayMs,damageResult,deferBloodRage});
-    if(damageResult.amount>0)publish({x:tile.x+10,y:tile.y-10,q:tile.q,r:tile.r,
-        value:damageResult.amount,damageType:damageResult.damageType,delayMs,timeLeft:900,purpleHeartImpact:true});
+        impactDelayMs:Math.max(0,impactAt-performance.now()),damageResult,deferBloodRage});
+    if(damageResult.amount>0)publish({x:tile.x+25,y:tile.y-17,q:tile.q,r:tile.r,
+        value:damageResult.amount,damageType:damageResult.damageType,impactAt,timeLeft:900,purpleHeartImpact:true});
     return killed;
 }
 
 function enqueueAttackDamageText(entry, katyusha, shares) {
-    if (!katyusha) return enqueueResultFloatText({ ...entry, result:'damage', amount:entry.value });
+    if (!katyusha) return enqueueResultFloatText({ ...entry, result:'damage', amount:entry.value },
+        { stagger: !Number.isFinite(entry.impactAt) });
     (shares || getKatyushaDamageShares(entry.value)).forEach((value, i) => {
-        if (value > 0) enqueueResultFloatText({ ...entry, result:'damage', amount:value, delayMs: KATYUSHA_IMPACT_TIMES[i] }, { stagger: false });
+        if (value > 0) enqueueResultFloatText({ ...entry, result:'damage', amount:value, delayMs: KATYUSHA_IMPACT_TIMES[i],
+            impactAt:Number.isFinite(entry.impactAt) ? entry.impactAt - KATYUSHA_IMPACT_MS + KATYUSHA_IMPACT_TIMES[i] : undefined
+        }, { stagger: false });
     });
 }
 
@@ -3181,19 +3184,21 @@ function _attackUnit(attackerUnit, targetUnit, options) {
         // takeDamage → applyDamage 内部已入列蓝色护盾数字；在此补入白色血量伤害数字
         hpDamageDealt = Math.max(0, hpBeforeDmg - targetUnit.hp);
         if (targetUnit._campaignHpLossCapRatio || hasIrisBloodline(targetUnit)) _attackDmg = hpDamageDealt;
-        if (damageResult.amount > 0 && targetUnit.tile) {
-            incomingNumber({
+        const primaryNumber = damageResult.amount > 0 && targetUnit.tile ? {
                 x: targetUnit.tile.x, y: targetUnit.tile.y,
                 q: targetUnit.tile.q, r: targetUnit.tile.r,
                 value: damageResult.amount, isCrit: attackResult.isCrit, timeLeft: 900,
                 delayMs: targetUnit._campaignHpLossCapRatio ? strongholdImpactMs : _impactVisualMs
-            }, isKatyusha, barrageDamage);
-        }
+        } : null;
+        let purpleNumber;
+        const contactAt = barrageStartedAt + qixueRelease + nativeContact;
         if (!isTargetDead && targetUnit.tile===primaryTargetTile) {
-            isTargetDead=applyPurpleHeartImpact(attackerUnit,targetUnit,primaryTargetTile,strongholdImpactMs || nativeContact,
-                entry=>incomingNumber(entry,false),pursuitCandidate ? publish=>pursuitBloodRage.push(publish) : undefined);
+            isTargetDead=applyPurpleHeartImpact(attackerUnit,targetUnit,primaryTargetTile,contactAt,
+                entry=>{purpleNumber=entry;},pursuitCandidate ? publish=>pursuitBloodRage.push(publish) : undefined);
             hpDamageDealt=Math.max(0,hpBeforeDmg-targetUnit.hp);
         }
+        if (primaryNumber) incomingNumber(purpleNumber ? {...primaryNumber,impactAt:contactAt} : primaryNumber,isKatyusha,barrageDamage);
+        if (purpleNumber) incomingNumber(purpleNumber,false);
         if (shouldDamageCityAlongsideGarrison(attackerUnit.tile, primaryTargetTile, gameState.tileMap)) {
             // 同一次攻击分别结算驻军与城市：城市重新掷浮动/暴击，只走攻击方火力与
             // 攻城增伤管线，不读取驻军兵种、地形、单位防御或城防庇护。
@@ -3328,7 +3333,8 @@ function _attackUnit(attackerUnit, targetUnit, options) {
         if(pursuitKillResult?.canActAgain || pursuitAttackResult?.canActAgain)armPursuitPresentation();
         for (const publish of pursuitBloodRage) publish(pursuitRelease);
         for(const {entry,katyusha,shares} of pursuitNumbers)
-            enqueueAttackDamageText({...entry,delayMs:pursuitRelease+(entry.delayMs||0)},katyusha,shares);
+            enqueueAttackDamageText({...entry,delayMs:pursuitRelease+(entry.delayMs||0),
+                impactAt:Number.isFinite(entry.impactAt) ? entry.impactAt+pursuitRelease : undefined},katyusha,shares);
         if(pursuitRelease) setTimeout(onCurrentBoard(attackSound),
             attackPresentation===ATTACK_PRESENTATION.ASSAULT ? pursuitContactMs : pursuitRelease);
         else attackSound();
@@ -3559,30 +3565,36 @@ function _attackUnit(attackerUnit, targetUnit, options) {
                     : counterPresentation === ATTACK_PRESENTATION.FIRE_TRACER
                         ? (targetUnit.type === 'cpc_guerrilla' ? CULTURE_STRIKE_TIMING.normalBullet : DRONE_PROJECTILE_IMPACT_MS) : 0));
                 const hpBeforeCounter = attackerUnit.hp;
+                let counterNumber, counterShares, purpleNumber;
+                const contactAt = counterStartedAt + _nativeAttackImpactDelay(targetUnit, attackerStartTile, counterPresentation);
                 if (isKatyushaCounter) {
                     const barrage = applyKatyushaBarrageDamage(targetUnit, attackerUnit, counterResult.dmg, counterStartedAt, counterResult.isCrit, false, true);
                     katyushaCounterHpShares = barrage.hpShares;
                     katyushaCounterSplash = resolveKatyushaSplash(targetUnit, attackerStartTile, counterStartedAt, true);
-                    enqueueAttackDamageText({
+                    counterNumber = {
                         x: _counterX, y: _counterY, q: attackerStartTile.q, r: attackerStartTile.r,
                         value: hpBeforeCounter - attackerUnit.hp, isCrit: counterResult.isCrit, timeLeft: 900
-                    }, true, barrage.damageShares);
+                    };
+                    counterShares=barrage.damageShares;
                 } else {
                     const damageResult = {};
                     attackerUnit.takeDamage(counterResult.dmg, targetUnit, false, {
                         isCrit: counterResult.isCrit, impactDelayMs: strongholdImpactMs, skipIrisBloodline:true, damageResult
                     });
-                    if (damageResult.amount > 0) enqueueResultFloatText({
+                    if (damageResult.amount > 0) counterNumber = {
                         x: _counterX, y: _counterY, q: attackerStartTile.q, r: attackerStartTile.r,
-                        result:'damage', amount:damageResult.amount, isCrit:counterResult.isCrit, timeLeft:750,
+                        value:damageResult.amount, isCrit:counterResult.isCrit, timeLeft:750,
                         delayMs: attackerUnit._campaignHpLossCapRatio || hasIrisBloodline(attackerUnit)
                             ? strongholdImpactMs : counterImpactMs
-                    });
+                    };
                 }
                 if (attackerUnit.tile===attackerStartTile) {
-                    applyPurpleHeartImpact(targetUnit,attackerUnit,attackerStartTile,strongholdImpactMs || counterDodgeAt,
-                        entry=>enqueueAttackDamageText(entry,false));
+                    applyPurpleHeartImpact(targetUnit,attackerUnit,attackerStartTile,contactAt,
+                        entry=>{purpleNumber=entry;});
                 }
+                if (counterNumber) enqueueAttackDamageText(purpleNumber ? {...counterNumber,impactAt:contactAt} : counterNumber,
+                    isKatyushaCounter,counterShares);
+                if (purpleNumber) enqueueAttackDamageText(purpleNumber,false);
                 if (attackerUnit._campaignHpLossCapRatio || hasIrisBloodline(attackerUnit)) {
                     _counterDmg = Math.max(0, hpBeforeCounter - attackerUnit.hp);
                     targetUnit.reportCounterDamage(attackerStartTile, _counterDmg, counterResult.isCrit,

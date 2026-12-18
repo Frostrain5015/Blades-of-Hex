@@ -4,10 +4,10 @@ import { UNIT_BADGE_CENTER_Y, UNIT_BADGE_RADIUS } from './unitBadgeRenderer.js';
 const pendingByBoard=new WeakMap();
 const lifetime=720;
 const pulse=(t,start,length)=> t<start || t>=start+length ? 0
-    : Math.min(1,(t-start+12)/34)*(1-(t-start)/length)**1.4;
+    : (1-(t-start)/length)**1.9;
 
 export function purpleHeartGlow(age,quiet=false) {
-    return pulse(age,0,230)*(quiet?.38:.65) + (quiet ? 0 : pulse(age,405,235)*.40);
+    return pulse(age,0,230)*(quiet?.48:.86) + (quiet ? 0 : pulse(age,405,235)*.60);
 }
 
 export function queuePurpleHeartImpact(state,entry,at) {

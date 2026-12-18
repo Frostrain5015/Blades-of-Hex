@@ -32,7 +32,7 @@ export function hasIrisPurpleHeart(state, camp) {
 export function getIrisPurpleHeartDamage(state, attacker, target) {
     if (!(target?.hp>0 && target.maxHp>0) || !hasIrisPurpleHeart(state,attacker?.camp)
         || !isHostile(state,attacker.camp,target.camp)) return 0;
-    return Math.max(1,Math.round(target.maxHp*.05));
+    return Math.max(1,Math.round(target.maxHp*.07));
 }
 
 export function getIrisDrawBaseCost(base, state, camp) {
