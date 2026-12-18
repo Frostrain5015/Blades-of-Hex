@@ -3,7 +3,7 @@ import { createServer } from 'vite';
 import { launchBrowser, skipGriffinPrologue } from './lib/helpers.mjs';
 import { UNIT_SPECIALIZATION_CONFIG } from '../rules/units.js';
 import { FRONTEND_TEXT } from '../rules/uiText.js';
-import { GRIFFIN_RECOVERY, GRIFFIN_PERSONAL_SHIELD } from '../campaign/content/irisBlood/griffinGateRules.js';
+import { GRIFFIN_SHARED_WARD_HP } from '../campaign/content/irisBlood/griffinGateRules.js';
 
 const vite=await createServer({mode:'iris14-review', cacheDir:'.tmp-iris/vite-unit-passives',
     server:{port:0,host:'127.0.0.1',hmr:false},logLevel:'error'});
@@ -128,16 +128,15 @@ try {
     await page.waitForFunction(()=>gs._griffinGate.varoRetreated);
     await ready();
     await inspect('varo');
-    assert.equal(await command.count(),2,'native shield and aura return on withdrawal');
+    assert.equal(await command.count(),1,'the ward replaces the obsolete personal shield and powers the aura');
     const shield=await detail(command.first());
-    assert.ok(shield.includes(GRIFFIN_PERSONAL_SHIELD+'点护盾'));
-    assert.ok(shield.includes('回复'+GRIFFIN_RECOVERY+'点'));
-    await page.evaluate(()=>{ gs._griffinGate.boss._shield=0; });
+    assert.ok(shield.includes(GRIFFIN_SHARED_WARD_HP[1]+' 点群体护盾'));
+    await page.evaluate(()=>{ gs._griffinGate.sharedWard.hp=0; });
     await inspect('varo');
-    assert.equal(await command.count(),2,'depletion is not phase one');
+    assert.equal(await command.count(),1,'depletion is not phase one');
     assert.equal(await command.first().evaluate(el=>el.classList.contains('is-active')),false);
     assert.deepEqual(errors,[]);
-    console.log('Varo personal shield phase, actual pool/recovery and depletion passed.');
+    console.log('Varo shared ward passive, capacity and depletion passed.');
 } finally {
     await browser?.close();
     await vite.close();

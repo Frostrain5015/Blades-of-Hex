@@ -41,7 +41,7 @@ try {
             home.unit=null; unit.tile=from; from.unit=unit;
             const roll=unit._calcFloat;
             if(kind==='fan')unit._calcFloat=()=>1;
-            const power=Math.round(unit.getEffectiveAttack()*(kind==='fan'?1.56:1));
+            const power=Math.round(unit.getEffectiveAttack()*(kind==='fan'?1.35:1));
             const initial=tower.hp=lethal?1:Math.max(tower.maxHp,power+1);
             const oldTime=frameInfo.now;
             const oldFlash=fx.attackFlashes.length, oldSlash=fx.meleeSlashes.length, oldFan=fans.length;

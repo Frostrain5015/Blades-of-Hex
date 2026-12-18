@@ -55,6 +55,7 @@ export function paintGriffinArtwork(c,art,x=0,y=0) {
 const scanX=.94,scanY=Math.sqrt(1-scanX*scanX);
 export const wardScanCoordinate=({x,y})=>scanX*x+scanY*y;
 const wardGradients=new WeakMap();
+export const WARD_HAIRLINE='#b8e9f9ad';
 
 export function buildGateEnvelope(tiles) {
     if (!tiles.length) return [];
@@ -149,7 +150,7 @@ function wardBed(c,region) {
     if(!bed) {
         const {x,top,bottom}=region;
         bed=c.createLinearGradient(x,top,x,bottom);
-        bed.addColorStop(0,'#1455a635');bed.addColorStop(.68,'#48acff25');bed.addColorStop(1,'#0e418441');
+        bed.addColorStop(0,'#43a4dc1b');bed.addColorStop(.62,'#92d8fa0c');bed.addColorStop(1,'#4088b91a');
         gradientByContext.set(c,bed);
     }
     c.fillStyle=bed;
@@ -159,11 +160,19 @@ function wardBed(c,region) {
 
 function wardEdge(c,region) {
     const {path}=region;
-    if(!path)traceRegion(c,region);
-    stroke(c,'#0d255ad6',7.7,path);
-    stroke(c,'#448de5ec',4.7,path);
-    stroke(c,'#89ddfff0',2.5,path);
-    stroke(c,'#e2f8fff5',1.05,path);
+    c.save();
+    if(path)c.clip(path);
+    else {traceRegion(c,region);c.clip();}
+    // Feathered refraction deposits more light near the edge; clip the entire
+    // stack to the shield so undisturbed neighbouring pieces are never tinted.
+    // Once formed this is rasterized once per shape, not a live blur per frame.
+    stroke(c,'#5baff607',29,path);
+    stroke(c,'#5baff60b',21,path);
+    stroke(c,'#68bcff10',14,path);
+    stroke(c,'#7cccf917',8,path);
+    stroke(c,'#9edff847',3.9,path);
+    stroke(c,WARD_HAIRLINE,1.85,path);
+    c.restore();
 }
 
 // Clip only the tiny padded bounds of the current ward, rather than asking
@@ -190,7 +199,9 @@ const stillWardArt=new WeakMap();
 function getWardLayers(region) {
     if(stillWardArt.has(region))return stillWardArt.get(region);
     const {left,right,top,bottom}=region;
-    const raster=paint=>makeGriffinArtwork(left-5,top-5,right+5,bottom+5,c=>{
+    // Blit one compact 2x tile at every zoom. A close camera never falls
+    // back to paying for six clipped vector strokes per frame.
+    const raster=paint=>makeGriffinArtwork(left-4,top-4,right+4,bottom+4,c=>{
         c.lineJoin='round';paint(c,region);
     });
     const layers={bed:raster(wardBed),edge:raster(wardEdge)};
@@ -217,7 +228,7 @@ function paintFormingWard(c,regions,strength,formation,presentation) {
     const {x,y,w,h,surface,brush,density}=tile;
     brush.resetTransform();brush.clearRect(0,0,surface.width,surface.height);
     brush.setTransform(density,0,0,density,-x*density,-y*density);
-    drawShieldFootprintDirect(brush,regions,strength,formation,presentation,true);
+    drawShieldFootprintDirect(brush,regions,strength,formation,presentation);
     c.drawImage(surface,x,y,w,h);
     return true;
 }
@@ -226,9 +237,9 @@ export function drawShieldFootprint(c,envelopes,strength,formation,presentation)
     if(formation>=.08&&formation<1&&!presentation.quiet && paintFormingWard(c,envelopes,strength,formation,presentation))return;
     drawShieldFootprintDirect(c,envelopes,strength,formation,presentation);
 }
-// Keep the actual invulnerable cells apparent without drawing a canopy.
+// A translucent shared ward surface above pawns, below flags and typography.
 // One broad low-level scan is synchronized across the exact protected areas.
-function drawShieldFootprintDirect(c,envelopes,strength,formation,{quiet,now,start,closed,ripples=[]},localRaster=false) {
+function drawShieldFootprintDirect(c,envelopes,strength,formation,{quiet,now,start,closed,ripples=[]}) {
     if (!strength||!envelopes.length) return;
     const nx=scanX,ny=scanY,soft=65;
     const elapsed=Math.max(0,now-start);
@@ -247,9 +258,9 @@ function drawShieldFootprintDirect(c,envelopes,strength,formation,{quiet,now,sta
         }
         const center=front===null?lower-soft+(upper-lower+2*soft)*ease(time/1640):front-soft*.36;
         band=c.createLinearGradient(nx*(center-soft),ny*(center-soft),nx*(center+soft),ny*(center+soft));
-        band.addColorStop(0,'#6eafff00');band.addColorStop(.32,'#75b8ff25');
-        band.addColorStop(.57,'#86d8ff73');band.addColorStop(.69,'#b1e8ff95');
-        band.addColorStop(.8,'#75b8ff48');band.addColorStop(1,'#6eafff00');
+        band.addColorStop(0,'#6eafff00');band.addColorStop(.32,'#75b8ff11');
+        band.addColorStop(.57,'#86d8ff31');band.addColorStop(.69,'#b1e8ff4c');
+        band.addColorStop(.8,'#75b8ff24');band.addColorStop(1,'#6eafff00');
     }
     c.save();
     c.lineJoin='round';
@@ -270,8 +281,7 @@ function drawShieldFootprintDirect(c,envelopes,strength,formation,{quiet,now,sta
             } else clipWardFront(c,region,front);
         }
         c.globalAlpha*=strength;
-        const scale=c.getTransform();
-        const art=formation>=.08&&!localRaster&&Math.max(Math.hypot(scale.a,scale.b),Math.hypot(scale.c,scale.d))<=2 ? getWardLayers(region) : null;
+        const art=formation>=.08 ? getWardLayers(region) : null;
         if(!paintGriffinArtwork(c,art?.bed))wardBed(c,region);
         if(band&&bandAlpha>0) {
             c.save();c.globalAlpha*=bandAlpha;c.fillStyle=band;
@@ -292,7 +302,7 @@ function drawShieldFootprintDirect(c,envelopes,strength,formation,{quiet,now,sta
                 const radius=2+reach*p;
                 c.save();c.globalAlpha*=(1-p)**1.3;
                 c.beginPath();c.arc(at.x,at.y,radius,0,TAU);
-                stroke(c,'#4599ee88',11);stroke(c,'#90defdd4',4.3);stroke(c,'#c5f2ffc6',1.3);
+                stroke(c,'#4599ee4a',7);stroke(c,'#90defd83',2.6);stroke(c,'#c5f2ff8f',.85);
                 c.restore();
             }
             c.restore();

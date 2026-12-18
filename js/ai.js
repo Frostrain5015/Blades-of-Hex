@@ -1,3 +1,4 @@
+import { setWeatherWithRangeFeedback } from './weatherRangeFeedback.js';
 // AI 调度器 — 加载人格文件，管理执行与延迟
 // 玩家侧人格按难度分档：Optio(Basic) / Legatus(Pro) / Hybrid(Max)；中立方为 Corporal。
 
@@ -991,7 +992,7 @@ async function _executeActionInner(action, aiCamp) {
                     const targetWeather = ['clear', 'rain', 'fog', 'wind'].includes(action.targetWeather)
                         ? action.targetWeather
                         : 'clear';
-                    gameState.weather = targetWeather;
+                    setWeatherWithRangeFeedback(gameState,targetWeather);
                     gameState._starlightResume = true;
                     gameState.weatherLockUntil = getRoundIndex(gameState) + Math.max(1, Number(skill.duration || 2));
                     unit._pendingWeatherChoice = false;

@@ -1,5 +1,4 @@
 import { drawGateTower } from './griffinGateArt.js';
-import { GRIFFIN_PERSONAL_SHIELD } from './griffinGateRules.js';
 import { campaignBossHudStyles, createCampaignBossHud } from './regentHud.js';
 
 const towerStyles=new URL('./griffinGateHud.css',import.meta.url).href;
@@ -11,18 +10,6 @@ function styleSheet(href) {
     return link;
 }
 
-function varnishVaroEffects(items,boss) {
-    const shield=Math.max(0,Math.ceil(boss._shield||0));
-    if(!shield)return items;
-    const label='铁卫护盾 '+shield+' / '+(boss._shieldMax||GRIFFIN_PERSONAL_SHIELD);
-    const isNativeShield=effect=>effect.key==='aura:ironGuard';
-    if(items.some(isNativeShield)) {
-        return items.map(effect=>isNativeShield(effect)?
-            {...effect,label:effect.label+'，'+label,count:shield}:effect);
-    }
-    return [...items,{key:'griffin:shield',icon:'🛡️',label,color:'#edcc93',count:shield}];
-}
-
 export function mountGriffinGateHud(state,towers,boss) {
     if(typeof document==='undefined')return null;
     const slot=document.getElementById('campaignInfoBar');
@@ -32,6 +19,23 @@ export function mountGriffinGateHud(state,towers,boss) {
     const cards=document.createElement('section');
     cards.id='griffinShieldHud';
     cards.setAttribute('aria-label','供能塔耐久');
+    const shared=document.createElement('span');
+    shared.className='griffin-shared-ward';
+    shared.setAttribute('role','meter');
+    shared.setAttribute('aria-label','群体护盾');
+    shared.setAttribute('aria-valuemin','0');
+    let shownWard='';
+    function syncWard() {
+        const ward=state._griffinGate?.sharedWard;
+        if(!ward)return;
+        const key=ward.hp+' / '+ward.maxHp;
+        if(key===shownWard)return;
+        shownWard=key;
+        shared.textContent='群盾 '+key;
+        shared.setAttribute('aria-valuenow',String(ward.hp));
+        shared.setAttribute('aria-valuemax',String(ward.maxHp));
+        shared.dataset.empty=String(ward.hp===0);
+    }
     const meters=towers.map((tower,index)=>{
         const card=document.createElement('div');
         card.className='griffin-tower';
@@ -71,11 +75,13 @@ export function mountGriffinGateHud(state,towers,boss) {
     });
     const bossView=boss?createCampaignBossHud(state,boss,{
         id:'griffinBossHud',name:'瓦罗',title:'奥雷利亚王国近卫军统领',includeStyle:false,
-        decorateEffects:varnishVaroEffects,extraLives:1,
+        extraLives:1,
         remainingLives:(_unit,gs)=>gs._griffinGate?.varoRetreated?0:1,
     }):null;
     let active=cards,bossHp,bossMax,bossShield,bossCamp,lastDetailAt=-Infinity;
+    cards.append(shared);
     slot.append(...sheets,active);
+    syncWard();
     for(const meter of meters)meter.sync();
     function syncBoss(now) {
         bossHp=boss._campaignRefilling?Math.round(boss.displayHp):boss.hp;
@@ -85,6 +91,7 @@ export function mountGriffinGateHud(state,towers,boss) {
     return {
         get root(){return active;},
         tick(now) {
+            syncWard();
             // Tower health/layout is event-driven. Varo's gauge still reacts
             // on the exact paint a hit or refill changes a value, with a
             // low-rate fallback for status-only changes.
@@ -95,13 +102,14 @@ export function mountGriffinGateHud(state,towers,boss) {
         },
         sync(view) {
             if(!view)return;
+            syncWard();
             // Tower HP alone selects the card: shields and phase-transfer
             // animation can remain active after both tower gauges reach zero.
             const showBoss = bossView && towers.length===2 && towers.every(tower=>tower.hp<=0);
             const next=showBoss?bossView.root:cards;
             if(next===cards)meters.forEach(meter=>meter.sync());
             else syncBoss(performance.now());
-            if(next!==active){active.replaceWith(next);active=next;}
+            if(next!==active){next.append(shared);active.replaceWith(next);active=next;}
         },
         dispose() {
             cards.remove();bossView?.dispose();

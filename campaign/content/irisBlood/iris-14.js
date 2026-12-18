@@ -10,7 +10,7 @@ import {
     GRIFFIN_BRIDGE_CELLS,GRIFFIN_CITY_HP,GRIFFIN_MINES,GRIFFIN_SALVO_BATTERIES,GRIFFIN_SALVO_BATTERY_HP,
     GRIFFIN_SITES,GRIFFIN_TOWER_SITES
 } from './griffinGateMap.js';
-import { GRIFFIN_PERSONAL_SHIELD, GRIFFIN_SPEED_ROUND, GRIFFIN_TOWER_COUNT, griffinStars } from './griffinGateRules.js';
+import { GRIFFIN_VARO_PHASE_HP, GRIFFIN_SPEED_ROUND, GRIFFIN_TOWER_COUNT, griffinStars } from './griffinGateRules.js';
 import { createGriffinGateFlow } from './griffinGateFlow.js';
 import { prepareKing } from './royal.js';
 
@@ -101,14 +101,14 @@ export default {
                 unit._campaignUnitPassive.desc='为 3 格内一支友军恢复 33% 最大生命及全部行动力并解除普通禁锢。阿德里安不能普攻。';
             } else if (unit.id==='varo') {
                 boss=unit;
+                unit.hp=unit.displayHp=unit.maxHp=GRIFFIN_VARO_PHASE_HP[0];
                 unit._campaignBossPassives=[];
                 unit._campaignCanMove=false;
-                // Keep losses between windows: the authored 45-point shield
-                // recharge is the only automatic recovery, not rank or city HP.
+                // The stage's finite shared ward is the only shield layer.
                 unit._campaignNoPassiveRegen=true;
                 unit._campaignManualShieldRecharge=true;
                 unit._shield=unit._displayShield=unit._shieldTurns=0;
-                unit._shieldMax=GRIFFIN_PERSONAL_SHIELD;
+                unit._shieldMax=0;
             }
         }
         state._griffinGate={towers,towerSites,towerRng,towerSeed,sites,boss,bridge,route:null,supplyLost:false,result:null,cheated:false};

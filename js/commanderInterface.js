@@ -254,8 +254,11 @@ export function getCommanderAuraDefenseBonus(unit) {
   if (!unit.tile) return 0;
   const igCmd = getCommander('ironGuard');
   if (!igCmd || !igCmd.getAuraDefenseBonus) return 0;
+  // A scripted shared ward may power the defence aura without creating
+  // a second personal shield pool or invoking native adjacent absorption.
+  const shielded = (u) => u._shield > 0 || u._campaignWardAura?.hp > 0;
   // 铁卫自身也受灵光保护
-  if (unit.commander === 'ironGuard' && _commanderEnabled(unit) && unit._shield > 0) {
+  if (unit.commander === 'ironGuard' && _commanderEnabled(unit) && shielded(unit)) {
     return igCmd.getAuraDefenseBonus(unit);
   }
   // 相邻友军
@@ -263,7 +266,7 @@ export function getCommanderAuraDefenseBonus(unit) {
   if (!tileMap) return 0;
   for (const [dq, dr] of HEX_NEIGHBORS) {
     const nb = tileMap.get(`${unit.tile.q + dq},${unit.tile.r + dr}`);
-    if (nb && nb.unit && nb.unit.commander === 'ironGuard' && _commanderEnabled(nb.unit) && nb.unit.camp === unit.camp && nb.unit._shield > 0) {
+    if (nb && nb.unit && nb.unit.commander === 'ironGuard' && _commanderEnabled(nb.unit) && nb.unit.camp === unit.camp && shielded(nb.unit)) {
       return igCmd.getAuraDefenseBonus(unit);
     }
   }
@@ -406,10 +409,10 @@ export function getCommanderWeatherImmunity(tile, camp, tileMap) {
 // 夜观：3格星光范围内的天气对全部单位与地块一律视为晴天（不分敌我），
 // 从源头断掉所有天气效果（无论利弊）。所有天气结算都应经此函数取有效天气，
 // 不再直接读 gs.weather。camp 形参仅为兼容旧调用签名保留，语义上已不使用。
-export function getEffectiveWeather(tile, camp, gs) {
-  if (!gs || gs.weather === 'clear') return 'clear';
+export function getEffectiveWeather(tile, camp, gs, weather = gs?.weather) {
+  if (!gs || weather === 'clear') return 'clear';
   if (getCommanderWeatherImmunity(tile, camp, gs.tileMap)) return 'clear';
-  return gs.weather;
+  return weather;
 }
 
 export function getCommanderWeatherDebuff(tile, camp, gs) {

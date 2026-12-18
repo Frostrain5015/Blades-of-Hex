@@ -12,7 +12,7 @@ function transportSensitiveDefense(unit) {
 }
 
 // Runtime movement only. A preset or loaded transport has no new result.
-export function applyMovedTransportState(unit,state,delayMs=0) {
+export function applyMovedTransportState(unit,state,delayMs=0,departureTile=unit?.tile) {
     if (!unit?.tile || !isEmbarkableLandUnit(unit)) return false;
     const next=!isLandTravelTile(unit.tile);
     const entered=next && !unit.isEmbarked;
@@ -21,10 +21,13 @@ export function applyMovedTransportState(unit,state,delayMs=0) {
         return false;
     }
     const attackBefore=unit.getEffectiveAttack(), defenseBefore=transportSensitiveDefense(unit);
+    const rangeBefore=unit.getEffectiveRange({state,tile:departureTile});
     unit.isEmbarked=true;
     const {x,y,q,r}=unit.tile;
     const entry={ result:'statReduced',x,y,q,r,delayMs };
     enqueueResultFloatText({...entry,stat:'attack',before:attackBefore,after:unit.getEffectiveAttack()},{gs:state});
     enqueueResultFloatText({...entry,stat:'defense',before:defenseBefore,after:transportSensitiveDefense(unit)},{gs:state});
+    enqueueResultFloatText({...entry,stat:'range',before:rangeBefore,after:unit.getEffectiveRange({state}),
+        subjectUnitId:unit.id},{gs:state});
     return true;
 }

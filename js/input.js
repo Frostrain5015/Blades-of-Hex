@@ -1,3 +1,4 @@
+import { setWeatherWithRangeFeedback } from './weatherRangeFeedback.js';
 import { getOrbitalCardGrantPose } from './orbitalAuthorizationFx.js';
 import { isAirfieldOperational, isDefenseBuildingOperational, isFieldFortificationOperational } from '../rules/fortificationReadiness.js';
 import { STRAFE_MISSING_HP_TEXT } from '../rules/strafe.js';
@@ -1523,15 +1524,15 @@ function _getPassiveRuntimeState(unit, skill) {
 
     if (unit.commander === 'ironGuard' && skill.name === '守护') {
         const balance = COMMANDER_BALANCE_CONFIG.ironGuard.balance;
-        const shield = Math.max(0, unit._shield || 0);
+        const shield = Math.max(0, unit._campaignWardAura?.hp ?? unit._shield ?? 0);
         presentation.active = shield > 0;
-        presentation.intensity = shield / (skill.shieldMax || balance.shieldMax);
+        presentation.intensity = shield / (unit._campaignWardAura?.maxHp || skill.shieldMax || balance.shieldMax);
         presentation.status = '当前生效 护盾 ' + shield;
         if (shield <= 0) presentation.color = '#7b8790';
     }
 
     if (unit.commander === 'ironGuard' && skill.name === '守护灵光') {
-        const shield = Math.max(0, unit._shield || 0);
+        const shield = Math.max(0, unit._campaignWardAura?.hp ?? unit._shield ?? 0);
         presentation.status = shield > 0 ? '当前生效' : '护盾耗尽 当前失效';
         presentation.active = shield > 0;
         presentation.intensity = presentation.active ? 1 : 0;
@@ -3725,7 +3726,7 @@ function _applyWeatherChoice(chosenWeather) {
     if (!unit) return;
 
     // 锁定天气：不覆盖 lastWeather（让自然天气循环在锁定结束后干净恢复），设 resume 标记
-    gameState.weather = chosenWeather;
+    setWeatherWithRangeFeedback(gameState,chosenWeather);
     gameState._starlightResume = true;
     gameState.weatherLockUntil = getRoundIndex(gameState) + 2;
     updateAllFogOfWar(gameState);

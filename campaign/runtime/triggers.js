@@ -1,3 +1,4 @@
+import { setWeatherWithRangeFeedback } from '../../js/weatherRangeFeedback.js';
 import { Unit } from '../../js/Unit.js';
 import { chooseDefaultSpecialization } from '../../rules/units.js';
 import { computeCampBorders } from '../../js/HexTile.js';
@@ -461,7 +462,7 @@ function runAction(action, ctx) {
             const previousWeather = gameState.weather;
             gameState._campaignWeatherCycle = action.weather === 'cycle';
             if (action.weather === 'cycle') { gameState.weather = 'clear'; gameState.lastWeather = null; }
-            else { gameState.lastWeather = gameState.weather; gameState.weather = action.weather; }
+            else { gameState.lastWeather = gameState.weather; setWeatherWithRangeFeedback(gameState,action.weather); }
             if (gameState.weather !== previousWeather) updateAllFogOfWar(gameState);
             invalidateBoard(); updateUI(); break;
         }

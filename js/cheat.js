@@ -1,3 +1,4 @@
+import { setWeatherWithRangeFeedback } from './weatherRangeFeedback.js';
 import { gameState, notify, updateUI, logMessage, clearselection } from './state.js';
 import { isNetworkGame } from './network.js';
 import { triggerVictoryEffect } from './gameLogic.js';
@@ -219,7 +220,7 @@ function exec(cmd) {
                 notify('用法: /weather <clear|rain|fog|wind>', 'error');
                 break;
             }
-            gameState.weather = args[1];
+            setWeatherWithRangeFeedback(gameState,args[1]);
             gameState.lastWeather = args[1] === 'clear' ? gameState.lastWeather : args[1];
             updateAllFogOfWar(gameState);
             updateUI();

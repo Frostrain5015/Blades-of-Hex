@@ -1,6 +1,6 @@
 import { getAttackReadyEffects } from '../rules/attackReadyEffects.js';
 import { getStrafeMissingHpAttack } from '../rules/strafe.js';
-import { applyWatcherDefense, WATCHER_MOVEMENT_REDUCTION, campaignBlocksAttack, campaignProtected } from '../rules/campaignCombat.js';
+import { applyWatcherDefense, WATCHER_MOVEMENT_REDUCTION, absorbCampaignWard, campaignBlocksAttack, campaignProtected } from '../rules/campaignCombat.js';
 import { presentCampaignWardBlock } from './wardBlockPresentation.js';
 import { resultDamageType } from '../rules/damageTypes.js';
 import { isDefenseBuildingOperational, isFieldFortificationOperational } from '../rules/fortificationReadiness.js';
@@ -640,20 +640,20 @@ export class Unit {
         return Math.round((base * (1 + mods.atkPct / 100 + aureliaOathBonus + getIrisNavalMedalBonus(_gameState, this) + getNeverSurrenderAttackBonus(_gameState, this.camp)) + mods.atkFlat) * moraleMulti);
     }
 
-    getEffectiveRange() {
+    getEffectiveRange({state = _gameState, tile = this.tile, weather = state?.weather} = {}) {
         const base = getUnitCombatRange(this);
         let range = this.type === 'carrier' && this.commander === 'colonel' && !areCommanderMechanicsSuppressed(this)
             ? base + COLONEL_AIR_RANGE_BONUS
             : base;
-        if (this.isEmbarked || !isMechanicEnabled(_gameState, 'weatherEffects')) return range;
-        const weather = getEffectiveWeather(this.tile, this.camp, _gameState);
+        if (this.isEmbarked || !isMechanicEnabled(state, 'weatherEffects')) return range;
+        const effectiveWeather = getEffectiveWeather(tile, this.camp, state, weather);
         const baseType = getUnitBaseType(this);
         const fogAffected = baseType === 'archer'
             || this.config?.movementDomain === 'naval'
             || (this.config?.building && Number(this.config?.speed || 0) === 0);
-        if (weather === 'fog' && fogAffected && !hasNegativeWeatherImmunity(_gameState, this.camp)) {
+        if (effectiveWeather === 'fog' && fogAffected && !hasNegativeWeatherImmunity(state, this.camp)) {
             range += COMBAT_BALANCE.weather.fogArcherRangeDelta;
-        } else if (weather === 'wind' && baseType === 'archer') {
+        } else if (effectiveWeather === 'wind' && baseType === 'archer') {
             range += COMBAT_BALANCE.weather.windArcherRangeDelta;
         }
         return Math.max(1, range);
@@ -1105,6 +1105,7 @@ export class Unit {
         const damageResult = opts.damageResult;
         if (damageResult) {
             damageResult.amount = 0;
+            damageResult.wardAbsorbed = 0;
             damageResult.dodged = false;
             damageResult.damageType = resultDamageType(source,effect);
         }
@@ -1171,6 +1172,18 @@ export class Unit {
             }
             // 计量每次变动都通知表现层刷新 HUD（延迟结算路径不在常规 updateUI 节拍上）
             if (eagleCampKey || eagleTakenCampKey) emit('fx:eagleMeterChanged');
+        }
+
+        const airWardHit = opts.wardAir || (source==='air' || opts.eagleAirForceCampKey
+            || attacker?.type==='carrier' || attacker?._isDrone);
+        const wardAbsorbed = absorbCampaignWard(_gameState,this.tile,this,actualDmg,{
+            source,attacker,sourceCampKey,air:airWardHit,
+            delayMs:Math.max(impactDelayMs || 0,(this._deferImpactFxUntil || 0)-performance.now())
+        });
+        if (wardAbsorbed>0) {
+            actualDmg-=wardAbsorbed;
+            if(damageResult)damageResult.wardAbsorbed=wardAbsorbed;
+            if(actualDmg<=0)return false;
         }
 
         // 护盾优先吸收伤害（魔法伤害沿用对应来源的原有绕盾规则）

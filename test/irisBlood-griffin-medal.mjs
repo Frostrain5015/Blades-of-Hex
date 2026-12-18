@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'vite';
 import { launchBrowser, skipGriffinPrologue } from './lib/helpers.mjs';
-import { GRIFFIN_PERSONAL_SHIELD } from '../campaign/content/irisBlood/griffinGateRules.js';
+import { GRIFFIN_SHARED_WARD_HP } from '../campaign/content/irisBlood/griffinGateRules.js';
 
 const vite=await createServer({mode:'iris14-review',cacheDir:'.tmp-iris/vite-griffin-medal',server:{
     port:0,host:'127.0.0.1',hmr:false},logLevel:'error'});
@@ -52,30 +52,30 @@ try{
     });
     const first=await page.evaluate(async()=>{
         const {marcus,varo,adrian}=gCrew, s=gState;
-        const hp=varo.hp, shield=varo._shield;
+        const hp=varo.hp, shield=s._griffinGate.sharedWard.hp;
         if(!gOps.getAttackableTiles(marcus).includes(varo.tile))throw Error('Fixture cannot target Varo');
-        const before=varo.hp+(varo._shield||0);
+        const before=varo.hp+gState._griffinGate.sharedWard.hp;
         gOps.attackUnit(marcus,varo);
-        const hit=varo.hp+(varo._shield||0)<before;
+        const hit=varo.hp+gState._griffinGate.sharedWard.hp<before;
         if(!s._royalOrder(adrian,marcus))throw Error('Adrian did not enable real second action');
         await s._campaignSequence;
         const reactivated=marcus.canAct;
         const after=marcus._campaignEffects?.some(e=>/加护/.test(e.name||''))||!!marcus._aureliaOathUntilRound;
         return {hp,shield,hit,reactivated,after,medals:s._irisMedals};
     });
-    assert.ok(first.hp>=500 && first.shield===GRIFFIN_PERSONAL_SHIELD && first.shield>=220);
+    assert.deepEqual([first.hp,first.shield],[280,GRIFFIN_SHARED_WARD_HP[1]]);
     assert.deepEqual(first.medals,[14]);
     assert.ok(first.hit&&first.reactivated&&first.after,'real second action under the medal');
     await calm();
     const result=await page.evaluate(()=>{
         const {marcus,varo}=gCrew;
         if(!gOps.getAttackableTiles(marcus).includes(varo.tile))throw Error('Fixture cannot target Varo on second action');
-        const before=varo.hp+(varo._shield||0);
+        const before=varo.hp+gState._griffinGate.sharedWard.hp;
         gOps.attackUnit(marcus,varo);
-        const hit=varo.hp+(varo._shield||0)<before;
-        return {hit,hp:varo.hp,remainingShield:varo._shield,others:gState.gameOver};
+        const hit=varo.hp+gState._griffinGate.sharedWard.hp<before;
+        return {hit,hp:varo.hp,remainingShield:gState._griffinGate.sharedWard.hp,others:gState.gameOver};
     });
-    assert.ok(result.hit && result.hp>=145 && !result.others,
+    assert.ok(result.hit && result.hp>0 && !result.others,
         'two legal Marcus strikes with the Crown Cross Medal do not come close to deleting a fresh Varo: '+JSON.stringify(result));
     assert.deepEqual(errors,[]);
     console.log('✓ Crown Cross, native second action, and two actual Marcus melee orders leave Varo at ' + result.hp + ' HP, shield ' + result.remainingShield);

@@ -1,6 +1,6 @@
-// Opt-in pixel regression for the localized Griffin Gate reveal. Compare against
-// the previous shipping art, across six moments, without loading a live game.
-// Requires that local Git contains BOH_ART_BASELINE (defaults to the release).
+// Shelf-regression for tower art plus intentional lighter shield retune.
+// The old mask still supplies the outer-boundary envelope; the new edge
+// should be transparent outside, brightest inside, and leave the pawn clear.
 import { chromium } from 'playwright';
 import { execFileSync } from 'node:child_process';
 import {createServer} from 'node:http';import {readFileSync} from 'node:fs';
@@ -44,8 +44,24 @@ const out=await page.evaluate(async()=>{
    }
    results.push({type,growth,mean:total/Math.max(1,count),large:large/Math.max(1,count),outside,heightDelta:Math.abs(minY-minY2)});
  }
- return results;
+ const edgeAt=134.5+Math.sqrt(3)*H*1.5;
+ const x0=Math.floor(edgeAt),y0=128;
+ const profile=(api,region,c)=>{c.clearRect(0,0,300,270);
+   api.drawShieldFootprint(c,region,1,1,{quiet:true,now:500,start:0,closed:true});
+   const data=c.getImageData(0,0,300,270).data,alpha=(x,y)=>data[(y*300+x)*4+3];
+   return {center:alpha(135,y0),profile:[-17,-12,-8,-5,-3,-1,0,1,2,3,4,5].map(dx=>alpha(x0+dx,y0)),x0};
+ };
+ return {results,profiles:surfaces.map(({api,c,region})=>profile(api,region,c))};
 });
-for(const q of out) assert(q.outside===0&&q.heightDelta<=1&&q.mean<8&&q.large<.08,JSON.stringify(q));
-console.log('12 shield/tower keyframes: no paint outside reference contour. Max mean premultiplied-channel delta:',Math.max(...out.map(q=>q.mean)).toFixed(2));
+for(const q of out.results) {
+    assert.equal(q.outside,0,JSON.stringify(q));
+    if(q.type==='tower')assert(q.heightDelta<=1&&q.mean<8&&q.large<.08,JSON.stringify(q));
+}
+const [shipping,newWard]=out.profiles;
+const [bed,soft,near,glow,lip,innerCore,hairline,...outside]=newWard.profile;
+assert(newWard.center<=shipping.center*.6&&newWard.center>4,JSON.stringify(out.profiles));
+assert(bed<soft&&soft<near&&near<glow&&glow<lip&&lip<innerCore&&innerCore<=hairline,JSON.stringify(newWard));
+assert(hairline>85&&outside.every(a=>a===0),JSON.stringify(newWard));
+assert(newWard.profile.filter(a=>a>120).length<shipping.profile.filter(a=>a>120).length,JSON.stringify(out.profiles));
+console.log('Six unchanged tower frames; six clipped ward reveals. Lighter bed and narrow inward reflection:',JSON.stringify(out.profiles));
 }finally{await browser?.close();server.close();}

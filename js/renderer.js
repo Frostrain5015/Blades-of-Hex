@@ -845,6 +845,9 @@ function _renderGame() {
             for (let i = 0, len = tiles.length; i < len; i++) tiles[i].drawForegroundMapDetails(ctx);
         }
     }
+    // Glass refracts the pawns and front banks without washing out their
+    // faction flags, nameplates, status icons, targeting, or result numbers.
+    drawFxLayer('wardGlass', ctx, now);
     // Every cloth surface is deformed in one WebGL2 batch. Canvas2D finials
     // are deliberately composited afterwards so the cloth cannot cover them.
     if (perfEnabled()) measure('drawBattlefieldFlags', () => drawBattlefieldFlags(ctx, gameState, now));
@@ -3672,6 +3675,12 @@ function drawDamageTexts(now,viewer,texts) {
         text.timeLeft-=now-text.lastUpdate;
         text.lastUpdate=now;
         if (text.timeLeft<=0) continue;
+        if (text.subjectUnitId!=null) {
+            concealmentViewer ??=getViewingCamp();
+            const subject=gameState.tileMap.get(`${text.q},${text.r}`)?.unit;
+            if (subject?.id!==text.subjectUnitId || subject._campaignHidden
+                || !isUnitVisibleToCamp(subject,concealmentViewer,gameState)) continue;
+        }
         if (text.tone==='concealment' || Array.isArray(text.visibleToCampKeys)) {
             concealmentViewer ??=getViewingCamp();
             const key=campToKey(concealmentViewer);

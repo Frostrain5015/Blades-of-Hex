@@ -3,7 +3,9 @@
 import { registerFxLayer } from '../../../js/fxRegistry.js';
 import { settings } from '../../../js/settingsRuntime.js';
 import { getUnitVisualPos } from '../../../js/unitRenderer.js';
-import { isFriendly } from '../../../rules/diplomacy.js';
+import { getViewingCamp } from '../../../js/state.js';
+import { isStealthUnit, isUnitVisibleToCamp } from '../../../rules/visibility.js';
+import { getPresentedTileVisibilityState } from '../../../js/fogOfWar.js';
 import { HEX_NEIGHBORS } from '../../../rules/hex.js';
 import { playSound } from '../../../js/audio.js';
 import { animate, delay } from './sequence.js';
@@ -19,7 +21,7 @@ import {
 } from './griffinGateArt.js';
 import { mountGriffinGateHud } from './griffinGateHud.js';
 import { GRIFFIN_BRIDGE_CELLS, GRIFFIN_ROADS, griffinBoard } from './griffinGateMap.js';
-import { GRIFFIN_PERSONAL_SHIELD } from './griffinGateRules.js';
+import { makeWardImpact, makeWardImpactQueue } from './griffinWardContact.js';
 
 const motion=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
 const still=()=>!!(settings.reducedMotion || motion?.matches || settings.performanceProfile==='low');
@@ -27,7 +29,6 @@ const clock=()=>performance.now();
 const raiseMs=925;
 const openingTowerStagger=175;
 const recallMs=810, transferAt=415, unveilAt=698;
-const TAU=Math.PI*2;
 const tileKey=(q,r)=>q+','+r;
 
 function compileTerrain(tileMap) {
@@ -142,32 +143,6 @@ function cacheBridge(bridge) {
         c=>drawTramBridge(c,bridge));
 }
 
-function personalShield(c,state,boss,now,quiet) {
-    if (!boss?.tile || boss.hp<=0 || !(boss._shield>0)) return;
-    const from=getUnitVisualPos(boss);
-    const fraction=Math.min(1,boss._shield/Math.max(1,boss._shieldMax||GRIFFIN_PERSONAL_SHIELD));
-    c.save();c.lineCap='round';
-    for (const [dq,dr] of HEX_NEIGHBORS) {
-        const guard=state.tileMap.get(tileKey(boss.tile.q+dq,boss.tile.r+dr))?.unit;
-        if (!guard || guard.hp<=0 || guard._campaignHidden || !isFriendly(state,boss.camp,guard.camp)) continue;
-        const to=getUnitVisualPos(guard);
-        const mx=(from.x+to.x)/2, my=(from.y+to.y)/2+10;
-        c.beginPath();c.moveTo(from.x,from.y+6);
-        c.quadraticCurveTo(mx,my,to.x,to.y+6);
-        c.strokeStyle='#2b2220dc';c.lineWidth=5;c.stroke();
-        c.strokeStyle='#d9b57bdf';c.lineWidth=2.2;c.stroke();
-        c.setLineDash([1.5,4.1]);c.lineDashOffset=quiet?0:-now/190;
-        c.strokeStyle='#fff1d1';c.lineWidth=1.1;c.stroke();
-        c.setLineDash([]);
-        c.beginPath();c.arc(to.x,to.y+1,18,.18,1.22);
-        c.strokeStyle='#e8be75a3';c.lineWidth=2;c.stroke();
-    }
-    c.beginPath();c.arc(from.x,from.y+1,23,-Math.PI/2,-Math.PI/2+TAU*fraction);
-    c.strokeStyle='#4b3224d4';c.lineWidth=3.6;c.stroke();
-    c.strokeStyle='#ead095';c.lineWidth=1.7;c.stroke();
-    c.restore();
-}
-
 export function createGriffinGateFx(state,{towers,boss,signal}) {
     const hud=mountGriffinGateHud(state,towers,boss);
     if(hud)hud.root.style.display='none';
@@ -180,17 +155,27 @@ export function createGriffinGateFx(state,{towers,boss,signal}) {
     let scene=null,feedKey='',feeds=[],sourceWard=null,chargeAt=0,recall=null,cast=null;
     let disposed=false;
     const createZone=()=>({key:'',shape:[],active:false,riseAt:-Infinity,quietAt:-Infinity,fallAt:-Infinity,riseMs:raiseMs});
-    const outer=createZone(), barracks=createZone(), zones=[outer,barracks];
+    const outer=createZone(), barracks=createZone(), mobile=createZone(), zones=[outer,barracks,mobile];
+    const hits=makeWardImpactQueue();
+    let mobileReceiver=mobile;
+    function canShowTile(tile,now) {
+        if (!tile||tile.unit?._campaignHidden)return false;
+        if (!state.skirmishFog&&!isStealthUnit(tile.unit))return true;
+        const viewer=getViewingCamp();
+        return getPresentedTileVisibilityState(tile,viewer,state,now)==='visible'
+            &&(!tile.unit||!isStealthUnit(tile.unit)||isUnitVisibleToCamp(tile.unit,viewer,state));
+    }
+    const mayShowImpact=(v,now)=>canShowTile(v.target,now)&&canShowTile(v.source,now);
     const asTile=tile=>tile?.x!=null?tile:tile?.q!=null?state.tileMap.get(tileKey(tile.q,tile.r))
         :state.tileMap.get(Array.isArray(tile)?tile.join(','):tile);
     const realTiles=items=>(items||[]).map(asTile).filter(t=>t&&t.renderOnly!==true&&t.playable!==false);
     const keyOf=tiles=>tiles.map(t=>tileKey(t.q,t.r)).sort().join('|');
 
-    function setZone(zone,tiles,now,reveal) {
+    function setZone(zone,tiles,now,reveal,{preserve=false}={}) {
         const key=keyOf(tiles);
         if (key) {
             if (key!==zone.key) zone.shape=buildGateEnvelope(tiles);
-            if (!zone.active || key!==zone.key) {
+            if (!zone.active || key!==zone.key&&!preserve) {
                 zone.riseMs=reveal==='recast'?WARD_SCAN_MS:raiseMs;
                 zone.riseAt=reveal==='instant'?now-zone.riseMs
                     :reveal==='stagger'?now+(zone===outer?300:100)
@@ -211,6 +196,8 @@ export function createGriffinGateFx(state,{towers,boss,signal}) {
     // is hidden. A fresh ordinary recall still charges only once landed.
     const charging=()=>scene?.recharge&&(!recall||recall.carryCharge)
         &&boss?.hp>0&&boss.tile&&!boss._campaignHidden;
+    const growth=(zone,now,quiet)=>quiet?ease(frac(now,zone.quietAt,QUIET_WARD_MS)):ease(frac(now,zone.riseAt,zone.riseMs));
+    let drawnFeedRipples=null,feedFrame=-Infinity;
     const layers=[
         registerFxLayer('ground',(c,now)=>{
             if(disposed) return;
@@ -226,10 +213,9 @@ export function createGriffinGateFx(state,{towers,boss,signal}) {
             }
             const casting=cast&&!quiet&&now<cast.start+CAST_MS;
             const elapsed=casting?Math.max(0,now-cast.start):0;
-            const growth=zone=>quiet?ease(frac(now,zone.quietAt,QUIET_WARD_MS)):ease(frac(now,zone.riseAt,zone.riseMs));
             const ripples=sourceWard?.active&&scene.closed
                 ?drawGriffinEnergy(c,feeds,{quiet,now,start:sourceWard.riseAt+sourceWard.riseMs+135,
-                    gain:casting?1:growth(sourceWard),routeGain:index=>{
+                    gain:casting?1:growth(sourceWard,now,quiet),routeGain:index=>{
                         if(casting)return ease(frac(elapsed,towerPowerArrives(index),100));
                         const marker=track[index];
                         const connected=quiet?(marker.quietAt??-Infinity)+QUIET_TOWER_MS
@@ -247,13 +233,7 @@ export function createGriffinGateFx(state,{towers,boss,signal}) {
                 }
                 drawVaroRecast(c,cast.origin,feeds,elapsed,ripples);
             }
-            for (const zone of zones) {
-                const progress=zone.active?growth(zone):1;
-                const alpha=zone.active?(quiet?progress:progress>0?1:0):wardFalter(now-zone.fallAt,quiet);
-                if (alpha<=0||!zone.shape.length) continue;
-                drawShieldFootprint(c,zone.shape,alpha,quiet?1:progress,{quiet,now,
-                    start:zone.riseAt+zone.riseMs+1540,closed:zone.active,ripples:zone===sourceWard?ripples:[]});
-            }
+            drawnFeedRipples=ripples;feedFrame=now;
             // An empty, destroyed or still-assembling tower never exposes
             // an invisible blocker. Obsolete, now-walkable sites stay bare.
             for(const pad of foundations)
@@ -263,7 +243,6 @@ export function createGriffinGateFx(state,{towers,boss,signal}) {
         registerFxLayer('underUnits',(c,now)=>{
             if(!scene || disposed)return;
             const quiet=still();
-            if (scene.phase>=2&&!scene.closed&&!boss?._campaignHidden)personalShield(c,state,boss,now,quiet);
             if (charging())
                 drawVaroRecharge(c,getUnitVisualPos(boss),now-chargeAt,quiet);
             if (recall) drawVaroRecall(c,recall,recall.t);
@@ -289,6 +268,22 @@ export function createGriffinGateFx(state,{towers,boss,signal}) {
                 const build=marker.intro&&!quiet?frac(now,marker.spawnAt,260):1;
                 drawGateTower(c,tower,i,{closed:true,now,quiet,hit,repair,spawn,build});
             });
+        },183),
+        registerFxLayer('wardGlass',(c,now)=>{
+            if(!scene||disposed)return;
+            const quiet=still();
+            for (const zone of zones) {
+                const progress=zone.active?growth(zone,now,quiet):1;
+                const alpha=zone.active?(quiet?progress:progress>0?1:0):wardFalter(now-zone.fallAt,quiet);
+                if (alpha<=0||!zone.shape.length) continue;
+                drawShieldFootprint(c,zone.shape,alpha,quiet?1:progress,{quiet,now,
+                    start:zone.riseAt+zone.riseMs+1540,closed:zone.active,ripples:zone===sourceWard&&feedFrame===now?drawnFeedRipples:undefined});
+            }
+        },181),
+        // Surface contact sits over airborne/projectile art and pawns, below
+        // result typography/fog. Paused or reordered draws still use board time.
+        registerFxLayer('combatFx',(c,now)=>{
+            if(scene&&!disposed)hits.draw(c,now,still(),mayShowImpact);
         },183)
     ];
 
@@ -297,7 +292,7 @@ export function createGriffinGateFx(state,{towers,boss,signal}) {
         disposed=true;
         signal?.removeEventListener('abort',dispose);
         for(const off of layers)off();
-        hud?.dispose();
+        hits.clear();hud?.dispose();
     }
 
     signal?.addEventListener('abort',dispose,{once:true});
@@ -310,11 +305,36 @@ export function createGriffinGateFx(state,{towers,boss,signal}) {
             const reveal=recast?'recast':!previous?next.reveal:null;
             if(recast)cast={start:now,origin:boss.tile,wasCharging:previous.recharge};
             else if(!next.closed||cast&&now-cast.start>=CAST_MS)cast=null;
-            setZone(outer,realTiles(next.coverOuter??(next.closed?next.coveredTiles:[])),now,reveal);
-            setZone(barracks,realTiles(next.coverBarracks),now,reveal);
+            const court=realTiles(next.coverOuter??(next.closed?next.coveredTiles:[]));
+            const camp=realTiles(next.coverBarracks);
+            const close=realTiles(next.varoWardTiles);
+            const courtKey=keyOf(court),campKey=keyOf(camp);
+            // One pool, one silhouette. When Varo stands in his fort, union the
+            // attached aura with the fort instead of drawing a second glass bed
+            // and a bright internal seam. Do this on snapshots, never per frame.
+            let isolated=close;
+            if(close.length) {
+                const joins=tiles=>tiles.some(t=>close.some(a=>t===a||HEX_NEIGHBORS.some(
+                    ([q,r])=>a.q+q===t.q&&a.r+r===t.r)));
+                const host=joins(camp)?camp:joins(court)?court:null;
+                mobileReceiver=host===camp?barracks:host===court?outer:mobile;
+                if(host) {
+                    const known=new Set(host);
+                    for(const t of close)if(!known.has(t))host.push(t);
+                    isolated=[];
+                }
+            }
+            // Varo moving a single hex must not replay a full city formation.
+            setZone(outer,court,now,reveal,{preserve:!recast&&courtKey===outer.baseKey});
+            setZone(barracks,camp,now,reveal,{preserve:!recast&&campKey===barracks.baseKey});
+            outer.baseKey=courtKey;barracks.baseKey=campKey;
+            setZone(mobile,isolated,now,reveal??'instant');
+            // A still-live aura moving into the city is already present in the
+            // union's new footprint; do not leave a second flickering outline.
+            if(close.length&&!isolated.length)mobile.fallAt=-Infinity;
             const feedKeyNow=keyOf(realTiles(next.feedTiles));
             const ward=feedKeyNow
-                ? zones.find(zone=>zone.active&&zone.key===feedKeyNow)
+                ? (campKey===feedKeyNow&&barracks.active?barracks:courtKey===feedKeyNow&&outer.active?outer:null)
                 : next.feedTiles==null&&outer.active?outer:null;
             const positions=(ward?.key||'')+'#'+towers.map(t=>t.tile?tileKey(t.tile.q,t.tile.r):'-').join('|');
             if (ward!==sourceWard||positions!==feedKey) {
@@ -349,6 +369,18 @@ export function createGriffinGateFx(state,{towers,boss,signal}) {
             scene={...next};
             if(hud&&!previous)hud.root.style.removeProperty('display');
             hud?.sync(scene);
+        },
+        shieldImpact({source,target,zone='outer',air=false,at=clock()}={}) {
+            if(disposed||!scene)return false;
+            const from=asTile(source),to=asTile(target);
+            if(!from||!to||!canShowTile(from,at)||!canShowTile(to,at))return false;
+            const receiver=zone==='varo'?mobileReceiver:zone==='barracks'?barracks:outer;
+            // Retiring contours are deliberately retained: a final debit
+            // may clear live coverage before its projectile visibly lands.
+            const effects=makeWardImpact(from,to,receiver.shape,{air,at});
+            if(!effects)return false;
+            hits.push(effects);
+            return true;
         },
         towerHit(tower) {
             const item=track.find(value=>value.tower===tower || value.tower.id===tower?.id || value.tower.id===tower);

@@ -61,6 +61,12 @@ export function campaignBlocksAttack(state, tile, unit = null) {
     return state?._campaignCombat?.showProtectedAttackBlock === true && campaignProtected(state, tile, unit);
 }
 
+// Finite campaign shields consume real, already-resolved attack power.
+export function absorbCampaignWard(state,tile,unit,damage,impact={}) {
+    if (!(damage>0) || !tile) return 0;
+    return state?._campaignCombat?.absorbWard?.(tile,unit,damage,impact) || 0;
+}
+
 export function campaignCityProtected(tileMap, tile) {
     const scope=byMap.get(tileMap);
     return !!(scope && scope.state._campaignCombat===scope.policy && campaignProtected(scope.state,tile));

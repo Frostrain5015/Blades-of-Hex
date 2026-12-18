@@ -42,7 +42,8 @@ test('healing and self-inflicted qixue cost get separate realized attack and def
     unit.hp=100;
     assert.equal(berserker.activeSkill.onActivate(unit,{gameState:s,logMessage(){}}),true);
     assert.equal(unit.hp,70);
-    assert.deepEqual(labels().filter(f=>f.tone==='auraGain').map(f=>f.text),['攻击提高','防御提高']);
+    assert.deepEqual(labels().filter(f=>f.tone==='auraGain').map(f=>f.text),
+        ['攻击提高','防御提高','暴击率提高']);
 });
 test('a multi-bucket crossing produces two labels, no capped or lethal results, and no stack counter text', () => {
     const unit=troop();

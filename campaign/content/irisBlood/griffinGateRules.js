@@ -1,7 +1,24 @@
 export const GRIFFIN_ROUTE_VARIABLE = 'iris14Route';
 export const GRIFFIN_TOWER_COUNT = 2;
-export const GRIFFIN_PERSONAL_SHIELD = 240;
-export const GRIFFIN_RECOVERY = 45;
+export const GRIFFIN_VARO_PHASE_HP = Object.freeze([280, 280]);
+export const GRIFFIN_SHARED_WARD_HP = Object.freeze([200, 300]);
+
+export function createGriffinSharedWard() {
+    const view={maxHp:GRIFFIN_SHARED_WARD_HP[0],hp:GRIFFIN_SHARED_WARD_HP[0]};
+    return {
+        view,
+        repair(secondLife) {
+            view.maxHp=GRIFFIN_SHARED_WARD_HP[secondLife ? 1 : 0];
+            view.hp=view.maxHp;
+        },
+        absorb(damage) {
+            const before=view.hp;
+            const absorbed=Number.isFinite(damage) ? Math.min(before,Math.max(0,Math.round(damage))) : 0;
+            view.hp-=absorbed;
+            return {before,after:view.hp,absorbed};
+        }
+    };
+}
 export const GRIFFIN_SPEED_ROUND = 15;
 export const GRIFFIN_REQUIRED = Object.freeze({adrian:'阿德里安',marcus:'马库斯'});
 

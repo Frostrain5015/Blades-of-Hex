@@ -10,6 +10,7 @@ import { on, off } from './eventBus.js';
 //   ground         — 地块覆盖层之后、单位六边形辉光之前（缚足色层/灵光/力场/魂印）
 //   underUnits     — 立绘之后、单位徽章之前（圣骑士剑环后半圈、亡魂印记和引魂轨迹）
 //   badgeLight     — 棋子表面光照，位于前景、旗帜、姓名及状态行之下
+//   wardGlass      Ward surfaces above the pawns and fortifications, below flags and HUD labels.
 //   aboveUnits     — 单位与旗帜之后（星移光柱）
 //   overSkillFx    — 将领技能触发特效之后（圣骑士剑环前半圈）
 //   weatherOverlay — 天气粒子之后（占星者星光力场覆绘）

@@ -10,6 +10,7 @@ import { buildUnitEffectItems } from '../js/effectItems.js';
 import { changeUnitCamp } from '../js/commanderInterface.js';
 import { damageCityWithFeedback } from '../js/cityDamageFeedback.js';
 import { applyMovedTransportState } from '../js/transportFeedback.js';
+import { setWeatherWithRangeFeedback } from '../js/weatherRangeFeedback.js';
 import { buildAirCommandDamageTexts } from '../rules/airCommands.js';
 import { COMMANDER_WINDUP_MS } from '../js/commanderImpactFx.js';
 
@@ -139,6 +140,73 @@ test('transport penalties appear on the actual embarkation only, and do not repe
     ]);
     const landedAction=actions[2];
     assert.equal((landedAction.outcome.floatTexts||[]).some(f=>f.text==='已登陆'||f.text==='解除运输'),false);
+});
+
+test('artillery transport reports the actual range loss, not landing recovery or a clamped fog range',()=>{
+    for(const [weather,range,expected] of [['clear',2,['射程降低']],['wind',3,['射程降低']],['fog',1,[]]]) {
+        const {at,troop}=board();
+        at(1).surface='shallowWater';
+        const unit=troop('archer',0);
+        s.weather=weather;
+        assert.equal(unit.getEffectiveRange(),range);
+        startMatchRecording(s);
+        unit.remainingMP=4;
+        engine.moveUnit(unit,at(1));
+        assert.equal(unit.getEffectiveRange(),1);
+        unit.remainingMP=4;unit.canAct=true;
+        engine.moveUnit(unit,at(2));
+        assert.equal(unit.getEffectiveRange(),range);
+        const labels=getCurrentMatchLog().timeline.filter(e=>e.actionType==='move').map(e=>
+            (e.outcome.floatTexts||[]).filter(f=>f.text?.startsWith('射程')).map(f=>f.text));
+        assert.deepEqual(labels,[expected,[]]);
+    }
+});
+
+test('new wind and fog announce only real range changes; expiry and unchanged values are silent',()=>{
+    const {at,troop}=board();
+    const gun=troop('archer',0);
+    const infantry=troop('infantry',1);
+    const watch=troop('infantry',8,1);
+    watch.commander='astrologer';
+    const sheltered=troop('archer',8,0);
+    const battery=troop('shoreBattery',3,-1);
+    const embarked=troop('archer',4);
+    at(4).surface='shallowWater';embarked.isEmbarked=true;
+    at(2,1).surface='deepWater';
+    const ship=troop('destroyer',2,1);
+    const labels=()=>s._pendingFloatTexts.filter(f=>f.text?.startsWith('射程')).map(f=>[f.subjectUnitId,f.text]);
+    s._pendingFloatTexts=[];
+    setWeatherWithRangeFeedback(s,'wind');
+    assert.deepEqual([gun.getEffectiveRange(),infantry.getEffectiveRange(),embarked.getEffectiveRange(),sheltered.getEffectiveRange()],[3,1,1,2]);
+    assert.deepEqual(labels(),[[gun.id,'射程提高']]);
+    setWeatherWithRangeFeedback(s,'wind');
+    setWeatherWithRangeFeedback(s,'clear');
+    assert.deepEqual(labels(),[[gun.id,'射程提高']]);
+    s._pendingFloatTexts=[];
+    setWeatherWithRangeFeedback(s,'fog');
+    assert.equal(ship.getEffectiveRange(),1,'range floor does not generate a float');
+    assert.equal(sheltered.getEffectiveRange(),2,'weather shield protects both sides');
+    assert.deepEqual(labels().sort(),[[gun.id,'射程降低'],[battery.id,'射程降低']].sort());
+    s._pendingFloatTexts=[];
+    setWeatherWithRangeFeedback(s,'wind');
+    assert.deepEqual(labels(),[[gun.id,'射程提高']],'a shore battery only recovering from fog is silent');
+});
+
+test('a real round change records weather range results with the end-turn action',async()=>{
+    const {troop,enemy}=board();
+    const gun=troop('archer',0);
+    troop('infantry',5);
+    s.currentCamp=enemy;
+    s.turnOrder=['player1','player2'];
+    s.turnCounter=7;
+    s._starlightResume=true; // Enter the native weather update at the next round.
+    s.rng.int=()=>4;
+    startMatchRecording(s);
+    assert.equal(await advanceAutomatedTurn(),true);
+    assert.equal(s.weather,'wind');
+    const action=getCurrentMatchLog().timeline.find(e=>e.actionType==='endTurn');
+    assert.deepEqual(action.outcome.floatTexts.filter(f=>f.text==='射程提高')
+        .map(f=>f.subjectUnitId),[gun.id]);
 });
 
 test('embarkation does not report an attack decrease if attack was unchanged',()=>{

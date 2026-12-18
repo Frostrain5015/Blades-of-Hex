@@ -1,3 +1,4 @@
+import { setWeatherWithRangeFeedback } from './weatherRangeFeedback.js';
 import { getStrafeMissingHpAttack } from '../rules/strafe.js';
 import { presentBloodRageHpChange } from './bloodRageFeedback.js';
 import { COMMANDER_WINDUP_MS, COMMANDER_PURSUIT_RELEASE_MS, COMMANDER_CONTACT_HOLD_MS, presentCommanderWindup, presentCommanderContact } from './commanderImpactFx.js';
@@ -1105,7 +1106,7 @@ function _updateWeather() {
     if (gameState._starlightResume) {
         gameState._starlightResume = false;
         gameState.lastWeather = _rollSpecialWeather();
-        gameState.weather = gameState.lastWeather;
+        setWeatherWithRangeFeedback(gameState,gameState.lastWeather);
         refreshVision();
         return;
     }
@@ -1148,7 +1149,7 @@ function _updateWeather() {
     if (position === 0) {
         gameState.lastWeather = _rollSpecialWeather();
     }
-    gameState.weather = position < WEATHER_CYCLE.weatherDuration ? gameState.lastWeather : 'clear';
+    setWeatherWithRangeFeedback(gameState,position < WEATHER_CYCLE.weatherDuration ? gameState.lastWeather : 'clear');
     refreshVision();
 }
 
@@ -1439,12 +1440,14 @@ function _resolveSingleHeavyCannonVolley(tile, unit, impactAt, { markAutoFired =
             if (shouldDamageCityAlongsideGarrison(tile, targetTile, gameState.tileMap)) {
                 const cityRes = _resolveGroundNavalSiegeDamage(unit, targetTile);
                 if (cityRes.damage > 0) {
-                    damageCityWithFeedback(targetTile,cityRes.damage,gameState,{delayMs:Math.max(0,impactAt-performance.now())});
+                    const cityDamageResult={};
+                    damageCityWithFeedback(targetTile,cityRes.damage,gameState,{delayMs:Math.max(0,impactAt-performance.now()),
+                        sourceCampKey:_campKey(unit.camp),damageResult:cityDamageResult});
                     const poolTile = getCityPoolTile(targetTile, gameState.tileMap) || targetTile;
                     poolTile._citySiegeDamageRound = getRoundIndex(gameState);
-                    enqueueFloatText({
+                    if(cityDamageResult.amount>0)enqueueFloatText({
                         x: targetTile.x + 20, y: targetTile.y + 8, q: targetTile.q, r: targetTile.r,
-                        value: cityRes.damage, isCityDamage: true, isCrit: cityRes.isCrit, timeLeft: 900
+                        value: cityDamageResult.amount, isCityDamage: true, isCrit: cityRes.isCrit, timeLeft: 900
                     });
                 }
             }
@@ -1458,10 +1461,13 @@ function _resolveSingleHeavyCannonVolley(tile, unit, impactAt, { markAutoFired =
         dmg = cityRes.damage;
         isCrit = cityRes.isCrit;
         if (dmg > 0) {
-            damageCityWithFeedback(targetTile,dmg,gameState,{delayMs:Math.max(0,impactAt-performance.now())});
+            const cityDamageResult={};
+            damageCityWithFeedback(targetTile,dmg,gameState,{delayMs:Math.max(0,impactAt-performance.now()),
+                sourceCampKey:_campKey(unit.camp),damageResult:cityDamageResult});
+            dmg=cityDamageResult.amount;
             const poolTile = getCityPoolTile(targetTile, gameState.tileMap) || targetTile;
             poolTile._citySiegeDamageRound = getRoundIndex(gameState);
-            enqueueFloatText({ x: targetTile.x, y: targetTile.y, q: targetTile.q, r: targetTile.r, value: dmg, isCityDamage: true, isCrit, timeLeft: 900 });
+            if(dmg>0)enqueueFloatText({ x: targetTile.x, y: targetTile.y, q: targetTile.q, r: targetTile.r, value: dmg, isCityDamage: true, isCrit, timeLeft: 900 });
         }
     }
 
@@ -2778,7 +2784,7 @@ function _moveUnit(unit, targetTile) {
                 spawnPaladinOrbitBeams(unit.id, targetTile.x, targetTile.y, unit._faith);
             }
         }
-        applyMovedTransportState(unit,gameState,atLanding);
+        applyMovedTransportState(unit,gameState,atLanding,departureTile);
         if (!unit.isEmbarked && unit.commander === 'fallenAngel') {
             unit._fallen = COMMANDER_BALANCE_CONFIG.fallenAngel.balance.blackMoraleLevels.includes(unit.morale);
         }
@@ -3179,7 +3185,10 @@ function _attackUnit(attackerUnit, targetUnit, options) {
             if (cityDamage > 0) {
                 const cityPoolBefore = getCityPoolTile(primaryTargetTile, gameState.tileMap);
                 const cityPoolHpBefore = Math.max(0, cityPoolBefore?.hp || 0);
-                damageCityWithFeedback(primaryTargetTile,cityDamage,gameState,{delayMs:strongholdImpactMs});
+                const cityDamageResult={};
+                damageCityWithFeedback(primaryTargetTile,cityDamage,gameState,{delayMs:strongholdImpactMs,
+                    sourceCampKey:_campKey(attackerUnit.camp),air:attackerUnit.type==='carrier',damageResult:cityDamageResult});
+                cityDamage=cityDamageResult.amount;
                 const cityPoolTile = getCityPoolTile(primaryTargetTile, gameState.tileMap);
                 if (cityPoolTile) cityPoolTile._citySiegeDamageRound = getRoundIndex(gameState);
                 if (isKatyusha && cityPoolTile) stageKatyushaHealth(cityPoolTile, cityPoolHpBefore, cityPoolTile.hp, barrageStartedAt);
@@ -4831,10 +4840,11 @@ function resolveQixueFan(attacker, from, target, impactMs, camp = attacker.camp)
         }
         const before=pool.hp;
         const hit=_resolveGroundNavalSiegeDamage(attacker,tile,{qixue:true,multiplier});
-        damageCityWithFeedback(tile,hit.damage,gameState,{delayMs:impactMs});
+        const cityDamageResult={};
+        damageCityWithFeedback(tile,hit.damage,gameState,{delayMs:impactMs,sourceCampKey:_campKey(camp),damageResult:cityDamageResult});
         if(pool.hp<before) {
             pool._citySiegeDamageRound=getRoundIndex(gameState);
-            note(tile,before-pool.hp,hit.isCrit,{structure:true},before-pool.hp,hit.damage);
+            note(tile,before-pool.hp,hit.isCrit,{structure:true},before-pool.hp,cityDamageResult.amount);
         }
     }
     return hits;
@@ -4920,7 +4930,12 @@ function _attackCityTile(attackerUnit, targetTile, options) {
     // 共享血池：攻击城内任意地块都扣同一池HP，并把脱战计时记在血池宿主（中心格）上。
     const poolHpBeforeSiege = Math.max(0, poolTile.hp || 0);
     const barrageStartedAt = performance.now();
-    damageCityWithFeedback(targetTile,result.damage,gameState,{delayMs:qixueActive?qixueImpactMs:_nativeAttackImpactDelay(attackerUnit,targetTile)});
+    const cityDamageResult={};
+    damageCityWithFeedback(targetTile,result.damage,gameState,{
+        delayMs:qixueActive?qixueImpactMs:_nativeAttackImpactDelay(attackerUnit,targetTile),
+        sourceCampKey:_campKey(attackerUnit.camp),air:isCarrierStrafe?'strafe':false,damageResult:cityDamageResult
+    });
+    result.damage=cityDamageResult.amount;
     const isKatyusha = attackerUnit.type === 'ru_katyusha';
     let katyushaSplash = null;
     if (isKatyusha) {
@@ -5404,10 +5419,12 @@ function _executeAirCommand(kind, launcherTile, targetTile, aiPhase, campaignSta
                 } else if (hit.isCitySiege) {
                     const pool = getCityPoolTile(tile, gameState.tileMap) || tile;
                     const before = pool.hp;
-                    damageCityWithFeedback(tile,hit.damage,gameState,{delayMs:impactDelay});
+                    const cityDamageResult={};
+                    damageCityWithFeedback(tile,hit.damage,gameState,{delayMs:impactDelay, sourceCampKey:airCampKey,
+                        air:kind==='strafe'?'strafe':'bomb',damageResult:cityDamageResult});
                     pool._citySiegeDamageRound = getRoundIndex(gameState);
                     hit.hpDamage = before - pool.hp;
-                    if(hit.hpDamage>0)hit.resolvedDamage=Math.max(0,Math.round(hit.damage));
+                    if(hit.hpDamage>0)hit.resolvedDamage=Math.max(0,Math.round(cityDamageResult.amount));
                     creditEagleSynergyDamage(airCampKey, hit.hpDamage);
                 } else if (tile.unit?.id === hit.unitId && tile.unit) {
                     const unit = tile.unit;
@@ -5418,12 +5435,13 @@ function _executeAirCommand(kind, launcherTile, targetTile, aiPhase, campaignSta
                     hit.killed = unit.applyDamage(hit.damage, {
                         source: 'ranged', attacker: statsAttacker, sourceCampKey: airCampKey, eagleAirForceCampKey: airCampKey, isCrit: hit.isCrit,
                         impactDelayMs: Math.max(0, impactAt - performance.now()),
-                        eagleDeferred: false, damageResult
+                        eagleDeferred: false, wardAir:kind==='strafe'?'strafe':'bomb',damageResult
                     });
                     hit.hpDamage = Math.max(0, before - unit.hp);
                     hit.resolvedDamage=damageResult.amount;
                     hit.dodged = damageResult.dodged === true;
-                    if (!hit.killed && !hit.dodged && tile === targetTile && (kind === 'bombing' || kind === 'stukaDiveBomb')) {
+                    if (!hit.killed && !hit.dodged && (!damageResult.wardAbsorbed || hit.resolvedDamage>0)
+                        && tile === targetTile && (kind === 'bombing' || kind === 'stukaDiveBomb')) {
                         const before=-getFireSeaDefenseReduction(unit);
                         if (applyFireSeaToUnit(unit,launcherTile.camp,gameState)) {
                             unit._fireSeaVisualDelayUntil = impactAt;
@@ -5567,16 +5585,17 @@ function _executeDroneSuicide(droneUnit, targetTile) {
             const dmg = Math.round(calculateCityStructureDamage(
                 droneUnit.getEffectiveAttack(), getKmtLinkDamageBonus(droneUnit, gameState), floatMult) * multiplier);
             if (dmg <= 0) return null;
-            damageCityWithFeedback(tile,dmg,gameState);
+            const cityDamageResult={};
+            damageCityWithFeedback(tile,dmg,gameState,{sourceCampKey:dCampKey,air:'bomb',damageResult:cityDamageResult});
             poolTile._citySiegeDamageRound = getRoundIndex(gameState);
             // 鹰链：无人机是空军资产，结构伤害按血池剩余截断计入（与航母攻城一致）
             if (isEagleAirAttacker(droneUnit)) {
                 creditEagleSynergyDamage(dCampKey, Math.min(dmg, poolHpBefore));
             }
             const isCrit = floatMult > COMBAT_BALANCE.float.attack.critThreshold;
-            enqueueFloatText({
+            if(cityDamageResult.amount>0)enqueueFloatText({
                 x: tile.x, y: tile.y, q: tile.q, r: tile.r,
-                value: dmg, isCrit, isCityDamage: true, timeLeft: 900
+                value: cityDamageResult.amount, isCrit, isCityDamage: true, timeLeft: 900
             });
             const result = { q: tile.q, r: tile.r, x: tile.x, y: tile.y, dmg, killed: false, isCrit, isCitySiege: true };
             results.push(result);
@@ -5746,7 +5765,7 @@ export function executeCultureStrike(unit, targetTile) {
             unit.movedThisTurn = true;
             unit.moveDistance += plan.path.slice(1).reduce((total, tile, i) =>
                 total + hexDistance(plan.path[i], tile), 0);
-            applyMovedTransportState(unit,gameState,Math.max(0,startedAt+impactDelay-timing.hold-performance.now()));
+            applyMovedTransportState(unit,gameState,Math.max(0,startedAt+impactDelay-timing.hold-performance.now()),origin);
             if (unit.isEmbarked) unit._berserkerQixue = false;
             clearPortDepartureState(unit, origin, landing);
             if (landing.isCity && landing.camp !== unit.camp) updateDistrictColor(landing, unit.camp, unit);
@@ -6281,10 +6300,11 @@ function _executeTacticalCard(cardId, targetTile, _fromX = 0, _fromY = 0) {
                     if (r.isCitySiege && isFinal && !tile.unit
                         && (tile.isCity || tile.isUrban) && (Number(tile.hp) || 0) > 0) {
                         const pool=getCityPoolTile(tile,gameState.tileMap)||tile, before=pool.hp;
-                        if(damageCityWithFeedback(tile,r.dmg,gameState,{broadcast:false,
+                        const cityDamageResult={};
+                        if(damageCityWithFeedback(tile,r.dmg,gameState,{broadcast:false,sourceCampKey:campKey,damageResult:cityDamageResult,
                             onDisabled:(entry,beat)=>recordDeferredResultFloatText(gameState,committedActionId,entry,textAt+beat)
                         })<before)
-                            delayedDamageText(tile,r.dmg,textAt,{...flags,isCityDamage:true});
+                            delayedDamageText(tile,cityDamageResult.amount,textAt,{...flags,isCityDamage:true});
                     }
                     spawnExplosionParticles(tile.x, tile.y, isFinal ? '#7fd0ff' : '#9fe0ff', isFinal ? 18 : 5);
                     if (isFinal) {

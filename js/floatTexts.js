@@ -69,7 +69,7 @@ export function enqueueResultFloatText(entry, options = {}) {
             tone:increasing!==negative ? 'auraGain' : 'statReduced',value:0,timeLeft:1050},options);
     }
     if (result === 'statIncreased') {
-        const label=stat==='damage' ? '伤害提高' : stat==='defense' ? '防御提高' : stat==='attack' ? '攻击提高' : stat==='critRate' ? '暴击率提高' : null;
+        const label=stat==='damage' ? '伤害提高' : stat==='defense' ? '防御提高' : stat==='attack' ? '攻击提高' : stat==='critRate' ? '暴击率提高' : stat==='range' ? '射程提高' : null;
         return label && Number.isFinite(before) && Number.isFinite(after) && after-before>1e-8
             ? enqueueFloatText({...point,kind:'status',text:label,tone:'auraGain',value:0,timeLeft:1050},options)
             : null;
@@ -77,7 +77,7 @@ export function enqueueResultFloatText(entry, options = {}) {
     if (result === 'statReduced') {
         const label=stat==='attack' ? '攻击降低' : stat==='defense' ? '防御降低'
             : stat==='actionCap' ? '行动力上限降低' : stat==='critRate' ? '暴击率降低'
-            : stat==='damage' ? '伤害降低' : null;
+            : stat==='damage' ? '伤害降低' : stat==='range' ? '射程降低' : null;
         return label && Number.isFinite(before) && Number.isFinite(after) && before-after>1e-8
             ? enqueueFloatText({...point,kind:'status',text:label,tone:'statReduced',value:0,timeLeft:1050},options)
             : null;
@@ -233,6 +233,7 @@ function _makeRecord(entry, kind) {
     if (entry.wardBlock) record.wardBlock = true;
     if (entry.text) record.text = entry.text;
     if (entry.tone) record.tone = entry.tone;
+    if (entry.subjectUnitId!=null) record.subjectUnitId=entry.subjectUnitId;
     if (typeof entry.factionColor==='string') record.factionColor=entry.factionColor;
     if (entry.concealmentUnitId!=null && Array.isArray(entry.visibleToCampKeys)) {
         record.concealmentUnitId=entry.concealmentUnitId;
