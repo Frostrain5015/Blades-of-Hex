@@ -14,7 +14,7 @@ try {
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
     page.on('response', r => { if (r.status()>=400 && r.url().startsWith(vite.resolvedUrls.local[0])) errors.push(r.url()); });
-    await page.goto(vite.resolvedUrls.local[0]+'iris-blood?stage=iris-16');
+    await page.goto(vite.resolvedUrls.local[0]+'iris-blood?stage=iris-16',{waitUntil:'domcontentloaded'});
     await page.locator('.iris-theatre .skip').click();
     for (let i=0;i<3;i++) await page.locator('.iris-theatre .next').click();
     await page.waitForFunction(() => !document.querySelector('.iris-sequence-lock'));
@@ -27,8 +27,10 @@ try {
         window.cam = s._campaignCamera;
         const { on } = await import('/js/eventBus.js');
         const find = id => s.tiles.find(t=>t.unit?.id===id).unit;
-        window.source = find('agrius').tile;
-        window.target = find('marcus').tile;
+        const { chooseAureliaRescuer } = await import('/rules/aurelia.js');
+        const rescued=find('marcus'), rescuer=chooseAureliaRescuer(rescued,s);
+        window.source = rescuer.tile;
+        window.target = rescued.tile;
         // Independent expected coordinates: use the actual board render matrix,
         // not the DOM overlay's own projection. Include shake, CSS scale and DPR.
         window.expected = point => {
@@ -44,7 +46,7 @@ try {
         window.center = node => { const r=node.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}; };
         window.twoFrames = () => new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
         const { showSelectionHudForTile } = await import('/js/input.js');
-        window.oathUnits=[find('agrius'),find('marcus')];
+        window.oathUnits=[rescuer,rescued];
         showSelectionHudForTile(target);
         window.oathHealth=()=>oathUnits.map(u=>u.displayHp);
         on('fx:hpDeltaTexts', payload=>{ window.delta=payload; window.deltaCount=(window.deltaCount??0)+1; });
@@ -61,15 +63,16 @@ try {
                 errorAt(center(document.querySelector('.rescue-link-focus-donor')),source),
                 errorAt(center(document.querySelector('.rescue-link-focus-rescued')),target));
         }
-        return {samples, ids:[oathEvent.rescuerUnitId,oathEvent.rescuedUnitId],
-            display:oathHealth(), actual:oathUnits.map(u=>u.hp),
+        return {samples, expectedDonor:rescuer.id, ids:[oathEvent.rescuerUnitId,oathEvent.rescuedUnitId],
+            display:oathHealth(), actual:oathUnits.map(u=>u.hp), rescuedMaxHp:oathUnits[1].maxHp,
             from:[oathEvent.rescuerHpBefore,oathEvent.rescuedHpBefore],
             to:[oathEvent.rescuerHpAfter,oathEvent.rescuedHpAfter]};
     });
-    assert.deepEqual(oath.ids,['agrius','marcus']);
+    assert.deepEqual(oath.ids,[oath.expectedDonor,'marcus']);
     assert.ok(oath.samples.every(error=>error<1),JSON.stringify(oath.samples));
     assert.deepEqual(oath.display,oath.from,'hold both starting values during the introduction');
     assert.deepEqual(oath.actual,oath.to,'actual combat state still settles immediately');
+    assert.deepEqual(oath.to,[Math.round(oath.from[0]*0.75),Math.round(oath.rescuedMaxHp*0.50)]);
     await page.waitForFunction(() => window.delta);
     await page.waitForFunction(()=>{
         const [donor,receiver]=oathHealth(),e=oathEvent;

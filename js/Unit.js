@@ -1280,7 +1280,7 @@ export class Unit {
             if (rescuer) {
                 const rescuedOriginalHp = this.hp;
                 // 对广播而言，“救援前”是致命伤害结算后的 0HP；这样治疗浮字能准确显示
-                // 从死亡线抬升到 40% 最大生命的实际恢复量，而不是拿受击前血量相减。
+                // 从死亡线抬升到救援目标血量的实际恢复量，而不是拿受击前血量相减。
                 const rescuedHpBefore = Math.max(0, Math.round(this.hp - actualDmg));
                 const rescuerHpBefore = rescuer.hp;
                 const rescuedHpAfter = Math.max(1, Math.round(this.maxHp * AURELIA_FACTION_PASSIVE.rescuedMaxHpPct));

@@ -18,8 +18,8 @@ export const AURELIA_FACTION_PASSIVE = Object.freeze({
     name: AURELIA_FACTION_SYNERGY.hero.title,
     icon: AURELIA_FACTION_SYNERGY.marker.symbol,
     type: '阵营被动',
-    rescueCurrentHpCostPct: 0.20,
-    rescuedMaxHpPct: 0.40,
+    rescueCurrentHpCostPct: 0.25,
+    rescuedMaxHpPct: 0.50,
     usesPerMatch: 2
 });
 

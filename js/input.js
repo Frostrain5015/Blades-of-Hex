@@ -1972,7 +1972,7 @@ function _buildPassiveItems(unit) {
             key: 'faction:aurelia:oath',
             icon: AURELIA_FACTION_PASSIVE.icon,
             label: AURELIA_FACTION_PASSIVE.name,
-            desc: '受到致命攻击时，另一名王国将领将消耗20%当前生命值，将此单位生命值抬升至40%并获得持续2回合的【鸢尾花的加护】（'+AURELIA_OATH_EFFECT.desc+'）。每场战斗最多触发'+AURELIA_FACTION_PASSIVE.usesPerMatch+'次，每位将领最多获救1次。',
+            desc: '受到致命攻击时，另一名王国将领将消耗'+Math.round(AURELIA_FACTION_PASSIVE.rescueCurrentHpCostPct*100)+'%当前生命值，将此单位生命值抬升至最大生命值的'+Math.round(AURELIA_FACTION_PASSIVE.rescuedMaxHpPct*100)+'%，双方获得持续2回合的【鸢尾花的加护】（'+AURELIA_OATH_EFFECT.desc+'）。每场战斗最多触发'+AURELIA_FACTION_PASSIVE.usesPerMatch+'次，每位将领最多获救1次。',
             color: ready ? '#e7bf69' : '#786d5b',
             status: oathRescued ? '本将已获救' : oathRemaining ? '全场剩余 '+oathRemaining+' 次' : '全场次数已用尽',
             count: '',

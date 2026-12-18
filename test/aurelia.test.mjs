@@ -127,7 +127,9 @@ test('同阵营两名奥雷利亚将领激活致命救援，并获得两回合�
     const rescued = new Unit('infantry', state.factions.player1, tiles[0], false, 701, 'ironGuard');
     const rescuer = new Unit('infantry', state.factions.player1, tiles[1], false, 702, 'centurion');
     const attacker = new Unit('infantry', state.factions.player2, tiles[2], false, 703, null);
+    rescuer.hp = 100;
     const rescuerHpBefore = rescuer.hp;
+    assert.ok(rescuerHpBefore < rescuer.maxHp);
     const attackBefore = rescuer.getEffectiveAttack();
     // 表现层的临时位移不得污染广播锚点，飞线必须落在双方棋子的固定落格中心。
     rescued.getVisualPos = () => ({ x: 991, y: 992 });
@@ -136,8 +138,8 @@ test('同阵营两名奥雷利亚将领激活致命救援，并获得两回合�
     assert.equal(hasAureliaOathPassive(rescued, state), true);
     assert.equal(canTriggerAureliaRescue(rescued, state), true);
     assert.equal(rescued.applyDamage(9999, { source: 'melee', attacker }), false);
-    assert.equal(rescued.hp, Math.round(rescued.maxHp * rescuedMaxHpPct));
-    assert.equal(rescuer.hp, Math.round(rescuerHpBefore * (1 - rescueCurrentHpCostPct)));
+    assert.equal(rescued.hp, Math.round(rescued.maxHp * 0.50));
+    assert.equal(rescuer.hp, 75);
     assert.equal(state._aureliaOathUsed.player1, 1);
     assert.equal(getAureliaOathRemainingUses(state), 1);
     assert.equal(canTriggerAureliaRescue(rescuer, state), true);
