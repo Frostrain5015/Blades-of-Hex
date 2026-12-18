@@ -5,6 +5,7 @@ import { presentCampaignWardBlock } from './wardBlockPresentation.js';
 import { resultDamageType } from '../rules/damageTypes.js';
 import { isDefenseBuildingOperational, isFieldFortificationOperational } from '../rules/fortificationReadiness.js';
 import { presentCombatDodge } from './dodgePresentation.js';
+import { presentCritRateChange } from './critRateFeedback.js';
 import { hasIrisBloodline, rollIrisBloodlineDodge } from '../rules/irisBloodline.js';
 import { getIrisNavalMedalBonus, getIrisArtillerySiegeBonus, getIrisAirDamageBonus } from '../rules/irisBloodMedals.js';
 import { CAMP, campToKey } from '../rules/camps.js';
@@ -494,6 +495,7 @@ export class Unit {
         // 联机 AI 占位席位的例外：AI 代理执行（aiActing）且作用于当前行动阵营本单位时放行，
         // 由 AI 基建链（runV2Infrastructure）显式选择；其他阵营单位仍必须走玩家 UI。
         if (!fromUI && !_allowAutoSpecialization(this) && !(_gameState?.aiActing && this.camp === _gameState.currentCamp)) return false;
+        const previousCrit=this._rankCritBonus;
         this.specializationKey = specializationKey;
         this._rebuildRankProfile();
         if (!silent && this.tile && _gameState) {
@@ -501,6 +503,7 @@ export class Unit {
             enqueueResultFloatText({
                 result:'specialization', name:getSpecialization(this.type,this.specializationKey)?.name,x,y,q,r
             },{gs:_gameState});
+            presentCritRateChange(_gameState,this,previousCrit,this._rankCritBonus);
         }
         emit('match:unitSpecialized', {
             unit: this,
@@ -1642,7 +1645,10 @@ export class Unit {
         }
         if (this._rank === previousRank) return;
 
+        const previousCrit=this._rankCritBonus;
         this._rebuildRankProfile();
+        if (!silent) presentCritRateChange(_gameState,this,previousCrit,this._rankCritBonus,
+            Math.max(0,(this._deferImpactFxUntil || 0)-performance.now()));
         if (this.pendingSpecialization && _allowAutoSpecialization(this)) {
             const defaultSpecialization = chooseDefaultSpecialization(
                 this,

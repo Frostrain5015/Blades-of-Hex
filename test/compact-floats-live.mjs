@@ -15,14 +15,22 @@ try {
         window.actual=path=>import(performance.getEntriesByType('resource')
             .map(entry=>entry.name).find(url=>new URL(url).pathname===path)||path);
         window.resultPaint=[];
+        const outlinedSprites=new WeakMap();
+        const observe=row=>{if(!resultPaint.some(r=>r.text===row.text))resultPaint.push(row);};
         const original=CanvasRenderingContext2D.prototype.fillText;
         CanvasRenderingContext2D.prototype.fillText=function(text,x,y,...tail){
-            if (['护盾','攻击提高','防御降低','-57','-79','-98','+23'].includes(text)
-                && this.canvas.id==='gameCanvas' && this.lineWidth>=1.5 && this.lineWidth<2) {
+            if (['护盾','攻击提高','防御降低','-57','-79','-98','+23','继续行动','再次行动','隐匿'].includes(text)
+                && this.lineWidth>=1.5 && this.lineWidth<2) {
                 const row={text,font:this.font,fill:this.fillStyle,outline:this.strokeStyle,blur:this.shadowBlur};
-                if(!resultPaint.some(r=>r.text===text))resultPaint.push(row);
+                if (this.canvas.id==='gameCanvas') observe(row); // direct miss/fallback
+                else outlinedSprites.set(this.canvas,row);
             }
             return original.call(this,text,x,y,...tail);
+        };
+        const drawImage=CanvasRenderingContext2D.prototype.drawImage;
+        CanvasRenderingContext2D.prototype.drawImage=function(image,...args){
+            if (this.canvas.id==='gameCanvas' && outlinedSprites.has(image)) observe(outlinedSprites.get(image));
+            return drawImage.call(this,image,...args);
         };
     });
     await page.goto(new URL('/iris-blood?stage=iris-14',base||vite.resolvedUrls.local[0]).href,{waitUntil:'domcontentloaded',timeout:60000});
@@ -61,6 +69,63 @@ try {
     assert.deepEqual(sizes,{'护盾':14,'攻击提高':14,'防御降低':14,'-57':16,'-79':17,'-98':20,'+23':16});
     assert.ok(paint.every(row=>row.blur===0&&['#22202a','#351842'].includes(row.outline)));
     assert.equal(new Set(paint.map(row=>row.fill)).size,paint.length);
+    const rasterComparison=await page.evaluate(async()=>{
+        const {createCombatResultPainter}=await actual('/js/rendering/combatResultPainter.js');
+        const capture=(scale,cached)=>{
+            const el=document.createElement('canvas');
+            el.width=170*scale;el.height=110*scale;
+            const ctx=el.getContext('2d');
+            ctx.scale(scale,scale);
+            ctx.globalAlpha=.74;
+            ctx.textBaseline='alphabetic';
+            ctx.textAlign='center';
+            const painter=createCombatResultPainter(cached ? {} : {maxSprites:0});
+            painter.beginFrame(scale);
+            painter.draw(ctx,'攻击提高',73.25,53.45,'#85c997',14);
+            const pix=ctx.getImageData(0,0,el.width,el.height).data;
+            let area=0,xSum=0,ySum=0;
+            for(let i=3;i<pix.length;i+=4) {
+                const x=(i>>>2)%el.width,y=Math.floor((i>>>2)/el.width);
+                const alpha=pix[i];
+                area+=alpha;xSum+=x*alpha;ySum+=y*alpha;
+            }
+            return {area,cx:xSum/area/scale,cy:ySum/area/scale};
+        };
+        return [1,2].map(scale=>{
+            const original=capture(scale,false),cached=capture(scale,true);
+            return {scale,areaDelta:Math.abs(original.area-cached.area)/original.area,
+                centroid:Math.hypot(original.cx-cached.cx,original.cy-cached.cy)};
+        });
+    });
+    for(const row of rasterComparison) {
+        // Applying fade to the already-composed ink changes fractional edge alpha,
+        // but the glyph's coverage and motion anchor must remain comparable.
+        assert.ok(row.areaDelta<.19,JSON.stringify(row));
+        assert.ok(row.centroid<.75,JSON.stringify(row));
+    }
+    await page.evaluate(async()=>{
+        const {enqueueResultFloatText}=await actual('/js/floatTexts.js');
+        const {campToKey}=await actual('/rules/camps.js');
+        const {getViewingCamp}=await actual('/js/state.js');
+        const viewer=campToKey(getViewingCamp());
+        const visible=s.tiles.find(t=>t.unit?.camp?.id===viewer);
+        const hidden=s.tiles.find(t=>t.unit&&t.unit.camp.id!==viewer);
+        if (!visible || !hidden) throw Error('Missing visibility fixture');
+        s.skirmishFog=true;
+        s.mechanics.fogOfWar=true;
+        s._fogPresentationHolds=null;
+        s.visibleTiles[viewer]=new Set([`${visible.q},${visible.r}`]);
+        s.scoutReveals[viewer]=new Map();
+        s.mechanics.alliedVision=false;
+        const point=({x,y,q,r})=>({x,y,q,r});
+        enqueueResultFloatText({...point(hidden),result:'continueMoving'},{gs:s,stagger:false});
+        enqueueResultFloatText({...point(visible),result:'actAgain'},{gs:s,stagger:false});
+        enqueueResultFloatText({...point(visible),result:'concealment',concealmentUnitId:visible.unit.id,
+            visibleToCampKeys:[hidden.unit.camp.id]},{gs:s,stagger:false});
+    });
+    await page.waitForFunction(()=>resultPaint.some(r=>r.text==='再次行动'));
+    assert.ok(await page.evaluate(()=>!resultPaint.some(r=>r.text==='继续行动'||r.text==='隐匿')),
+        'cached results do not bypass fog or per-unit audience checks');
     const flags=await page.evaluate(async()=>{
         const {BatchedFlagRenderer}=await actual('/js/flagRenderer.js');
         const {drawCachedBattlefieldCloth}=await actual('/js/battlefieldClothCache.js');

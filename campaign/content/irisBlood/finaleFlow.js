@@ -215,12 +215,20 @@ export function createFinaleFlow(state,api) {
         if (phase===1) {
             await fx.whisper(targets,()=>{
                 if (!valid() || defeated) return;
+                // Read only campaign defense: ordinary morale already has
+                // its own cue and must not count as an extra stat penalty.
+                const priorDefense=new Map(targets.map(unit=>[unit,unit.getCampaignDefenseBonus()]));
                 const affected=applyWhisperHits(state,targets);
                 recalcAllFlankingMorale();
                 if (affected.length) playSound('lightning',{requireReady:true});
                 for (const unit of affected) {
                     emit('fx:morale',{unit});
                     dealRegentSpellDamage(unit,REGENT_WHISPER_DAMAGE_RATIO,'regentWhisper','true');
+                    if (unit.hp>0 && unit.tile?.unit===unit) {
+                        const {x,y,q,r}=unit.tile;
+                        enqueueResultFloatText({result:'statReduced',stat:'defense',x,y,q,r,
+                            before:priorDefense.get(unit),after:unit.getCampaignDefenseBonus()},{gs:state});
+                    }
                 }
             });
             if (valid() && !whispered) {

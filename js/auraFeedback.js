@@ -109,7 +109,8 @@ export function presentAuraChanges(state,before,delayForUnit=()=>0) {
         let point;
         for (const stat of STATS) {
             const previous=old[stat]||0, following=next[stat]||0;
-            if (previous===following) continue;
+            // Leaving the aura is the status ending, not a new standalone result.
+            if (previous===following || following===0) continue;
             if (point===undefined) point=getPresentationPoint(state,unit,delayForUnit(unit));
             if (!point) break;
             enqueueResultFloatText({result:'auraChange',stat,before:previous,after:following,...point},{gs:state});

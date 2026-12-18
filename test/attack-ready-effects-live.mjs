@@ -2,29 +2,35 @@ import assert from 'node:assert/strict';
 import { createServer } from 'vite';
 import { launchBrowser, skipGriffinPrologue } from './lib/helpers.mjs';
 
-const vite=await createServer({mode:'iris14-review',cacheDir:'.tmp-iris/vite-attack-ready-effects',
+const base=process.env.BOH_RESULT_TEST_URL;
+const vite=base?null:await createServer({mode:'iris14-review',cacheDir:'.tmp-iris/vite-attack-ready-effects',
     server:{host:'127.0.0.1',port:0,hmr:false},logLevel:'error'});
-await vite.listen();
+await vite?.listen();
 let browser;
 try {
     browser=await launchBrowser();
     const page=await browser.newPage({viewport:{width:1440,height:900},reducedMotion:'reduce'});
     const errors=[];
     page.on('pageerror',error=>errors.push(error.message));
-    await page.goto(vite.resolvedUrls.local[0]+'iris-blood?stage=iris-14',{waitUntil:'domcontentloaded'});
+    await page.addInitScript(()=>{
+        performance.setResourceTimingBufferSize(4096);
+        window.readyTestImport=path=>import(performance.getEntriesByType('resource')
+            .map(e=>e.name).find(url=>new URL(url).pathname===path)||path);
+    });
+    await page.goto((base||vite.resolvedUrls.local[0])+'iris-blood?stage=iris-14',{waitUntil:'domcontentloaded'});
     await skipGriffinPrologue(page);
-    await page.evaluate(async()=>{window.qa={s:(await import('/js/state.js')).gameState};});
+    await page.evaluate(async()=>{window.qa={s:(await window.readyTestImport('/js/state.js')).gameState};});
     await page.waitForFunction(()=>qa.s._griffinGate?.closed&&!qa.s._campaignSequence&&!qa.s._campaignInputLock);
     const points=await page.evaluate(async()=>{
         const {s}=qa;
-        const {Unit}=await import('/js/Unit.js');
-        const {campaignProtected}=await import('/rules/campaignCombat.js');
-        const {HEX_NEIGHBORS}=await import('/rules/hex.js');
-        const {canUnitOccupyTile}=await import('/rules/movement.js');
-        const {getUnitStatusIcons}=await import('/js/unitStatusIcons.js');
-        const {getBoardCamera}=await import('/js/boardCamera.js');
-        const {canvas,LOGICAL_W,LOGICAL_H}=await import('/js/config.js');
-        const {on}=await import('/js/eventBus.js');
+        const {Unit}=await window.readyTestImport('/js/Unit.js');
+        const {campaignProtected}=await window.readyTestImport('/rules/campaignCombat.js');
+        const {HEX_NEIGHBORS}=await window.readyTestImport('/rules/hex.js');
+        const {canUnitOccupyTile}=await window.readyTestImport('/rules/movement.js');
+        const {getUnitStatusIcons}=await window.readyTestImport('/js/unitStatusIcons.js');
+        const {getBoardCamera}=await window.readyTestImport('/js/boardCamera.js');
+        const {canvas,LOGICAL_W,LOGICAL_H}=await window.readyTestImport('/js/config.js');
+        const {on}=await window.readyTestImport('/js/eventBus.js');
         const available=t=>t&&!t.unit&&!t.isCity&&!t.isUrban&&!t._campaignReservedForTower&&!t.isPort
             && s.currentCamp===t.camp&&canUnitOccupyTile('infantry',t,s)&&!campaignProtected(s,t);
         const camera=getBoardCamera(s),rect=canvas.getBoundingClientRect();
@@ -49,7 +55,7 @@ try {
         on('fx:commanderImpact',event=>{if(event.phase==='windup')qa.phases.push(event.kind);});
         const fill=CanvasRenderingContext2D.prototype.fillText;
         CanvasRenderingContext2D.prototype.fillText=function(text,...args){
-            if(['伤害提高','攻击范围扩大','附带魔法伤害'].includes(text))qa.floats.push(text);
+            if(['伤害提高','攻击范围扩大','暴击率提高','附带魔法伤害'].includes(text))qa.floats.push(text);
             return fill.call(this,text,...args);
         };
         return pairs.map(p=>p.points);
@@ -59,7 +65,7 @@ try {
     const activate=()=>page.locator('#boardActiveSkill').click();
     await select(berserker);
     await activate();
-    await page.waitForFunction(()=>qa.floats.includes('伤害提高')&&qa.floats.includes('攻击范围扩大')
+    await page.waitForFunction(()=>qa.floats.includes('伤害提高')&&qa.floats.includes('攻击范围扩大')&&qa.floats.includes('暴击率提高')
         && qa.icons(qa.pairs[0].source).includes('💥'));
     assert.deepEqual(await page.evaluate(()=>qa.phases),[],'preparing must not play the release windup');
     await select(firstTarget);
@@ -76,5 +82,5 @@ try {
     console.log('Stage 14 board action clicks: Qixue result pair, Smite added magic, persistent icons consumed with attacks (including dodge).');
 } finally {
     await browser?.close();
-    await vite.close();
+    await vite?.close();
 }

@@ -53,9 +53,9 @@ export function refreshRoyalAura(state,{present=false,delayMs=0}={}) {
         if (eligible) effects.push(IRIS_BLOODLINE_EFFECT);
         else effects.splice(index,1);
         unit.displaySpeed = unit.getEffectiveSpeed();
-        if (present) {
+        if (present && eligible) {
             presentAuraResult(state,unit,'irisAp',old,unit.displaySpeed,delayMs);
-            presentAuraResult(state,unit,'irisDodge',index!==-1 ? 1 : 0,eligible ? 1 : 0,delayMs);
+            presentAuraResult(state,unit,'irisDodge',0,1,delayMs);
         }
         unit.remainingMP = Math.min(unit.displaySpeed,Math.max(0,unit.remainingMP + unit.displaySpeed - old));
         if (unit._campaignImprisoned || cityStop) unit.remainingMP=unit.displaySpeed=0;

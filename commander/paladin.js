@@ -1,5 +1,6 @@
 import { COMMANDER_CONFIG } from '../rules/commanders.js';
 import { getAttackReadyEffects, isSmiteArmed } from '../rules/attackReadyEffects.js';
+import { presentUnitStatChange } from '../js/critRateFeedback.js';
 import { presentNewAttackReadyEffects } from '../js/attackReadyFeedback.js';
 import { enqueueResultFloatText } from '../js/floatTexts.js';
 
@@ -104,6 +105,7 @@ export default {
                 return false;
             }
             const previous=getAttackReadyEffects(unit);
+            const defenseBefore=(unit._faith || 0)*BALANCE.defensePerFaith;
             // 每次点击消耗1层誓言（环绕剑数量暂时锁定，不在此同步）
             unit._faith -= BALANCE.faithCostPerCharge;
             if (unit._smiteReady && !unit._smiteCharged) {
@@ -117,6 +119,7 @@ export default {
                 helpers.logMessage(`圣骑士【至圣斩】：消耗1誓言，下次攻击附加${BALANCE.normalSmiteMin}~${BALANCE.normalSmiteMax}魔法伤害（${unit._faith}/${BALANCE.faithMax}）`);
             }
             presentNewAttackReadyEffects(helpers.gameState,unit,previous);
+            presentUnitStatChange(helpers.gameState,unit,'defense',defenseBefore,unit._faith*BALANCE.defensePerFaith);
             return true;
         },
 

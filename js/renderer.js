@@ -6,6 +6,7 @@ import { getPortrait, getTransparentPortrait } from './portraitLoader.js';
 import { gameState } from './state.js';
 import { getBoardCamera } from './boardCamera.js';
 import { flushFloatTexts } from './floatTexts.js';
+import { createCombatResultPainter } from './rendering/combatResultPainter.js';
 import { canViewConcealment } from '../rules/concealmentVisibility.js';
 import { isMagicDamageFloat } from '../rules/damageTypes.js';
 import { isAirfieldOperational, isDefenseBuildingOperational, isFieldFortificationOperational } from '../rules/fortificationReadiness.js';
@@ -876,7 +877,10 @@ function _renderGame() {
     drawAureliaGuardPetals(now);
 
     // 统一“符号+标签”宣告特效（技能/士气/晋升）
-    drawIconEffects(now);
+    if (iconEffects.length) {
+        if (perfEnabled()) measure('drawIconEffects',()=>drawIconEffects(now));
+        else drawIconEffects(now);
+    }
 
     // ── 将领特效图层：overSkillFx（技能特效之后；圣骑士剑环前半圈）──
     drawFxLayer('overSkillFx', ctx, now);
@@ -1219,16 +1223,9 @@ function _renderGame() {
 
     // 文字特效（在所有 VFX 之后绘制，确保不被光束/光环等特效遮挡）
     const windup = getCommanderWindupEnd(now) > now;
-    drawDamageTexts(now, windup);
-    if (windup) {
-        // Pause typography, not timers/rules for the underlying effects.
-        for (const group of [gameState.damageTexts,gameState.healTexts,gameState.shieldTexts,gameState.goldTexts])
-            for (const text of group || []) text.lastUpdate = now;
-    } else {
-        drawHealTexts(now);
-        drawShieldTexts(now);
-        drawGoldTexts(now);
-    }
+    if (perfEnabled()) measure('combatResultTexts',()=>drawCombatResultTexts(now,windup,boardCamera));
+    else drawCombatResultTexts(now,windup,boardCamera);
+    if (!windup) drawGoldTexts(now);
 
     // 战争迷雾遮罩（遭遇战模式）—— 在所有 VFX 之后绘制，防止特效穿透暴露位置
     if (gameState.skirmishFog) {
@@ -3590,114 +3587,100 @@ const COMBAT_RESULT_INK = Object.freeze({
     attackReady:'#edba73', concealment:'#8fbfc6', card:'#d7bc85', actAgain:'#efba65',
     continueMoving:'#adc591', specialization:'#e9bb69', construction:'#caba9e', cityDisabled:'#e99378'
 });
-function paintCombatResult(label,x,y,fill,size,outline='#22202a') {
-    ctx.font = `bold ${size}px ${COMBAT_FLOAT_FONT}`;
-    ctx.shadowBlur = 0;
-    ctx.lineJoin = 'round';
-    ctx.lineWidth = size>=19 ? 1.85 : 1.6;
-    ctx.strokeStyle = outline;
-    ctx.fillStyle = fill;
-    ctx.strokeText(label,x,y);
-    ctx.fillText(label,x,y);
-}
-function drawDamageTexts(now, hidden = false) {
-    const viewer = gameState.skirmishFog ? getViewingCamp() : null;
-    flushFloatTexts(now, gameState, viewer ? text => floatTextVisible(text, viewer, now) : null);
-    if (hidden) return;
-    gameState.damageTexts = gameState.damageTexts.filter(text => {
-        text.timeLeft -= now - text.lastUpdate;
-        text.lastUpdate = now;
-        if (text.timeLeft <= 0) return false;
+const combatResultPainter=createCombatResultPainter();
+const MORALE_RESULT_INK=[0,1,3].map(level=>({
+    label:MORALE_CONFIG[level].name,fill:MORALE_CONFIG[level].color,size:14
+}));
 
+function drawCombatResultTexts(now,hidden,boardCamera) {
+    const fogged=gameState.skirmishFog;
+    const viewer=fogged ? getViewingCamp() : null;
+    flushFloatTexts(now,gameState,viewer ? text=>floatTextVisible(text,viewer,now) : null);
+    if (hidden) {
+        // Pause typography, not the rules, on the cast-title beat.
+        for (const group of [gameState.damageTexts,gameState.healTexts,gameState.shieldTexts,gameState.goldTexts])
+            for (const text of group || []) text.lastUpdate=now;
+        return;
+    }
+    const {damageTexts,healTexts,shieldTexts}=gameState;
+    const pixelScale=getCanvasPixelRatio()*(boardCamera?.view.zoom || 1);
+    if (!(damageTexts?.length || healTexts?.length || shieldTexts?.length)) {
+        combatResultPainter.prime(MORALE_RESULT_INK,pixelScale,ctx.textBaseline);
+        return;
+    }
+    combatResultPainter.beginFrame(pixelScale);
+    ctx.save();
+    ctx.shadowColor='transparent';
+    ctx.shadowBlur=0;
+    if (damageTexts?.length) drawDamageTexts(now,viewer,damageTexts);
+    if (healTexts?.length) drawVitalTexts(now,null,healTexts,false);
+    if (shieldTexts?.length) drawVitalTexts(now,viewer,shieldTexts,true);
+    ctx.restore();
+}
+
+function drawDamageTexts(now,viewer,texts) {
+    let kept=0, concealmentViewer=viewer;
+    for (let index=0;index<texts.length;index++) {
+        const text=texts[index];
+        text.timeLeft-=now-text.lastUpdate;
+        text.lastUpdate=now;
+        if (text.timeLeft<=0) continue;
         if (text.tone==='concealment' || Array.isArray(text.visibleToCampKeys)) {
-            const viewingCamp=viewer || getViewingCamp();
-            const key=campToKey(viewingCamp);
+            concealmentViewer ??=getViewingCamp();
+            const key=campToKey(concealmentViewer);
             const unit=gameState.tileMap?.get(`${text.q},${text.r}`)?.unit;
             if (!text.visibleToCampKeys?.includes(key) || unit?.id!==text.concealmentUnitId
-                || !canViewConcealment(unit,viewingCamp,gameState)) return false;
+                || !canViewConcealment(unit,concealmentViewer,gameState)) continue;
         }
-        if ((text.kind === 'dodge' || text.kind === 'status') && viewer && !floatTextVisible(text, viewer, now)) return true;
-        const progress = 1 - text.timeLeft / 900;
-        const bounce = Math.sin(progress * Math.PI) * 12;
-        const alpha = Math.max(0, 1 - progress * 0.6);
-        const isMagic = isMagicDamageFloat(text);
-        const isCritical = Boolean(text.isCrit && !isMagic);
-        const scale = isCritical ? 1 + Math.max(0,1 - progress) * 0.16 : 1;
-
-        ctx.save();
-        ctx.globalAlpha = alpha;
-        ctx.translate(text.x, text.y - 30 - bounce - (text.kind === 'status' ? text.offsetY || 0 : 0));
-        ctx.scale(scale, scale);
-        ctx.textAlign = 'center';
-
+        texts[kept++]=text;
+        if ((text.kind==='dodge' || text.kind==='status') && viewer && !floatTextVisible(text,viewer,now)) continue;
+        const progress=1-text.timeLeft/900;
+        const bounce=Math.sin(progress*Math.PI)*12;
+        const isMagic=isMagicDamageFloat(text);
+        const isCritical=Boolean(text.isCrit&&!isMagic);
+        const scale=isCritical ? 1+Math.max(0,1-progress)*.16 : 1;
+        const x=text.x,y=text.y-30-bounce-(text.kind==='status' ? text.offsetY || 0 : 0);
+        ctx.globalAlpha=Math.max(0,Math.min(1,1-progress*.6));
         if (text.text) {
-            const fill = text.tone==='converted' ? getFlagColors(text.factionColor).light
+            const fill=text.tone==='converted' ? getFlagColors(text.factionColor).light
                 : text.tone==='morale' ? MORALE_CONFIG[text.moraleLevel]?.color || '#a0a8b0'
                 : COMBAT_RESULT_INK[text.tone] || (text.kind==='dodge' ? '#b6d3d8' : text.color || '#92c8e6');
-            paintCombatResult(text.text,0,0,fill,14);
+            combatResultPainter.draw(ctx,text.text,x,y,fill,14,undefined,scale);
         } else if (text.isCityHeal) {
-            paintCombatResult(`+${Math.round(text.value)}`,0,0,'#78c898',16);
+            combatResultPainter.draw(ctx,`+${Math.round(text.value)}`,x,y,'#78c898',16,undefined,scale);
         } else {
-            const fill = isMagic ? '#cc8af0' : text.isCityDamage ? (isCritical ? '#f48942' : '#ecb34e')
+            const fill=isMagic ? '#cc8af0' : text.isCityDamage ? (isCritical ? '#f48942' : '#ecb34e')
                 : isCritical ? '#ff6535' : '#efebe2';
-            paintCombatResult(`-${Math.round(text.value)}`,0,0,fill,isCritical ? 20 : isMagic ? 17 : 16,
-                isMagic ? '#351842' : '#22202a');
+            combatResultPainter.draw(ctx,`-${Math.round(text.value)}`,x,y,fill,isCritical ? 20 : isMagic ? 17 : 16,
+                isMagic ? '#351842' : undefined,scale);
         }
-        ctx.restore();
-        return true;
-    });
+    }
+    texts.length=kept;
 }
 
-// ===== 治疗文本（增强版：浮起效果） =====================
-function drawHealTexts(now) {
-    gameState.healTexts = gameState.healTexts.filter(text => {
-        text.timeLeft -= now - text.lastUpdate;
-        text.lastUpdate = now;
-        if (text.timeLeft <= 0) return false;
-
-        const progress = 1 - text.timeLeft / 1000;
-        const floatUp = progress * 20;
-        const alpha = Math.max(0, 1 - progress);
-
-        ctx.save();
-        ctx.globalAlpha = alpha;
-        ctx.textAlign = 'center';
-        paintCombatResult(`+${Math.round(text.value)}`,text.x,text.y - 30 - floatUp - (text.offsetY || 0),'#62d48b',16);
-        ctx.restore();
-        return true;
-    });
-}
-
-// ===== 护盾文本（淡蓝，样式仿治疗浮字） =====================
-function floatTextVisible(text, viewer, now) {
+function floatTextVisible(text,viewer,now) {
     return !Number.isFinite(text.q) || !Number.isFinite(text.r)
-        || getPresentedTileVisibilityState(text, viewer, gameState, now) === 'visible';
+        || getPresentedTileVisibilityState(text,viewer,gameState,now)==='visible';
 }
-function drawShieldTexts(now) {
-    if (!gameState.shieldTexts) gameState.shieldTexts = [];
-    const viewer = gameState.skirmishFog ? getViewingCamp() : null;
-    gameState.shieldTexts = gameState.shieldTexts.filter(text => {
-        text.timeLeft -= now - text.lastUpdate;
-        text.lastUpdate = now;
-        if (text.timeLeft <= 0) return false;
-        if (viewer && !floatTextVisible(text, viewer, now)) return true;
 
-        const progress = 1 - text.timeLeft / 1000;
-        const floatUp = progress * 20;
-        const alpha = Math.max(0, 1 - progress);
-
-        ctx.save();
-        ctx.globalAlpha = alpha;
-        ctx.textAlign = 'center';
-        const y=text.y - 30 - floatUp - (text.offsetY || 0);
-        if (text.text) {
-            paintCombatResult(text.text,text.x,y,text.tone==='muted' ? '#a7afb9' : '#82bfdf',14);
-        } else {
-            paintCombatResult(`${text.sign || '-'}${Math.round(text.value)}`,text.x,y,'#65c9e6',16);
-        }
-        ctx.restore();
-        return true;
-    });
+// Stable in-place compaction removes expired labels without a copy every frame.
+function drawVitalTexts(now,viewer,texts,shield) {
+    let kept=0;
+    for (let index=0;index<texts.length;index++) {
+        const text=texts[index];
+        text.timeLeft-=now-text.lastUpdate;
+        text.lastUpdate=now;
+        if (text.timeLeft<=0) continue;
+        texts[kept++]=text;
+        if (viewer && !floatTextVisible(text,viewer,now)) continue;
+        const progress=1-text.timeLeft/1000;
+        const x=text.x,y=text.y-30-progress*20-(text.offsetY || 0);
+        ctx.globalAlpha=Math.max(0,Math.min(1,1-progress));
+        if (!shield) combatResultPainter.draw(ctx,`+${Math.round(text.value)}`,x,y,'#62d48b',16);
+        else if (text.text) combatResultPainter.draw(ctx,text.text,x,y,text.tone==='muted' ? '#a7afb9' : '#82bfdf',14);
+        else combatResultPainter.draw(ctx,`${text.sign || '-'}${Math.round(text.value)}`,x,y,'#65c9e6',16);
+    }
+    texts.length=kept;
 }
 
 // ===== 资金浮动文本 =====================

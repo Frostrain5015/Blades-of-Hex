@@ -3,6 +3,7 @@ import { presentBloodRageHpChange } from './bloodRageFeedback.js';
 import { COMMANDER_WINDUP_MS, COMMANDER_PURSUIT_RELEASE_MS, COMMANDER_CONTACT_HOLD_MS, presentCommanderWindup, presentCommanderContact } from './commanderImpactFx.js';
 import { hasIrisBloodline } from '../rules/irisBloodline.js';
 import { damageCityWithFeedback } from './cityDamageFeedback.js';
+import { presentCritRateChange } from './critRateFeedback.js';
 import { presentAuraChanges } from './auraFeedback.js';
 import { applyMovedTransportState } from './transportFeedback.js';
 import { presentConcealmentTransitions } from './concealmentFeedback.js';
@@ -111,6 +112,7 @@ import {
     resolveBorrowDay,
     accrueSunMoonCharge,
     getSunMoonChargeRatio,
+    getSunMoonOathCritBonus,
     getLivingCampUnits,
     getUnusedMovementCharge,
     hasTianhengSynergyActive
@@ -219,7 +221,7 @@ import {
     canRepairShipAtPort,
     restoreSurrenderedPorts
 } from '../rules/naval.js';
-import { enqueueFloatText, enqueueResultFloatText, drainPendingFloatTexts, setFloatTextCaptureSuppressed, withFloatTextImpactTiming } from './floatTexts.js';
+import { FLOAT_TEXT_GAP_MS, enqueueFloatText, enqueueResultFloatText, drainPendingFloatTexts, setFloatTextCaptureSuppressed, withFloatTextImpactTiming } from './floatTexts.js';
 import {
     bindMatchRecorderState,
     drainBroadcastMatchEvents,
@@ -1606,6 +1608,7 @@ function resolveEndTurnPhase() {
 
     // Turn toggle（三人模式自动跳过已投降阵营；turnCounter 按跨过的席位数推进）
     const roundIndexBeforeAdvance = getRoundIndex(gameState);
+    const existingCritOaths=new Set();
     _advanceTurnPointer(camp);
     for (const unit of activateFortificationsFor(gameState,gameState.currentCamp)) {
         unit.canAct = unit._campaignCanAct !== false && !unit._imprisoned && !unit._martyrPrimed
@@ -1614,6 +1617,9 @@ function resolveEndTurnPhase() {
     }
     for (const tile of gameState.tiles) {
         const unit = tile.unit;
+        if (unit?.hp>0 && unit._sunMoonOathUntilRound>roundIndexBeforeAdvance) {
+            existingCritOaths.add(unit);
+        }
         if (unit?._katyushaMoraleUntilTurn && unit._katyushaMoraleUntilTurn <= gameState.turnCounter) {
             unit._katyushaMoraleUntilTurn = 0;
             unit._katyushaMoraleDrop = 0;
@@ -1642,6 +1648,13 @@ function resolveEndTurnPhase() {
 
     // 天衡【日月天衡】：只结算刚结束回合阵营，不重复回收其他阵营重置后的满行动力。
     sunMoonTrigger = _accrueSunMoonForCamp(endingCampKey, unusedSunMoonMovement);
+    if (sunMoonTrigger) {
+        for (const unit of getLivingCampUnits(gameState,sunMoonTrigger.campKey)) {
+            if (!existingCritOaths.has(unit)) {
+                presentCritRateChange(gameState,unit,0,getSunMoonOathCritBonus(unit,gameState));
+            }
+        }
+    }
 
     clearExpiredSubmarineReveals(gameState);
 
@@ -2754,6 +2767,7 @@ function _moveUnit(unit, targetTile) {
         logMessage(`⚠️ ${unit.camp.name}${unit.config.name}在(${targetTile.q},${targetTile.r})遭遇伏兵，停止行进`);
     }
     if (isEmbarkableLandUnit(unit)) {
+        const atLanding=Math.max(0,(unit.movePathStart || performance.now())+(unit.movePathDuration || 0)-performance.now());
         if (embarkedDuringMove) {
             unit._berserkerQixue = false;
             if (unit.commander === 'paladin' && unit._smiteReady) {
@@ -2764,8 +2778,7 @@ function _moveUnit(unit, targetTile) {
                 spawnPaladinOrbitBeams(unit.id, targetTile.x, targetTile.y, unit._faith);
             }
         }
-        applyMovedTransportState(unit,gameState,Math.max(0,
-            (unit.movePathStart || performance.now())+(unit.movePathDuration || 0)-performance.now()));
+        applyMovedTransportState(unit,gameState,atLanding);
         if (!unit.isEmbarked && unit.commander === 'fallenAngel') {
             unit._fallen = COMMANDER_BALANCE_CONFIG.fallenAngel.balance.blackMoraleLevels.includes(unit.morale);
         }
@@ -5394,10 +5407,20 @@ function _executeAirCommand(kind, launcherTile, targetTile, aiPhase, campaignSta
                     hit.hpDamage = Math.max(0, before - unit.hp);
                     hit.resolvedDamage=damageResult.amount;
                     hit.dodged = damageResult.dodged === true;
-                    if (!hit.killed && !hit.dodged && tile === targetTile && (kind === 'bombing' || kind === 'stukaDiveBomb')
-                        && applyFireSeaToUnit(unit, launcherTile.camp, gameState)) {
-                        unit._fireSeaVisualDelayUntil = impactAt;
-                        fireSeaCoords.push({ q: tile.q, r: tile.r, unitId: unit.id });
+                    if (!hit.killed && !hit.dodged && tile === targetTile && (kind === 'bombing' || kind === 'stukaDiveBomb')) {
+                        const before=-getFireSeaDefenseReduction(unit);
+                        if (applyFireSeaToUnit(unit,launcherTile.camp,gameState)) {
+                            unit._fireSeaVisualDelayUntil = impactAt;
+                            fireSeaCoords.push({ q: tile.q, r: tile.r, unitId: unit.id });
+                            // The damage number owns the first impact slot. A
+                            // refresh only renews duration, not the penalty.
+                            const after=-getFireSeaDefenseReduction(unit);
+                            if (after<before) {
+                                const {x,y,q,r}=tile;
+                                enqueueResultFloatText({result:'statReduced',stat:'defense',before,after,x,y,q,r,
+                                    afterImpactMs:FLOAT_TEXT_GAP_MS},{gs:gameState,stagger:false});
+                            }
+                        }
                     }
                 } else {
                     hit.hpDamage = 0;

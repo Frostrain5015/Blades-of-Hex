@@ -88,7 +88,10 @@ try {
         'crown-north-gun',whisper.expected,'regentWhisper','severus']));
     const magic=await page.evaluate(()=>{
         const {s,unit,thunder,whisperDamage}=whisperProbe;
-        return {shield:unit._shield,thunder,damage:whisperDamage,typed:(s._pendingFloatTexts||[])
+        return {shield:unit._shield,thunder,damage:whisperDamage,
+            defense:(s._pendingFloatTexts||[]).filter(f=>f.q===unit.tile.q && f.r===unit.tile.r
+                && (f.tone==='statReduced'||f.tone==='auraGain')).map(f=>f.text),
+            typed:(s._pendingFloatTexts||[])
             .filter(f=>f.damageType==='magic' && f.q===unit.tile.q && f.r===unit.tile.r)
             .map(f=>[f.value,f.isCrit||false])};
     });
@@ -97,6 +100,7 @@ try {
     for(const cue of magic.thunder)
         assert.ok(magic.damage.some(hit=>hit.source==='true'&&Math.abs(hit.time-cue)<22),'thunder belongs to the damage frame');
     assert.deepEqual(magic.typed,[[whisper.expected,false],[whisper.expected,false]]);
+    assert.deepEqual(magic.defense,['防御降低'],'only the actual Whisper-specific defense loss is announced');
 
     // A real flank remains when the spell is cleared; remove those troops
     // during the cut and the later board refresh clears only that new penalty.

@@ -659,3 +659,37 @@ test('carrier, airfield and colonel strafe share the same five-percent attack st
     assert.ok(AIR_COMMAND_CONFIG.strafe.desc.includes(STRAFE_MISSING_HP_TEXT));
     assert.ok(COLONEL_CARDS.diveStrafe.desc.includes(STRAFE_MISSING_HP_TEXT));
 });
+
+test('a unit newly caught in German fire sea loses defense once, after the airstrike; refresh and expiration are silent', async () => {
+    const airfield=enemyCityTile(0,0);
+    airfield.camp=P1;
+    airfield.installation={type:'airfield',status:'ready'};
+    const target=new HexTile(2,0);
+    setupMatch([airfield,target,enemyCityTile(4,0)]);
+    const previousMode=gameState.factionRuleMode;
+    P1.flagPreset='img/flags/germany-iron-cross.svg';
+    gameState.factionRuleMode='culture';
+    const {drainPendingFloatTexts}=await import('../js/floatTexts.js');
+    try {
+        const enemy=new Unit('infantry',P2,target);
+        drainPendingFloatTexts(gameState);
+        assert.equal(gl.executeAirCommand('stukaDiveBomb',airfield,target),true);
+        const hit=drainPendingFloatTexts(gameState).filter(e=>e.x===target.x&&e.y===target.y);
+        const damage=hit.find(e=>e.kind==='damage'&&e.value>0);
+        const defense=hit.filter(e=>e.kind==='status');
+        assert.deepEqual(defense.map(e=>e.text),['防御降低']);
+        assert.ok(damage && defense[0].delayMs-damage.delayMs>=390);
+        assert.equal(enemy.fireSea.roundsRemaining,2);
+        assert.equal(gl.executeAirCommand('stukaDiveBomb',airfield,target),true);
+        assert.equal(drainPendingFloatTexts(gameState).some(e=>e.tone==='statReduced'),false);
+        enemy.fireSea.roundsRemaining=1;
+        assert.equal(await gl.advanceAutomatedTurn(),true);
+        assert.equal(enemy.fireSea,null);
+        const expiry=drainPendingFloatTexts(gameState).filter(e=>e.q===target.q&&e.r===target.r);
+        assert.equal(expiry.some(e=>e.tone==='auraGain'||e.tone==='statReduced'),false);
+        assert.equal(expiry.some(e=>e.damageType==='magic'&&e.value>0),true);
+    } finally {
+        delete P1.flagPreset;
+        gameState.factionRuleMode=previousMode;
+    }
+});

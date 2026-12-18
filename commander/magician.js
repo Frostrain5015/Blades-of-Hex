@@ -1,3 +1,4 @@
+import { presentCritRateChange,presentUnitStatChange } from '../js/critRateFeedback.js';
 import { UNIT_CONFIG } from '../rules/units.js';
 import { COMMANDER_CONFIG } from '../rules/commanders.js';
 import { getUnitMovementDomain, MOVEMENT_DOMAIN } from '../rules/movement.js';
@@ -29,7 +30,13 @@ export default {
             killer.displayHp = killer.hp;
         }
         // 保留剩余行动力，不重置 canAct
-        killer._phantomStacks = Math.min((killer._phantomStacks || 0) + 1, BALANCE.maxStacks);
+        const previousStacks=killer._phantomStacks || 0;
+        killer._phantomStacks = Math.min(previousStacks + 1, BALANCE.maxStacks);
+        if (killer._phantomStacks>previousStacks) {
+            presentUnitStatChange(helpers.gameState,killer,'damage',previousStacks*BALANCE.damagePerStack,
+                killer._phantomStacks*BALANCE.damagePerStack);
+            presentCritRateChange(helpers.gameState,killer,previousStacks*BALANCE.critPerStack,killer._phantomStacks*BALANCE.critPerStack);
+        }
         const critPct = killer._phantomStacks * BALANCE.critPerStack * 100;
         const dmgPct = killer._phantomStacks * BALANCE.damagePerStack * 100;
         if (canTransform) helpers.spawnFx(killer.tile.x, killer.tile.y, '\u{1F3AD}', '幻形');

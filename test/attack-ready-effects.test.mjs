@@ -58,6 +58,7 @@ test('Qixue means genuine damage and footprint readiness once, with two persiste
     assert.deepEqual(floats(),QIXUE);
     assert.deepEqual(actions().at(-1).outcome.floatTexts.filter(f=>f.tone==='attackReady').map(f=>f.text),QIXUE);
     assert.deepEqual(effects(source,QIXUE).map(f=>f.label),QIXUE);
+    assert.equal(state._pendingFloatTexts.filter(f=>f.text==='暴击率提高').length,1);
     assert.match(effects(source,QIXUE)[1].desc,/不增加主目标的瞄准距离/);
     assert.ok(getUnitStatusIcons(source,state,1).some(f=>f.glyph==='💥'));
     const hp=source.hp;
@@ -67,6 +68,7 @@ test('Qixue means genuine damage and footprint readiness once, with two persiste
     engine.attackUnit(source,target);
     assert.equal(source._berserkerQixue,false);
     assert.ok(splash.hp<splash.maxHp,'the actual AoE still hits behind the target');
+    assert.equal(state._pendingFloatTexts.filter(f=>f.text==='暴击率降低').length,0,'spending readiness does not float the expired stat');
     assert.deepEqual(effects(source,QIXUE),[]);
     assert.deepEqual(floats(),QIXUE);
 });

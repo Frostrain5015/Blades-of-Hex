@@ -31,7 +31,7 @@ function board(){
         && (f.tone==='auraGain'||f.tone==='statReduced')).map(f=>f.text);
     return {at,troop,move,floats,friend,enemy};
 }
-test('committed move gains actual Paladin benefits, retains equal overlap, and reports leaving',()=>{
+test('committed move gains actual Paladin benefits, retains equal overlap, and leaves expiration silent',()=>{
     const {troop,move,floats}=board();
     troop('palA',2,0,'paladin');troop('palB',3,0,'paladin');
     const ally=troop('ally',0,1);
@@ -41,9 +41,9 @@ test('committed move gains actual Paladin benefits, retains equal overlap, and r
     move(ally,2,1);
     assert.deepEqual(floats(2,1),[]);
     move(ally,2,2);
-    assert.deepEqual(floats(2,2),['伤害降低','失去夹击士气免疫']);
+    assert.deepEqual(floats(2,2),[]);
     const timeline=getCurrentMatchLog().timeline.filter(e=>e.actionType==='move');
-    assert.deepEqual(timeline.map(e=>e.outcome.floatTexts?.filter(f=>f.tone==='auraGain'||f.tone==='statReduced').length ?? 0),[2,0,2]);
+    assert.deepEqual(timeline.map(e=>e.outcome.floatTexts?.filter(f=>f.tone==='auraGain'||f.tone==='statReduced').length ?? 0),[2,0,0]);
 });
 test('Iron Guard reports defense and protection only with a working shield',()=>{
     const {troop,move,floats}=board();
@@ -60,7 +60,7 @@ test('Iron Guard reports defense and protection only with a working shield',()=>
     guard._shield=0;
     s._pendingFloatTexts=[];
     presentAuraChanges(s,restored);
-    assert.deepEqual(floats(1),['防御降低','失去伤害分担']);
+    assert.deepEqual(floats(1),[]);
 });
 test('Staller reports actual snare stages and the separate allied ranged defense',()=>{
     const {troop,move,floats,enemy}=board();
@@ -70,11 +70,11 @@ test('Staller reports actual snare stages and the separate allied ranged defense
     move(foe,1);move(foe,2);move(foe,1);move(foe,0);
     assert.deepEqual(floats(1),['缚足','缚足减轻']);
     assert.deepEqual(floats(2),['缚足加深']);
-    assert.deepEqual(floats(0),['解除缚足']);
+    assert.deepEqual(floats(0),[]);
     move(ally,5);
     assert.deepEqual(floats(5),['远程防御提高']);
     move(ally,6);
-    assert.deepEqual(floats(6),['远程防御降低']);
+    assert.deepEqual(floats(6),[]);
 });
 
 test('Titus mark reports defense only; Adrian curse reports actual action cap and defense',()=>{
@@ -109,7 +109,7 @@ test('second-action blessing reports attack and defense only when first activate
     assert.deepEqual(floats(0),['攻击提高','防御提高']);
 });
 
-test('adding or removing the last source reports only pre-existing recipients and computes each delay once',()=>{
+test('adding the first source reports only pre-existing recipients; source removal stays silent',()=>{
     const {troop,floats}=board();
     const ally=troop('existing-ally',1);
     const empty=captureAuraResults(s);
@@ -123,7 +123,7 @@ test('adding or removing the last source reports only pre-existing recipients an
     s._pendingFloatTexts=[];
     paladin.isEmbarked=true; // aura suppression still affects former recipients outside the sparse after footprint
     presentAuraChanges(s,active);
-    assert.deepEqual(floats(1),['伤害降低','失去夹击士气免疫']);
+    assert.deepEqual(floats(1),[]);
 });
 
 test('a sparse field uses its footprint, not a radius query for every distant unit',async()=>{

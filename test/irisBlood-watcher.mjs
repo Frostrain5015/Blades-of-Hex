@@ -230,7 +230,7 @@ try {
         assert.equal(bloodline.ironShield,true,'shield absorption still has a shield cue');
         assert.deepEqual(bloodline.far,[[40,0],undefined,2,1]);
         assert.deepEqual(bloodline.back,[3,true],'moving out and back preserves spent movement');
-        assert.deepEqual(bloodline.auraResults,['行动力上限降低','失去闪避','行动力上限提高','获得闪避']);
+        assert.deepEqual(bloodline.auraResults,['行动力上限提高','获得闪避']);
         if(process.env.IRIS_WATCHER_SHOTS) await page.screenshot({path:'.tmp-iris/iris-bloodline-floor-'+stage+'.png'});
         const click=async key=>{
             const {x,y}=await page.evaluate(key=>qa.mousePos(qa[key].tile),key);
