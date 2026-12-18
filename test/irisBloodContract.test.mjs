@@ -196,7 +196,7 @@ test('regent pressure draws distinct troops and generals from both allies withou
     for (const unit of [marcus,ally,ordinary]) {
         const original=unit.camp;
         markRegentPressure(gs,unit);markRegentPressure(gs,unit);
-        assert.deepEqual(unit._campaignEffects.map(e=>e.name),['摄政威压']);
+        assert.deepEqual(unit._campaignEffects.map(e=>e.name),['逆旌夺心之冕']);
         assert.equal(unit.camp,original,'the initial smoke is not a command transfer');
         turnToRegent(gs,unit);
         assert.equal(unit._irisRegencyCamp,original);

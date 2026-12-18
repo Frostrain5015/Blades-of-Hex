@@ -9,13 +9,29 @@ import { UNIT_CONFIG } from '../../../rules/units.js';
 export const TREASURY_REWARD = 15;
 export const PHASES = Object.freeze([
     null,
-    {name:'摄政余威',ability:'蛊惑人心',maxHp:400,guards:[]},
-    {name:'宫门铁律',ability:'王庭禁令',maxHp:500,guards:[
-        ['infantry','garrisonInfantry',2],['archer','fieldGun',2]
-    ]},
-    {name:'孤臣攻心',ability:'紫旌夺心',maxHp:600,guards:[
-        ['cavalry','heavyCavalry',3],['archer','fieldGun',2]
-    ]}
+    {
+        name:'窃座惑众之言', ability:'窃座惑众之言', maxHp:400, guards:[],
+        passive:{
+            id:'regent-phase-1', name:'窃座惑众之言', emoji:'⚜️',
+            desc:'每回合蛊惑至多 3 个敌方单位，使其士气下降。'
+        }
+    },
+    {
+        name:'紫电镇殿之律', ability:'紫电镇殿之律', maxHp:500,
+        guards:[['infantry','garrisonInfantry',2],['archer','fieldGun',2]],
+        passive:{
+            id:'regent-phase-2', name:'紫电镇殿之律', emoji:'⚡',
+            desc:'每回合降下紫电造成范围伤害并禁锢 1 名敌方将领（持续 3 回合）；可由阿德里安的【真王敕令】解除。'
+        }
+    },
+    {
+        name:'逆旌夺心之冕', ability:'逆旌夺心之冕', maxHp:600,
+        guards:[['cavalry','heavyCavalry',3],['archer','fieldGun',2]],
+        passive:{
+            id:'regent-phase-3', name:'逆旌夺心之冕', emoji:'🔮',
+            desc:'每回合随机策反 1～2 个敌军单位，使其为摄政府作战（持续 3 回合）；可由阿德里安的【真王敕令】唤回。'
+        }
+    }
 ]);
 export const at = (state,q,r) => state.tileMap.get(q+','+r);
 export const alive = (state,camp) => state.tiles.map(t=>t.unit).filter(u=>u?.hp>0 && (!camp || u.camp===camp));
@@ -32,6 +48,7 @@ export function setPhase(boss,number,{refill=true}={}) {
     const phase = PHASES[number];
     boss._regentPhase = number;
     boss.maxHp = phase.maxHp;
+    boss._campaignUnitPassive = phase.passive;
     if (number === 3) boss._campaignHpLossCapRatio = REGENT_PHASE3_HP_CAP;
     else delete boss._campaignHpLossCapRatio;
     if (refill) boss.hp = boss.displayHp = boss.maxHp;
@@ -75,8 +92,8 @@ export function selectTargets(state,boss) {
 // the city they stand in: this is a reversible status, not a city capture.
 export function markRegentPressure(state,unit) {
     if (!canBeTurned(state,unit) || unit._campaignEffects.some(e=>e.id===PRESSURE)) return;
-    unit._campaignEffects.push({id:PRESSURE,name:'摄政威压',emoji:'🔮',
-        desc:'受塞维鲁控制，为摄政府作战。阿德里安可在 3 格内以【真王敕令】唤回这支部队。'});
+    unit._campaignEffects.push({id:PRESSURE,name:'逆旌夺心之冕',emoji:'🔮',
+        desc:'受塞维鲁的【逆旌夺心之冕】控制，为摄政府作战。阿德里安可在 3 格内以【真王敕令】唤回这支部队。'});
 }
 
 export function turnToRegent(state,unit) {

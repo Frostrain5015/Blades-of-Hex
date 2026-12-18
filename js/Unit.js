@@ -344,7 +344,7 @@ export class Unit {
             const morale = MORALE_CONFIG[this.morale];
             effects.push({
                 label: morale.name,
-                desc: this._irisWhisperUntil > curRound ? '蛊惑人心：攻击力降低20%，防御力降低20%' : morale.desc,
+                desc: this._irisWhisperUntil > curRound ? '【窃座惑众之言】攻击力降低20%，防御力降低20%' : morale.desc,
                 color: morale.color,
                 remaining: Math.min(this._irisWhisperUntil ? 2 : Infinity,this.moralePenaltyUntil - curRound)
             });

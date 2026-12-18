@@ -177,7 +177,7 @@ try {
     });
     assert.equal(punished.lock,3);
     assert.deepEqual(punished.hit,['adrian',beforeFallback.expected,'regentEdict','severus']);
-    assert.equal(punished.tooltip,'受到塞维鲁强大的王庭禁令压制，无法移动');
+    assert.equal(punished.tooltip,'受到塞维鲁的【紫电镇殿之律】压制，无法移动');
     console.log('Edict fallback: live Guard turn can strike and lock Adrian once; cleansing restores standard priority');
     assert.deepEqual(errors,[]);
     console.log('✓ live P1: random 3, morale stacks across a miss while active, expires normally; phase break clears it but keeps genuine flank and spent action');

@@ -471,7 +471,7 @@ export function createFinaleFlow(state,api) {
             relocate(state,boss,site);
             updateDistrictColor(site,guard(),boss);
             landed=true;
-            logMessage('塞维鲁【紫旌夺心】 · 夺走据点，震裂宫墙。');
+            logMessage('塞维鲁【逆旌夺心之冕】 · 夺走据点，震裂宫墙。');
             emit('match:regentRaid',{part,q:site.q,r:site.r,districtId:site.districtId});
             refreshPhaseBoard();
             invalidateBoard();updateUI();

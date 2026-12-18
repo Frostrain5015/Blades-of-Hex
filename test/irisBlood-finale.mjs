@@ -359,14 +359,14 @@ try {
         king.canAct=true;
         return [explosions,!!hero._irisLock,find('cato').camp.id,king.camp.id,
             ...[hero,find('volunteer')].map(u=>[u.camp.id,u._irisRegencyCamp?.id,
-                u._campaignEffects.filter(e=>e.name==='摄政威压').length,canGiveOrder(s,king,u)])];
+                u._campaignEffects.filter(e=>e.name==='逆旌夺心之冕').length,canGiveOrder(s,king,u)])];
     }),[2,false,'petra','crown',['guard','crown',1,true],['guard','petra',1,true]]);
     for (const [id,camp] of [['volunteer','petra'],['agrius','crown']]) {
         await p.evaluate(id=>{find('adrian').canAct=true;find(id).hp=60;},id);
         await clickUnit('adrian');await clickUnit(id);await ready();
         assert.deepEqual(await p.evaluate(id=>{
             const u=find(id);
-            return [u.camp.id,!!u._irisRegencyCamp,!!u._irisLock,u._campaignEffects.some(e=>e.name==='摄政威压'),
+            return [u.camp.id,!!u._irisRegencyCamp,!!u._irisLock,u._campaignEffects.some(e=>e.name==='逆旌夺心之冕'),
                 u.hp===Math.min(u.maxHp,60+Math.round(u.maxHp*.33)),u.remainingMP===u.getEffectiveSpeed(),
                 find('adrian').canAct];
         },id),[camp,false,false,false,true,true,false]);
@@ -397,7 +397,7 @@ try {
     for(let i=1;i<orders.length;i++) assert.ok(orders[i][2]-orders[i-1][2]>=1450, JSON.stringify(orders));
     console.log('✓ guard orders are serialized with at least the standard 1.5 s presentation interval');
     assert.deepEqual(await p.evaluate(()=>[find('agrius').camp.id,!!find('agrius')._irisLock,
-        find('agrius')._campaignEffects.some(e=>e.name==='摄政威压'),find('marcus').camp.id]),['guard',false,true,'crown']);
+        find('agrius')._campaignEffects.some(e=>e.name==='逆旌夺心之冕'),find('marcus').camp.id]),['guard',false,true,'crown']);
     assert.equal(await theatreCount(),0);
     console.log('✓ P3 with only generals left: repeat conversion triggers no second line');
     // Isolate the later ambush: a Crown hero blocks a cavalry spawn tile.
@@ -473,7 +473,7 @@ try {
             await p.waitForFunction(()=>s._campaignCamera.dawn===.18);
             inShadow=await wallSample();
             assert.deepEqual(await p.evaluate(()=>[find('agrius').camp.id,!!find('agrius')._irisRegencyCamp,
-                find('agrius')._campaignEffects.some(e=>e.name==='摄政威压')]),['crown',false,false]);
+                find('agrius')._campaignEffects.some(e=>e.name==='逆旌夺心之冕')]),['crown',false,false]);
             assert.deepEqual(await p.evaluate(()=>[!!find('severus'),s.gameOver,
                 s.tiles.every(t=>t.camp===s.factions.crown),s.campBorderEdges.length,
                 find('last-guard').canAct,find('last-guard')._campaignTargetable,

@@ -44,6 +44,7 @@ try {
     }
 
     await enter(16);
+    const phasePassives = [null, '窃座惑众之言', '紫电镇殿之律', '逆旌夺心之冕'];
     for (const phase of [1,2,3]) {
         await page.evaluate(async phase=>{
             const {setPhase}=await import('/campaign/content/irisBlood/palaceRules.js');
@@ -52,6 +53,9 @@ try {
         await inspect('severus');
         assert.equal(await command.count(),0,'no stock advisor passive in phase '+phase);
         assert.equal(await spec.count(),1);
+        const bossPassive = buttons.locator('[data-ability-key="campaign-unit:regent-phase-'+phase+'"]');
+        assert.equal(await bossPassive.count(),1,'Severus shows phase '+phase+' unit passive');
+        assert.match(await bossPassive.getAttribute('aria-label'),new RegExp('^'+phasePassives[phase]));
         assert.equal(await buttons.locator('[data-ability-key="unit:passive:cannonSiege"]').count(),0);
     }
     const desc=await detail(spec);

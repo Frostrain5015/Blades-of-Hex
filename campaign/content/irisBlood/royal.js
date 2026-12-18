@@ -74,9 +74,9 @@ function updateLock(target) {
     const turns = target._irisLock;
     target._campaignEffects = target._campaignEffects.filter(e => e.id !== LOCK);
     if (turns) {
-        target._campaignEffects.push({id:LOCK,name:'禁锢',emoji:'🔒',turnsLeft:String(turns),
-            desc:'受到塞维鲁强大的王庭禁令压制，无法移动'
-                + (target.id==='adrian' ? '' : '可由阿德里安的【真王敕令】解除。')});
+        target._campaignEffects.push({id:LOCK,name:'紫电镇殿之律',emoji:'⚡',turnsLeft:String(turns),
+            desc:'受到塞维鲁的【紫电镇殿之律】压制，无法移动'
+                + (target.id==='adrian' ? '' : '，可由阿德里安的【真王敕令】解除。')});
     } else {
         target._campaignCanMove = target._irisMoveBefore;
         delete target._irisLock;
@@ -154,8 +154,8 @@ export function enableRoyal(state, sequence = createSequence(state), { watcherWh
         order.oath = releaseOrder(state,unit,target);
         playSound('heal');
         logMessage('【真王敕令】' + (target.commanderName || target.config.name)
-            + (recalled ? '解除【摄政威压】，重归'+target.camp.name+'，' : '')
-            + (order.locked ? '解除禁锢，' : '') + '恢复生命与行动力' + (order.oath ? '，获得鸢尾花的加护' : ''));
+            + (recalled ? '解除【逆旌夺心之冕】，重归'+target.camp.name+'，' : '')
+            + (order.locked ? '解除【紫电镇殿之律】，' : '') + '恢复生命与行动力' + (order.oath ? '，获得鸢尾花的加护' : ''));
         emit('input:commanderSkillUsed',{unit,target,skill:'royal-order',round:getRoundIndex(state)});
         updateUI();
         return true;

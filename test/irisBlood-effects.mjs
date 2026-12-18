@@ -152,7 +152,7 @@ try {
             };
             drawFxLayer('underUnits',c,now);
             drawFxLayer('aboveUnits',c,now);
-            const lock=getUnitStatusIcons(target,s,1).find(icon=>icon.glyph==='🔒');
+            const lock=getUnitStatusIcons(target,s,1).find(icon=>icon.glyph==='⚡');
             const {x,y}=camera.project(target.tile.x,target.tile.y+1);
             const leader=paths.find(v=>v[0][1]<0 && v.at(-1)[0]===Math.round(x) && v.at(-1)[1]===Math.round(y));
             return {tags,leader:leader?.slice(0,4),arcs:paths.length,rings,smoke,
@@ -244,7 +244,7 @@ try {
                     const {x,y}=u.getVisualPos();
                     const cloth=flags.find(f=>f.x===x+UNIT_FLAG_LAYOUT.poleX+UNIT_FLAG_LAYOUT.clothOffsetX &&
                         f.y===y+UNIT_FLAG_LAYOUT.poleTop+UNIT_FLAG_LAYOUT.clothOffsetY);
-                    return [u.camp.id,cloth?.flagUrl,u._campaignEffects.some(e=>e.name==='摄政威压')];
+                    return [u.camp.id,cloth?.flagUrl,u._campaignEffects.some(e=>e.name==='逆旌夺心之冕')];
                 });
             };
             const castAtMs=ms=>{
