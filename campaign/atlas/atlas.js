@@ -2,7 +2,7 @@ import { waitForPlayerProfileWrites, playerProfileReadFailed } from '../../js/pl
 import { irisBattleUrl, mainLobbyUrl } from '../irisRoute.js';
 import { briefing } from './briefing.js';
 import { bindMedalRack, insignia } from './medalRack.js';
-import { getUnlockedIrisMedals, readEquippedIrisMedals, setEquippedIrisMedals } from '../content/irisBlood/medals.js';
+import { getUnlockedIrisMedals, irisMedalQaEnabled, readIrisCabinetMedals, setIrisCabinetMedals } from '../content/irisBlood/medals.js';
 import { acts, districts, medals, missions } from './kingdom.js';
 import { $, pad, icon, cart, code, media, paper, m, here, selection, local, setView,
     stars, cleared, closed, status, currentMission, kingdom, localMap } from './map.js';
@@ -12,14 +12,15 @@ import { mountIrisMedalArt } from '../irisMedalArt.js';
 
 mountIrisMedalArt();
 const unlocked = getUnlockedIrisMedals();
-let worn = readEquippedIrisMedals();
+let worn = readIrisCabinetMedals(m().meta.id);
+const cabinetMedals = irisMedalQaEnabled ? medals.map(a=>a.id) : unlocked;
 let scale = 1, tx = 0, ty = 0;
 const panel = $('drawer');
 const hasDetail = key => missions.filter(q => !q.drill && q.key === key).length > 1;
 $('painting').style.backgroundImage = 'url(' + media.poster + ')';
 
 function updateCount() {
-    $('case').title = '皇家勋章匣 · 已获 ' + unlocked.length + ' / ' + medals.length;
+    $('case').title = '皇家勋章匣 · ' + (irisMedalQaEnabled ? '可试戴 ' + medals.length + ' 枚' : '已获 ' + unlocked.length + ' / ' + medals.length);
     const displayed = worn[0] || unlocked[0] || medals[0].id;
     $('miniMedalIcon').querySelector('use').setAttribute('href', '#award-' + displayed);
 }
@@ -153,8 +154,11 @@ function medalSummary(count = worn.length) {
 }
 
 function cabinet() {
-    modal('<h2 id="dialogTitle">皇家勋章匣</h2>' + medalSummary() + '<div class="medals">' + medals.map(a =>
-        unlocked.includes(a.id) ? medalButton(a) :
+    worn=readIrisCabinetMedals(m().meta.id);
+    updateCount();
+    const note=irisMedalQaEnabled ? '<p>测试试戴，不计入正式进度。</p>' : '';
+    modal('<h2 id="dialogTitle">皇家勋章匣</h2>' + note + medalSummary() + '<div class="medals">' + medals.map(a =>
+        cabinetMedals.includes(a.id) ? medalButton(a) :
             '<div class="medal-slot empty" aria-hidden="true"></div>'
     ).join('') + '</div>');
 }
@@ -190,13 +194,18 @@ panel.onclick = e => {
         return;
     }
     const id = Number(button.dataset.wear);
-    if (!button.classList.contains('medal-slot') || !unlocked.includes(id)) return;
+    if (!button.classList.contains('medal-slot') || !cabinetMedals.includes(id)) return;
     const count = panel.querySelector('.medal-count');
     if (!worn.includes(id) && worn.length === 2) {
         count.textContent = '最多佩戴 2 枚，请先卸下一枚。';
         return;
     }
-    worn = setEquippedIrisMedals(worn.includes(id) ? worn.filter(n => n !== id) : [...worn, id]);
+    const next=setIrisCabinetMedals(worn.includes(id) ? worn.filter(n => n !== id) : [...worn, id]);
+    if (!next) {
+        count.textContent = '未保存，请允许浏览器使用会话存储。';
+        return;
+    }
+    worn=next;
     updateCount();
     button.classList.toggle('on', worn.includes(id));
     button.setAttribute('aria-pressed', String(worn.includes(id)));
