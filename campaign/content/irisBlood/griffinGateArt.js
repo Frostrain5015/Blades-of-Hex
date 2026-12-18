@@ -1,6 +1,7 @@
 // World-space, tool-neutral artwork for the Griffin Gate. All animation
 // clocks are supplied by presentation; never consume the match's RNG.
 import { BOARD_RULES } from '../../../rules/constants.js';
+import { HEX_NEIGHBORS } from '../../../rules/hex.js';
 import { isWaterTile } from '../../../rules/surfaces.js';
 import { buildHexRegionContours } from '../../../js/rendering/hexRegionContours.js';
 
@@ -74,14 +75,17 @@ export function buildGateEnvelope(tiles) {
     return makeGateEnvelopes(contours);
 }
 
-// The original Iron Guard silhouette is a regular point-up hex, not a
-// union of terrain cells. Three circumradii enclose the seven hex cells.
-export function buildVaroWardEnvelope(tile) {
-    const loop=Array.from({length:6},(_,i)=>{
-        const theta=(-.5+i/3)*Math.PI;
-        return {x:tile.x+3*H*Math.cos(theta),y:tile.y+3*H*Math.sin(theta)};
+// Varo’s regular footprint is the union of the centre and its six
+// neighbours, not a single enlarged hex. Keep every outer corner and
+// remove all internal seams using the same path builder as the cities.
+export function buildVaroWardEnvelope(tile,tileMap) {
+    const ring=HEX_NEIGHBORS.map(([dq,dr])=>{
+        const q=tile.q+dq,r=tile.r+dr;
+        return tileMap.get(q+','+r)??{
+            q,r,x:tile.x+Math.sqrt(3)*H*(dq+dr/2),y:tile.y+1.5*H*dr
+        };
     });
-    return makeGateEnvelopes([loop]);
+    return buildGateEnvelope([tile,...ring]);
 }
 
 function makeGateEnvelopes(contours) {

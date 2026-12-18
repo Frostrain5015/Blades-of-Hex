@@ -174,7 +174,7 @@ export function createGriffinGateFx(state,{towers,boss,signal}) {
         if (key) {
             if (key!==zone.key) {
                 zone.anchor=tiles[0];
-                zone.shape=zone===mobile?buildVaroWardEnvelope(tiles[0]):buildGateEnvelope(tiles);
+                zone.shape=zone===mobile?buildVaroWardEnvelope(tiles[0],state.tileMap):buildGateEnvelope(tiles);
             }
             if (!zone.active || key!==zone.key&&!preserve) {
                 zone.riseMs=reveal==='recast'?WARD_SCAN_MS:raiseMs;

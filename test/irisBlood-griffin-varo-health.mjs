@@ -22,10 +22,21 @@ try {
         const {damageCityWithFeedback}=await import(resource('/js/cityDamageFeedback.js'));
         const {executeAirCommand}=await import(resource('/js/gameLogic.js'));
         const {hexDistance}=await import(resource('/rules/hex.js'));
-        const {buildVaroWardEnvelope}=await import(resource('/campaign/content/irisBlood/griffinGateArt.js'));
-        const [shape]=buildVaroWardEnvelope(boss.tile);
-        const sides=shape.loop.map((p,i)=>Math.hypot(p.x-shape.loop[(i+1)%6].x,p.y-shape.loop[(i+1)%6].y));
-        if(sides.length!==6||Math.max(...sides)-Math.min(...sides)>1e-6)throw Error('Personal ward is not a regular hexagon');
+        const {buildVaroWardEnvelope,buildGateEnvelope}=await import(resource('/campaign/content/irisBlood/griffinGateArt.js'));
+        const {BOARD_RULES}=await import(resource('/rules/constants.js'));
+        const center=boss.tile;
+        const seven=s.tiles.filter(t=>hexDistance(t,center)<=1);
+        if(seven.length!==7)throw Error('Varo footprint fixture needs exactly seven tiles');
+        const [shape]=buildVaroWardEnvelope(center,s.tileMap);
+        const [tiles]=buildGateEnvelope(seven);
+        const corners=loop=>loop.map(({x,y})=>x.toFixed(5)+','+y.toFixed(5)).sort().join('|');
+        const area=Math.abs(shape.loop.reduce((sum,p,i)=>{
+            const n=shape.loop[(i+1)%shape.loop.length];
+            return sum+p.x*n.y-n.x*p.y;
+        },0)/2);
+        const expectedArea=7*3*Math.sqrt(3)*BOARD_RULES.hexSize**2/2;
+        if(shape.loop.length!==18||corners(shape.loop)!==corners(tiles.loop)||Math.abs(area-expectedArea)>1e-5)
+            throw Error('Personal ward must trace all 18 exposed board edges and cover only seven tiles');
         window.varoHealth={gate,s,damageCityWithFeedback,executeAirCommand,hexDistance,closeShield:()=>withCampaignCombatAction(s,'attack',()=>{
             const attacker=s.tiles.find(t=>t.unit?.id==='marcus').unit;
             for (const tower of gate.towers) damageCampaignStructure(s,tower.tile,tower.hp,{attacker});
