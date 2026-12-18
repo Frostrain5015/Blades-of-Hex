@@ -262,12 +262,24 @@ export function createDrillFlow(state, api, objectives) {
         onUnitMoved({unit}) {
             if (!playing() || unit.camp !== crown()) return;
             guide.done('move');
+            if (state.tiles.some(t => t.unit?.camp === guard() && t.unit._flankingMoralePenalty > 0)) {
+                guide.done('flank');
+            }
             guide.suggest();
         },
-        onCombatResolved({attackerCamp}) {
+        onCombatResolved({attackerCamp, attackerId}) {
             if (!playing()) return;
-            if (attackerCamp === crown()) guide.done('attack');
-            if (attackerCamp === crown()) queueMicrotask(() => { if (playing()) guide.suggest(); });
+            if (attackerCamp === crown()) {
+                guide.done('attack');
+                if (attackerId === 'marcus' || api.findUnit('marcus')?._centurionTriggered) guide.done('centurion');
+            }
+            if (attackerCamp === crown()) queueMicrotask(() => {
+                if (!playing()) return;
+                if (state.tiles.some(t => t.unit?.camp === guard() && t.unit._flankingMoralePenalty > 0)) {
+                    guide.done('flank');
+                }
+                guide.suggest();
+            });
         },
         onUnitHpChanged({unit,newHp}) {
             if (unit?.id === 'marcus' && newHp <= 0) casualty = {tile:unit.tile,at:unit._deferImpactFxUntil};

@@ -11,7 +11,7 @@ const config = scenarioFromConfig({
     intro:{ campaignTitle:'染血的鸢尾花', chapterTitle:'第一幕 · 花旗向东' },
     weather:'clear', turnLimit:0,
     mechanics:{ recruitment:false, reinforcement:false, tacticalCards:false, airCommands:false,
-        commanderSkills:false, factionSynergy:false, fortifications:false, weatherEffects:false, morale:false, fogOfWar:false },
+        commanderSkills:false, factionSynergy:false, fortifications:false, weatherEffects:false, morale:true, fogOfWar:false },
     localPlayerCamp:'crown', turnOrder:['crown','guard'],
     // Peace with both drill sides: neutral units must not project command
     // ZoC or flanking pressure from behind the walls.
