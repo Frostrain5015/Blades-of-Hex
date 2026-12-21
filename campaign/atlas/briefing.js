@@ -1,3 +1,4 @@
+import '../../js/boardBeta.js';
 import { houses, people } from './kingdom.js';
 import { icon, media } from './map.js';
 import { portrait } from './orders.js';
@@ -41,6 +42,7 @@ export function briefing(q, replay) {
         </div>
         <footer>
             <p class="brief-notice" aria-live="polite"></p>
+            <board-beta></board-beta>
             <button class="cta" data-launch="${q.meta.id}">${replay ? '重新出战' : '出战'}</button>
         </footer>
     </article>`;

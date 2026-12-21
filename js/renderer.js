@@ -5,6 +5,16 @@ import { HEX_SIZE, LOGICAL_W, LOGICAL_H, ctx, cardCanvas, cardCtx, hexPath, draw
 import { getCommander, allCommanders as COMMANDER_CONFIG } from '../commander/index.js';
 import { getPortrait, getTransparentPortrait } from './portraitLoader.js';
 import { gameState } from './state.js';
+import { boardBetaEnabled } from './boardBeta.js';
+let relief, loadingRelief;
+function drawBetaBoard(ctx, state, camera, visualGrid) {
+    if (!boardBetaEnabled()) return false;
+    if (!loadingRelief) {
+        loadingRelief = import('./relief/board.js').then(module => { relief = module; })
+            .catch(error => console.warn('[board-beta] Unable to load artwork', error));
+    }
+    return relief?.drawBoard(ctx, state, camera, visualGrid) || false;
+}
 import { getBoardCamera } from './boardCamera.js';
 import { flushFloatTexts } from './floatTexts.js';
 import { drawPurpleHeartImpacts } from './purpleHeartImpactFx.js';
@@ -780,10 +790,11 @@ function _renderGame() {
     const tileBaseOptions = layeredTerrain
         ? (visualGrid ? FLAT_LAYERED_TILE_BASE_OPTIONS : LAYERED_TILE_BASE_OPTIONS)
         : (visualGrid ? FLAT_TILE_BASE_OPTIONS : undefined);
-    if (!boardCamera?.floor && !battlefieldDelegation.terrain) {
+    const beta = drawBetaBoard(ctx, gameState, boardCamera, visualGrid);
+    if (!beta && !boardCamera?.floor && !battlefieldDelegation.terrain) {
         _drawTerrainMaterials(ctx, now, { tiles, visualGrid, layeredTerrain, materialOptions, tileBaseOptions });
     }
-    boardCamera?.floor?.(ctx, now);
+    if (!beta) boardCamera?.floor?.(ctx, now);
     // Scenario floor effects also overlay the normal terrain (e.g. Griffin Gate).
     drawFxLayer('palaceFloor', ctx, now);
     drawRiverGateMapMarkers();
@@ -792,7 +803,7 @@ function _renderGame() {
     // remains visible around a unit that covers the central castle glyph.
     // City markers, flag poles and hover/selection overlays have no Pixi
     // equivalent, so they stay on Canvas in every delegation mode.
-    for (let i = 0, len = tiles.length; i < len; i++) tiles[i].drawCityMapMarker();
+    if (!beta) for (let i = 0, len = tiles.length; i < len; i++) tiles[i].drawCityMapMarker();
     for (let i = 0, len = tiles.length; i < len; i++) tiles[i].drawOverlay();
     // 国界线/区划线置于所有部队、旗杆、先锋旗与将领元素之下。
     const riverSegments = gameState?.riverTopology?.segmentsByKey;
@@ -804,7 +815,8 @@ function _renderGame() {
     boardCamera?.drawMovingBorders?.(ctx);
     // City health belongs to the ground, under walls, portraits and troop HUD.
     _drawCityWallFrames(ctx, now);
-    boardCamera?.walls?.(ctx);
+    if (beta) relief.drawWalls(ctx);
+    else boardCamera?.walls?.(ctx);
     for (let i = 0, len = tiles.length; i < len; i++) tiles[i].drawFlagPole();
 
     // ── 将领特效图层：ground（地块覆盖层之后、先锋旗立绘之前）──
@@ -839,7 +851,7 @@ function _renderGame() {
     // Fortification foreground: front trench banks and flak parapets seat the
     // sphere inside the terrain instead of letting it float above the whole
     // emplacement. These paths remain board-clipped and contain no game state.
-    if (!settings.pixiTerrainMode) {
+    if (!beta && !settings.pixiTerrainMode) {
         // The palace represents the linked trenches as one marble staircase.
         // Never paint the skirmish layer's three dirt banks over those steps.
         if (!boardCamera?.floor) canvasBattlefieldLayers.renderForeground(ctx, materialOptions);

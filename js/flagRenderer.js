@@ -417,8 +417,9 @@ function flagCompositeBounds(flags, surface) {
     return { x, y, width, height };
 }
 
+import { boardBetaEnabled } from './boardBeta.js';
 export function drawBattlefieldFlags(ctx, gameState, now) {
-    if (gameState.scenarioId?.startsWith('iris-') && !campaignClothFailed) {
+    if (gameState.scenarioId?.startsWith('iris-') && !campaignClothFailed && (!boardBetaEnabled() || battlefieldFailed)) {
         try {
             drawCachedBattlefieldCloth(ctx,collectBattlefieldFlags(gameState,now),now,getFlagWindStrength(gameState.weather));
             return;
