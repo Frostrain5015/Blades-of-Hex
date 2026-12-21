@@ -7,13 +7,16 @@ import { getPortrait, getTransparentPortrait } from './portraitLoader.js';
 import { gameState } from './state.js';
 import { boardBetaEnabled } from './boardBeta.js';
 let relief, loadingRelief;
-function drawBetaBoard(ctx, state, camera, visualGrid) {
-    if (!boardBetaEnabled()) return false;
+let reliefTerrain = null;
+export function getReliefTerrain() { return reliefTerrain; }
+
+function prepareBetaBoard(state, camera, visualGrid) {
+    if (!boardBetaEnabled()) return null;
     if (!loadingRelief) {
         loadingRelief = import('./relief/board.js').then(module => { relief = module; })
             .catch(error => console.warn('[board-beta] Unable to load artwork', error));
     }
-    return relief?.drawBoard(ctx, state, camera, visualGrid) || false;
+    return relief?.prepareBoard(state, camera, visualGrid) ?? null;
 }
 import { getBoardCamera } from './boardCamera.js';
 import { flushFloatTexts } from './floatTexts.js';
@@ -565,7 +568,8 @@ export function renderTerrainSnapshot(targetCtx, now, pixelRatio = 1, options = 
         targetCtx.resetTransform();
         targetCtx.clearRect(0, 0, targetCtx.canvas.width, targetCtx.canvas.height);
         targetCtx.setTransform(pixelRatio, 0, 0, pixelRatio, -left * pixelRatio, -top * pixelRatio);
-        _drawTerrainMaterials(targetCtx, now, { tiles, visualGrid, layeredTerrain, materialOptions, tileBaseOptions });
+        if (reliefTerrain) reliefTerrain(targetCtx);
+        else _drawTerrainMaterials(targetCtx, now, { tiles, visualGrid, layeredTerrain, materialOptions, tileBaseOptions });
     } finally {
         if (restore) {
             for (let i = 0; i < restore.length; i += 2) restore[i].currentColor = restore[i + 1];
@@ -790,7 +794,11 @@ function _renderGame() {
     const tileBaseOptions = layeredTerrain
         ? (visualGrid ? FLAT_LAYERED_TILE_BASE_OPTIONS : LAYERED_TILE_BASE_OPTIONS)
         : (visualGrid ? FLAT_TILE_BASE_OPTIONS : undefined);
-    const beta = drawBetaBoard(ctx, gameState, boardCamera, visualGrid);
+    const beta = prepareBetaBoard(gameState, boardCamera, visualGrid);
+    // Pixi's interaction hints sit above its terrain but below this Canvas.
+    // The palace owns both its floor and hints on Canvas, in camera space.
+    reliefTerrain = boardCamera?.floor ? null : beta;
+    if (beta && (boardCamera?.floor || !battlefieldDelegation.terrain)) beta(ctx);
     if (!beta && !boardCamera?.floor && !battlefieldDelegation.terrain) {
         _drawTerrainMaterials(ctx, now, { tiles, visualGrid, layeredTerrain, materialOptions, tileBaseOptions });
     }

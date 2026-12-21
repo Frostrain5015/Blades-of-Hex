@@ -8,7 +8,7 @@ import { setGameStateRef as setHexTileGameStateRef } from './HexTile.js';
 import { setLogMessageRef, setGameStateRef, setIsNetworkGameRef } from './Unit.js';
 import { setLogMessageRef as setCiLogRef, setGameStateRef as setCiGameRef, setSpawnFxRef, setSpawnGoldenBeamRef, setSpawnOrbitBeamsRef, setClearOrbitBeamsRef, setSpawnBeamProjectilesRef, setSpawnHealingChainRef, setSpawnBloodDrainRef, setSpawnGongxinRippleRef, getCommander } from './commanderInterface.js';
 import { initMap, grantTurnStartIncome, triggerVictoryEffect, showInfo, updateDistrictColor, forceDistrictFade, resetConfirmActive, rebindGameEvents, setOnFogUpdated, reapColonelKill, reconcilePendingSurrender, startAirdropPresentation, getRiverGateSwitchMessage, setReplayEndTurnHandler, BURN_MS } from './gameLogic.js';
-import { renderGame, drawCardCanvas, isHumanTurnForInteractionHints, getTerrainPaintBounds, renderTerrainSnapshot } from './renderer.js';
+import { renderGame, drawCardCanvas, isHumanTurnForInteractionHints, getTerrainPaintBounds, getReliefTerrain, renderTerrainSnapshot } from './renderer.js';
 import { isBattlefieldCovered } from '../campaign/content/irisBlood/theatreCoverage.js';
 import { initInput, initKeyboard, initSettingsPanel, rebindInputEvents, rebindKeyboardEvents, syncBoardActionBar } from './input.js';
 import { connectToServer, setNetworkCallbacks, getMyRole, getMatchSeed, sendMessage, isNetworkGame, syncCommanderState, createRoom, joinRoom, listRooms, leaveRoom, sendReady, sendUnready, sendAddAi, sendRemoveAi, manualReconnect, sendChatMessage, roleToCamp } from './network.js';
@@ -218,6 +218,7 @@ let _battlefieldLastFrameAt = performance.now();
 // 纹理做 alpha 交叉淡化——渐变期间零全图重画、零纹理上传。
 const _terrainCanvases = [null, null];
 let _terrainGeometry = null;
+let _uploadedRelief = null;
 const MAX_EXTENDED_TERRAIN_TEXTURE_EDGE = 4096;
 let _terrainFrontIndex = 0;
 let _terrainTextureDirty = true;
@@ -401,7 +402,9 @@ function _syncBackendTerrainTexture(now) {
     if (!integration?.syncTerrain || !battlefieldDelegation.terrain || !renderer) return;
     const pendingFade = _terrainPendingFade;
     _terrainPendingFade = null;
-    if (!_terrainTextureDirty && !pendingFade) return;
+    // Artwork can finish loading without a gameplay signature change.
+    const relief = getReliefTerrain();
+    if (!_terrainTextureDirty && !pendingFade && _uploadedRelief === relief) return;
     try {
         const bounds = getTerrainPaintBounds();
         const worldWidth = bounds.right - bounds.left, worldHeight = bounds.bottom - bounds.top;
@@ -409,9 +412,11 @@ function _syncBackendTerrainTexture(now) {
         // Keep an oversized board within a practical texture budget, even
         // on high-DPR desktops. The visible Canvas/Pixi viewport still uses
         // the device's normal resolution.
-        const ratio = extended
-            ? Math.min(getCanvasPixelRatio(), MAX_EXTENDED_TERRAIN_TEXTURE_EDGE / Math.max(worldWidth, worldHeight))
-            : getCanvasPixelRatio();
+        // Keep the illustration sharp through the board camera's 3x zoom.
+        const density = relief ? Math.max(3, getCanvasPixelRatio()) : getCanvasPixelRatio();
+        const ratio = extended || relief
+            ? Math.min(density, MAX_EXTENDED_TERRAIN_TEXTURE_EDGE / Math.max(worldWidth, worldHeight))
+            : density;
         const size = extended ? value => Math.min(MAX_EXTENDED_TERRAIN_TEXTURE_EDGE, Math.ceil(value)) : Math.round;
         const width = size(worldWidth * ratio), height = size(worldHeight * ratio);
         const geometry = [bounds.left, bounds.top, width, height, ratio].join(':');
@@ -432,6 +437,7 @@ function _syncBackendTerrainTexture(now) {
             renderTerrainSnapshot(front.getContext('2d'), now, ratio, options);
             integration.syncTerrain(renderer, front, 1 / ratio, bounds);
         }
+        _uploadedRelief = relief;
     } catch (error) {
         console.error('[渲染] 后端地形贴图同步失败:', error);
     }

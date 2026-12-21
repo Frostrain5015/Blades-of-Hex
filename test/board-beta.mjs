@@ -1,6 +1,53 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'vite';
-import { launchBrowser } from './lib/helpers.mjs';
+import { launchBrowser, skipGriffinPrologue } from './lib/helpers.mjs';
+
+async function checkInteractionLayers(page) {
+    const point = key => page.evaluate(async key => {
+        const {gameState} = await import('/js/state.js');
+        const {getBoardCamera} = await import('/js/boardCamera.js');
+        const tile = gameState.tileMap.get(key);
+        const {x,y} = getBoardCamera(gameState).project(tile.x,tile.y);
+        const rect = document.querySelector('#gameCanvas').getBoundingClientRect();
+        return [rect.left + x * rect.width / 1000, rect.top + y * rect.height / 750];
+    }, key);
+    await page.evaluate(async () => {
+        const {PixiBattlefieldRenderer} = await import('/js/rendering/PixiBattlefieldRenderer.js');
+        const original = PixiBattlefieldRenderer.prototype.setBoardView;
+        PixiBattlefieldRenderer.prototype.setBoardView = function(...args) {
+            window.boardRenderer = this;
+            return original.apply(this,args);
+        };
+    });
+    // This destroyer starts with both a hostile target and open water in reach.
+    await page.mouse.click(...await point('2,3'));
+    await page.waitForFunction(() => {
+        const scene = window.boardRenderer?.scene;
+        return scene?.rangeRegions.length && scene.targetFrames.length && scene.originMarker;
+    });
+    await page.mouse.move(...await point('0,3'));
+    await page.waitForFunction(() => window.boardRenderer.scene.routePaths.some(p => p.action === 'move'));
+    const transparent = await page.evaluate(async () => {
+        const {getReliefTerrain} = await import('/js/renderer.js');
+        if (!getReliefTerrain()) return false;
+        // A valid Pixi scene alone doesn't guarantee visibility. Test the
+        // overlying Canvas at the actual positions of the movement cells.
+        const board = document.querySelector('#gameCanvas');
+        const ctx = board.getContext('2d');
+        const {scene} = window.boardRenderer;
+        const {gameState} = await import('/js/state.js');
+        const {getBoardCamera} = await import('/js/boardCamera.js');
+        const camera = getBoardCamera(gameState);
+        return scene.rangeRegions[0].cells.some(cell => {
+            const {x,y} = camera.project(cell.x,cell.y);
+            return x>0 && x<1000 && y>0 && y<750
+                && ctx.getImageData(x*board.width/1000,y*board.height/750,1,1).data[3]<100;
+        });
+    });
+    assert.ok(transparent, 'upper Canvas must leave the Pixi movement overlay visible');
+    await page.mouse.move(...await point('3,2'));
+    await page.waitForFunction(() => window.boardRenderer.scene.originMarker?.action === 'attack');
+}
 
 const vite = await createServer({ server: { host: '127.0.0.1', port: 0, hmr: false }, logLevel: 'error' });
 let browser;
@@ -23,7 +70,8 @@ try {
     assert.equal(await box.isChecked(), true);
     for (const stage of ['14', '16']) {
         await page.goto(base + 'iris-blood?stage=iris-' + stage);
-        await page.locator('.iris-theatre .skip').first().click({timeout:4000}).catch(()=>{});
+        if (stage === '14') await skipGriffinPrologue(page);
+        else await page.locator('.iris-theatre .skip').first().click();
         await page.waitForFunction(async () => {
             const {gameState} = await import('/js/state.js');
             return gameState.tiles?.length && performance.getEntriesByType('resource')
@@ -33,17 +81,22 @@ try {
             const {gameState:s} = await import('/js/state.js');
             const {getBorderlessVisualGrid} = await import('/js/militaryMap.js');
             const {getBorderlessTrimRows,getAuthoredBoard} = await import('/rules/boardLayout.js');
-            const {drawBoard} = await import('/js/relief/board.js');
+            const {prepareBoard} = await import('/js/relief/board.js');
             const grid = getBorderlessVisualGrid(s.tiles,s.tileMap,getBorderlessTrimRows(s),getAuthoredBoard(s)?.neutralFiller===true);
             const ctx = document.createElement('canvas').getContext('2d');
             const t = grid.fillers[0];
             if (t) ctx.translate(50-t.x,50-t.y);
-            const ok = drawBoard(ctx,s,null,grid);
+            const paint = prepareBoard(s,null,grid);
+            paint?.(ctx);
+            const ok = !!paint;
             return {ok,count:s.tiles.length,filled:!!t && ctx.getImageData(50,50,1,1).data[3]>0,
                 isolated:grid.fillers.every(f=>!s.tileMap.has(f.q+','+f.r))};
         });
         assert.ok(result.ok && result.isolated, JSON.stringify({stage,result,errors}));
-        if (stage==='14') assert.ok(result.filled);
+        if (stage==='14') {
+            assert.ok(result.filled);
+            await checkInteractionLayers(page);
+        }
     }
     await page.goto(base);
     await box.evaluate(input => input.click());

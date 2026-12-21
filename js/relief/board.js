@@ -63,8 +63,9 @@ function unchanged(p,t){
         && p.fort===t.fortification && p.installation===t.installation?.status
         && p.terrain===t.terrain && p.surface===t.surface;
 }
-export function drawBoard(ctx,state,camera,visualGrid){
-    if(!state.tiles.length||failed===state.tiles)return false;
+// The painter stays stable across frames so Pixi can reuse its terrain texture.
+export function prepareBoard(state,camera,visualGrid){
+    if(!state.tiles.length||failed===state.tiles)return null;
     const partitions=state._palacePartitions;
     // Edge cells extend the painted coastline, never the playable map.
     const source=partitions?state.tiles:(visualGrid?.tiles||state.tiles);
@@ -77,9 +78,10 @@ export function drawBoard(ctx,state,camera,visualGrid){
             const image=partitions?palaceImage(b,sun):snapshot(b);
             const inputs=source.map(t=>({tile:t,camp:t.camp,damage:damage(t),fort:t.fortification,
                 installation:t.installation?.status,terrain:t.terrain,surface:t.surface}));
-            cache={b,image,inputs,sun,partitions,rivers:state.riverTopology};
+            const paint=ctx=>ctx.drawImage(image,b.left,b.top,b.width*scale,b.height*scale);
+            cache={b,paint,inputs,sun,partitions,rivers:state.riverTopology};
         }
-        const {b,image}=cache;
+        const {b}=cache;
         if(partitions && cache.revision!==partitions.revision){
             const edge=({a,b:z})=>({a:b.byKey.get(key(a)),b:b.byKey.get(key(z))});
             b.partitions={walls:partitions.walls.map(edge),doors:partitions.doors.map(edge)};
@@ -89,12 +91,11 @@ export function drawBoard(ctx,state,camera,visualGrid){
             cache.wallLayer=layer;
             cache.revision=partitions.revision;
         }
-        ctx.drawImage(image,b.left,b.top,b.width*scale,b.height*scale);
-        return true;
+        return cache.paint;
     }catch(error){
         failed=state.tiles;cache=null;
         console.warn('[board-beta] Falling back to classic board',error);
-        return false;
+        return null;
     }
 }
 export function drawWalls(ctx){
