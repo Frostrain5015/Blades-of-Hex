@@ -53,7 +53,10 @@ try {
             }
             if(lastB!==second.hp) {
                 const fx=orbitalBeams.find(beam=>beam.x===second.tile.x&&beam.y===second.tile.y);
-                samples.orbital.push({hp:second.hp,dt:fx?performance.now()-fx.startTime:null,closed:gate.closed});
+                const number=s.damageTexts.findLast(text=>text.tone==='orbital' &&
+                    text.q===second.tile.q && text.r===second.tile.r);
+                samples.orbital.push({hp:second.hp,dt:fx?performance.now()-fx.startTime:null,closed:gate.closed,
+                    crit:number && !!number.isCrit,remaining:number?.timeLeft});
                 lastB=second.hp;
             }
             if(first.hp>0||second.hp>0)requestAnimationFrame(snapshot);
@@ -99,6 +102,9 @@ try {
     const impacts=await page.evaluate(()=>qa.samples.orbital);
     assert.equal(impacts.at(-1).hp,0);
     assert.deepEqual(impacts.map(s=>s.closed),[true,true,true,false]);
+    assert.deepEqual(impacts.map(s=>s.crit),[false,false,false,true],'each hit shows its own number immediately');
+    assert.ok(impacts.slice(0,3).every((s,i)=>s.remaining<=setup.ticks[i+1]-setup.ticks[i]),
+        'suppression numbers clear before the next hit');
     for(const [i,{dt}] of impacts.entries())assert.ok(dt>=setup.ticks[i]-60&&dt<setup.ticks[i]+420,
         'orbital tick aligns with the native beam: '+JSON.stringify(impacts));
     for(const cut of ['wounded','passage','soldier','cover'])await page.locator('.iris-theatre[data-cut="'+cut+'"] .next').click();

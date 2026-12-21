@@ -1,4 +1,5 @@
 import { drawOrbitalAuthorizationSignals, getOrbitalCardGrantPose } from './orbitalAuthorizationFx.js';
+import { orbitalDamageStyle } from './rendering/orbitalStrike.js';
 import { drawCommanderImpacts, getCommanderWindupEnd } from './commanderImpactFx.js';
 import { HEX_SIZE, LOGICAL_W, LOGICAL_H, ctx, cardCanvas, cardCtx, hexPath, drawHexagonOutline, roundRectPath, COUNTER_RELATION, frameInfo, MORALE_CONFIG, TACTICAL_CARD_CONFIG, CARD_SYSTEM_CONFIG, HEX_NEIGHBORS, pulseSine, COLONEL_CARDS, COLONEL_CARD_GOLD, settings } from './config.js';
 import { getCommander, allCommanders as COMMANDER_CONFIG } from '../commander/index.js';
@@ -3613,6 +3614,10 @@ const LEGACY_NUMBER_INK=Object.freeze({
     physicalCrit: ['#ff4400','#ff4400',14,24],
     cityDamage: ['#ffc45c','#8a3f0b',10,18],
     cityCrit: ['#ff7a32','#ff3d00',15,24],
+    orbital: ['#ffffff','#0b3064',4,17,'#102d58'],
+    orbitalCity: ['#ffcf6c','#0b3064',4,17,'#442b20'],
+    orbitalCrit: ['#ff6024','#6b2114',6,22,'#5a1a11'],
+    orbitalCityCrit: ['#ff8935','#6b2114',6,22,'#5a1a11'],
     magic: ['#e3a2ff','#6923d8',12,24,'#36134d'],
     cityHeal: ['#8fe3b0','#1d5c38',8,18],
     heal: ['#44ff88','#00aa44',8,18],
@@ -3693,6 +3698,17 @@ function drawDamageTexts(now,viewer,texts) {
         }
         texts[kept++]=text;
         if ((text.kind==='dodge' || text.kind==='status') && viewer && !floatTextVisible(text,viewer,now)) continue;
+        if (text.tone==='orbital') {
+            const crit=!!text.isCrit;
+            const progress=1-text.timeLeft/orbitalDamageStyle(crit).timeLeft;
+            const ink=text.isCityDamage
+                ? (crit ? LEGACY_NUMBER_INK.orbitalCityCrit : LEGACY_NUMBER_INK.orbitalCity)
+                : (crit ? LEGACY_NUMBER_INK.orbitalCrit : LEGACY_NUMBER_INK.orbital);
+            const scale=1+(crit ? .28 : .1)*Math.max(0,1-progress*3);
+            ctx.globalAlpha=Math.min(1,(1-progress)*3);
+            drawLegacyResultNumber(`-${Math.round(text.value)}`,text.x,text.y-13-progress*(crit ? 24 : 12),ink,scale);
+            continue;
+        }
         const progress=1-text.timeLeft/900;
         const bounce=Math.sin(progress*Math.PI)*12;
         const isMagic=isMagicDamageFloat(text);

@@ -35,6 +35,7 @@ import {
     triggerScreenShake, spawnMoraleEffect, spawnCommanderSkillEffect,
     spawnGuerrillaBullet, spawnProjectile, spawnTorpedo, getTorpedoFlightMs, spawnDroneProjectile, DRONE_PROJECTILE_IMPACT_MS, spawnStrafeTracer, spawnDroneSuicideFlak, spawnDroneDive, triggerRecoil, triggerCharge, holdChargeAtPeak,
     spawnBloodDrain, spawnGongxinRipple, spawnLightningStrike, spawnOrbitalBeam,
+    spawnOrbitalImpact, shakeOrbitalImpact, orbitalDamageStyle,
     spawnMinisterDominionRing,
     spawnCardUseEffect,
     spawnGoldenBeam, spawnPaladinOrbitBeams, spawnPaladinBeamProjectiles, clearPaladinOrbitBeams,
@@ -3716,7 +3717,7 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
     const delayedDamageText=(tile,amount,delayMs,flags={})=>{
         if(!e?.damageResolvedAtImpact)return; // Legacy messages already contain the numbers.
         const record=enqueueResultFloatText({x:tile.x,y:tile.y,q:tile.q,r:tile.r,result:'damage',amount,...flags},
-            {broadcast:false});
+            {broadcast:false, stagger:flags.tone !== 'orbital'});
         recordDeferredDamageText(gameState,remoteActionId,record,delayMs);
     };
     const damageSourceCampKey=e?.damageSourceCampKey || actorCampKey;
@@ -3995,7 +3996,7 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
                                                 ? {source:'ranged',sourceCampKey:damageSourceCampKey,skipIrisBloodline:true,damageResult}
                                                 : {source:'ranged'});
                                             if (damageResult) delayedDamageText(tile,damageResult.amount,
-                                                BURN_MS+ORBITAL_STRIKE_TICK_DELAYS_MS[tickIndex],{isCrit:isFinal,timeLeft:isFinal?1000:800});
+                                                BURN_MS+ORBITAL_STRIKE_TICK_DELAYS_MS[tickIndex],orbitalDamageStyle(isFinal));
                                             if (killed) {
                                                 const dck = campToKey(dc);
                                                 gameState.killCount[dck] = (gameState.killCount[dck] || 0) + 1;
@@ -4010,18 +4011,14 @@ function _playActionPresentation(actionType, e, { katyushaStartedAt = undefined,
                                                     BURN_MS+ORBITAL_STRIKE_TICK_DELAYS_MS[tickIndex]+beat)
                                             })<before)
                                                 delayedDamageText(tile,r.dmg,BURN_MS+ORBITAL_STRIKE_TICK_DELAYS_MS[tickIndex],
-                                                    {isCityDamage:true,isCrit:true,timeLeft:1000});
+                                                    {...orbitalDamageStyle(true),isCityDamage:true});
                                         }
-                                        spawnExplosionParticles(tile.x, tile.y, isFinal ? '#7fd0ff' : '#9fe0ff', isFinal ? 18 : 5);
-                                        if (isFinal) {
-                                            spawnExplosionParticles(tile.x, tile.y, '#eaf7ff', 12);
-                                            triggerAttackFlash(tile.x, tile.y, true);
-                                        }
+                                        spawnOrbitalImpact(tile.x, tile.y, isFinal);
                                     }
                                 } finally {
                                     setFloatTextCaptureSuppressed(false);
                                 }
-                                triggerScreenShake(isFinal ? 14 : 3, isFinal ? 500 : 180);
+                                shakeOrbitalImpact(isFinal);
                             };
                             setTimeout(() => {
                                 spawnOrbitalBeam(e.x, e.y);

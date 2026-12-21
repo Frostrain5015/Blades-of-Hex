@@ -55,6 +55,7 @@ import {
     spawnGuerrillaBullet, spawnProjectile, getProjectileFlightMs, spawnTorpedo, getTorpedoFlightMs, spawnDroneProjectile, DRONE_PROJECTILE_IMPACT_MS,
     spawnStrafeTracer, spawnDroneSuicideFlak, spawnDroneDive, triggerRecoil, triggerCharge, holdChargeAtPeak,
     spawnLightningStrike, spawnOrbitalBeam,
+    spawnOrbitalImpact, shakeOrbitalImpact, orbitalDamageStyle,
     spawnGoldenFlame, spawnVictoryRipple,
     spawnCoinRain, spawnMinisterDominionRing,
     spawnCardUseEffect, spawnAirstrikeEffect, spawnAirliftEffect, playAirCommandImpact, playStukaStrafe,
@@ -5865,7 +5866,7 @@ function _executeTacticalCard(cardId, targetTile, _fromX = 0, _fromY = 0) {
     const withCardCause = callback => withMatchActionCause(gameState, committedActionId, callback);
     const delayedDamageText=(tile,amount,delayMs,flags={})=>{
         const record=enqueueResultFloatText({x:tile.x,y:tile.y,q:tile.q,r:tile.r,result:'damage',amount,...flags},
-            {broadcast:false});
+            {broadcast:false, stagger:flags.tone !== 'orbital'});
         recordDeferredDamageText(gameState,committedActionId,record,delayMs);
     };
     const structureTimeline = steps => {
@@ -6306,7 +6307,7 @@ function _executeTacticalCard(cardId, targetTile, _fromX = 0, _fromY = 0) {
                     const tickDmg = r.ticks?.[tickIndex] || 0;
                     if (tickDmg <= 0) continue;
                     const textAt=ORBITAL_STRIKE_START_DELAY_MS+ORBITAL_STRIKE_TICK_DELAYS_MS[tickIndex];
-                    const flags={isCrit:isFinal,timeLeft:isFinal?1000:800};
+                    const flags=orbitalDamageStyle(isFinal);
                     if (r.isCampaignStructure) {
                         const original = originalStructures.get(r);
                         if (!original || tile._campaignStructure !== original) continue;
@@ -6343,16 +6344,12 @@ function _executeTacticalCard(cardId, targetTile, _fromX = 0, _fromY = 0) {
                         })<before)
                             delayedDamageText(tile,cityDamageResult.amount,textAt,{...flags,isCityDamage:true});
                     }
-                    spawnExplosionParticles(tile.x, tile.y, isFinal ? '#7fd0ff' : '#9fe0ff', isFinal ? 18 : 5);
-                    if (isFinal) {
-                        spawnExplosionParticles(tile.x, tile.y, '#eaf7ff', 12);
-                        triggerAttackFlash(tile.x, tile.y, true);
-                    }
+                    spawnOrbitalImpact(tile.x, tile.y, isFinal);
                 }
                 } finally {
                     setFloatTextCaptureSuppressed(false);
                 }
-                triggerScreenShake(isFinal ? 14 : 3, isFinal ? 500 : 180);
+                shakeOrbitalImpact(isFinal);
             };
             const beginOrbitalBeam = () => {
                 spawnOrbitalBeam(x,y);

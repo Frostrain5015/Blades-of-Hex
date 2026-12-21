@@ -1,3 +1,5 @@
+import { drawOrbitalStrike, ORBITAL_BEAM_DURATION_MS } from './rendering/orbitalStrike.js';
+export { orbitalDamageStyle } from './rendering/orbitalStrike.js';
 import { enqueueResultFloatText } from './floatTexts.js';
 import { clearCommanderImpact } from './commanderImpactFx.js';
 import { createPhysicalCriticalImpactLayer } from './rendering/physicalCriticalImpact.js';
@@ -172,7 +174,11 @@ export function drawAttackFlashes(ctx2d, now) {
         const radius = f.maxRadius * p;
         const alpha = Math.max(0, 1 - p * p);
         const grad = ctx2d.createRadialGradient(f.x, f.y, 0, f.x, f.y, radius);
-        if (f.isCrit) {
+        if (f.orbital) {
+            grad.addColorStop(0, `rgba(255,255,255,${alpha})`);
+            grad.addColorStop(.35, `rgba(103,236,255,${alpha * .85})`);
+            grad.addColorStop(1, 'rgba(0,89,255,0)');
+        } else if (f.isCrit) {
             grad.addColorStop(0, `rgba(255, 255, 255, ${alpha})`);
             grad.addColorStop(0.2, `rgba(255, 200, 50, ${alpha * 0.9})`);
             grad.addColorStop(0.6, `rgba(255, 100, 0, ${alpha * 0.5})`);
@@ -1562,155 +1568,33 @@ export function spawnPaladinBeamProjectiles(fromX, fromY, toX, toY, count) {
 }
 
 // ===== 天基打击轨道光束（天鹰阵营协同奖励卡特效） =====================
-// 两段蓄力：光柱自天而降持续压制目标区域（期间结算三段小额伤害），
-// 收尾时巨大光环沿光柱外圈坠落地面引发爆闪（结算主伤害）。
-// 相位时刻需与 rules/cards.js 的 ORBITAL_STRIKE_TICK_DELAYS_MS 保持一致。
 export const orbitalBeams = [];
-const ORBITAL_BEAM_DURATION_MS = 1750;
-const ORBITAL_BEAM_HALO_START_MS = 1250;
-const ORBITAL_BEAM_HALO_LAND_MS = 1500;
-const ORBITAL_BEAM_SKY_OFFSET = 1200;
-// 冲击光波：与 rules/cards.js 的 ORBITAL_STRIKE_TICK_DELAYS_MS 四段结算一一对应。
-// 前三段压制光波扩散到相邻格（解释周边扣血），末段主伤害光波明显增强。
-const ORBITAL_BEAM_WAVES = [
-    { at: 400, maxRadius: 1.85, width: 1.6, duration: 340, color: '#7fd0ff', glow: 8 },
-    { at: 650, maxRadius: 1.85, width: 1.6, duration: 340, color: '#7fd0ff', glow: 8 },
-    { at: 900, maxRadius: 1.85, width: 1.6, duration: 340, color: '#7fd0ff', glow: 8 },
-    { at: 1500, maxRadius: 2.7, width: 4, duration: 460, color: '#eaf7ff', glow: 22 }
-];
 
 export function spawnOrbitalBeam(x, y) {
     orbitalBeams.push({ x, y, startTime: performance.now(), duration: ORBITAL_BEAM_DURATION_MS });
-    // 落点离子火花：被光束电离的空气持续向上逸散
-    const sparkCount = Math.round(16 * settings.particleDensity);
-    for (let i = 0; i < sparkCount; i++) {
-        particles.push(new VisualParticle(
-            x + (Math.random() - 0.5) * 60, y - Math.random() * 40,
-            (Math.random() - 0.5) * 80, -(180 + Math.random() * 240),
-            Math.random() < 0.45 ? '#eaf7ff' : '#7fd0ff',
-            1.2 + Math.random() * 2.4, 0.3 + Math.random() * 0.35, 0));
+}
+
+export function spawnOrbitalImpact(x, y, final) {
+    if (settings.reducedMotion) return;
+    spawnExplosionParticles(x, y, '#a6ebff', final ? 10 : 3);
+    if (final) {
+        attackFlashes.push({ x, y, orbital: true, startTime: performance.now(),
+            duration: 320, maxRadius: HEX_SIZE * 1.45 });
     }
+}
+
+export function shakeOrbitalImpact(final) {
+    if (!settings.reducedMotion) triggerScreenShake(final ? 14 : 3, final ? 500 : 180);
 }
 
 export function updateOrbitalBeams(now) {
     for (let i = orbitalBeams.length - 1; i >= 0; i--) {
-        if (now - orbitalBeams[i].startTime > orbitalBeams[i].duration) orbitalBeams.splice(i, 1);
+        if (now - orbitalBeams[i].startTime >= orbitalBeams[i].duration) orbitalBeams.splice(i, 1);
     }
 }
 
 export function drawOrbitalBeams(ctx2d, now) {
-    for (const b of orbitalBeams) {
-        const elapsed = now - b.startTime;
-        const skyY = b.y - ORBITAL_BEAM_SKY_OFFSET;
-        const fadeIn = Math.min(1, elapsed / 150);
-        const fadeOut = elapsed > ORBITAL_BEAM_HALO_LAND_MS
-            ? Math.max(0, 1 - (elapsed - ORBITAL_BEAM_HALO_LAND_MS) / (ORBITAL_BEAM_DURATION_MS - ORBITAL_BEAM_HALO_LAND_MS))
-            : 1;
-        const alpha = fadeIn * fadeOut;
-        if (alpha <= 0) continue;
-        // 压制阶段的宽度脉动（模拟持续照射）
-        const pulse = 1 + 0.12 * Math.sin(elapsed / 90);
-        const coreWidth = (16 + 18 * fadeIn) * pulse;
-        ctx2d.save();
-        ctx2d.globalCompositeOperation = 'lighter';
-        // 外层光晕柱
-        const glow = ctx2d.createLinearGradient(b.x - coreWidth * 3, 0, b.x + coreWidth * 3, 0);
-        glow.addColorStop(0, 'rgba(127, 208, 255, 0)');
-        glow.addColorStop(0.5, `rgba(127, 208, 255, ${0.35 * alpha})`);
-        glow.addColorStop(1, 'rgba(127, 208, 255, 0)');
-        ctx2d.fillStyle = glow;
-        ctx2d.fillRect(b.x - coreWidth * 3, skyY, coreWidth * 6, ORBITAL_BEAM_SKY_OFFSET);
-        // 内层白芯
-        ctx2d.globalAlpha = alpha * 0.95;
-        ctx2d.fillStyle = '#eaf7ff';
-        ctx2d.shadowColor = '#7fd0ff';
-        ctx2d.shadowBlur = 28;
-        ctx2d.fillRect(b.x - coreWidth / 2, skyY, coreWidth, ORBITAL_BEAM_SKY_OFFSET);
-        // 落点压制光环（持续呼吸）
-        ctx2d.globalAlpha = alpha * (0.4 + 0.15 * Math.sin(elapsed / 120));
-        ctx2d.strokeStyle = '#9fe0ff';
-        ctx2d.lineWidth = 3;
-        ctx2d.beginPath();
-        ctx2d.arc(b.x, b.y, 38 + 6 * Math.sin(elapsed / 120), 0, Math.PI * 2);
-        ctx2d.stroke();
-        // 冲击光波：随四段结算节拍从光束底端向外扩散
-        for (const wave of ORBITAL_BEAM_WAVES) {
-            const waveElapsed = elapsed - wave.at;
-            if (waveElapsed <= 0 || waveElapsed >= wave.duration) continue;
-            const waveProgress = waveElapsed / wave.duration;
-            const eased = 1 - Math.pow(1 - waveProgress, 2.4);
-            const radius = Math.max(2, eased * wave.maxRadius * HEX_SIZE);
-            ctx2d.globalAlpha = (1 - waveProgress) * 0.85;
-            ctx2d.strokeStyle = wave.color;
-            ctx2d.lineWidth = wave.width * (1 - waveProgress * 0.4);
-            ctx2d.shadowColor = wave.color;
-            ctx2d.shadowBlur = wave.glow;
-            ctx2d.beginPath();
-            ctx2d.arc(b.x, b.y, radius, 0, Math.PI * 2);
-            ctx2d.stroke();
-        }
-        // 收尾：巨大光环沿光柱外圈加速坠落（从目标上方 250px 开始，不从天幕顶端走）
-        if (elapsed >= ORBITAL_BEAM_HALO_START_MS && elapsed < ORBITAL_BEAM_HALO_LAND_MS) {
-            const haloProgress = (elapsed - ORBITAL_BEAM_HALO_START_MS) / (ORBITAL_BEAM_HALO_LAND_MS - ORBITAL_BEAM_HALO_START_MS);
-            const eased = haloProgress * haloProgress;
-            const haloY = b.y - 250 * (1 - eased);
-            const haloRadius = 56 - eased * 12;
-            ctx2d.globalAlpha = Math.min(1, haloProgress * 2.5);
-            ctx2d.strokeStyle = '#eaf7ff';
-            ctx2d.lineWidth = 5;
-            ctx2d.shadowColor = '#7fd0ff';
-            ctx2d.shadowBlur = 22;
-            ctx2d.beginPath();
-            ctx2d.ellipse(b.x, haloY, haloRadius, haloRadius * 0.32, 0, 0, Math.PI * 2);
-            ctx2d.stroke();
-        }
-        // 落地爆闪 + 地面冲击波
-        if (elapsed >= ORBITAL_BEAM_HALO_LAND_MS) {
-            const flashProgress = Math.min(1, (elapsed - ORBITAL_BEAM_HALO_LAND_MS) / 220);
-            const flashAlpha = 1 - flashProgress;
-            // 强光爆闪（外层大范围）
-            const flash = ctx2d.createRadialGradient(b.x, b.y, 0, b.x, b.y, 130);
-            flash.addColorStop(0, '#ffffff');
-            flash.addColorStop(0.25, 'rgba(255, 255, 255, 0.95)');
-            flash.addColorStop(0.5, 'rgba(191, 234, 255, 0.7)');
-            flash.addColorStop(1, 'rgba(127, 208, 255, 0)');
-            ctx2d.globalAlpha = flashAlpha * 0.95;
-            ctx2d.fillStyle = flash;
-            ctx2d.fillRect(b.x - 130, b.y - 130, 260, 260);
-            // 内层高亮核心
-            if (flashProgress < 0.6) {
-                ctx2d.globalAlpha = (1 - flashProgress / 0.6) * 0.8;
-                ctx2d.fillStyle = '#ffffff';
-                ctx2d.shadowColor = '#ffffff';
-                ctx2d.shadowBlur = 30;
-                ctx2d.beginPath();
-                ctx2d.arc(b.x, b.y, 30 * (1 - flashProgress / 0.6), 0, Math.PI * 2);
-                ctx2d.fill();
-            }
-            // 主冲击波
-            ctx2d.shadowBlur = 14;
-            ctx2d.globalAlpha = flashAlpha * 0.8;
-            ctx2d.strokeStyle = '#9fe0ff';
-            ctx2d.lineWidth = 4;
-            ctx2d.shadowColor = '#7fd0ff';
-            ctx2d.beginPath();
-            ctx2d.arc(b.x, b.y, 40 + flashProgress * 140, 0, Math.PI * 2);
-            ctx2d.stroke();
-            // 外层冲击波余韵
-            if (flashProgress > 0.15) {
-                const outerAlpha = flashAlpha * 0.35 * Math.min(1, (flashProgress - 0.15) / 0.2);
-                ctx2d.globalAlpha = outerAlpha;
-                ctx2d.strokeStyle = '#7fd0ff';
-                ctx2d.lineWidth = 2;
-                ctx2d.shadowBlur = 8;
-                ctx2d.beginPath();
-                ctx2d.arc(b.x, b.y, 60 + flashProgress * 180, 0, Math.PI * 2);
-                ctx2d.stroke();
-            }
-            ctx2d.shadowBlur = 0;
-        }
-        ctx2d.restore();
-    }
+    for (const beam of orbitalBeams) drawOrbitalStrike(ctx2d, beam, now, settings);
 }
 
 // ===== 血月环形斩击特效（月蚀放血时绕目标一圈） =====
