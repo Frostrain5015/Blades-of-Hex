@@ -266,7 +266,7 @@ Deploy commanders onto existing units (via `Deploy Commander` action) to add per
 | --- | --- | --- |
 | **Advisor** | `+35%` HP, `+1` SPD | **[P] Psychological Attack**: Equal chance on hit for none, `-1` morale (`2`T), Confusion (`2`T), or **Defection** (Confusion if target is a commander). |
 | **Astrologer** | `+30%` HP, `+20%` ATK | **[P] Night Watch**: `3`-hex aura treats weather as Clear. **[A] Star Shift** (CD `5`): Lock chosen weather for `2` rounds; penalties affect enemies only (doubled inside Night Watch). |
-| **Berserker** | `+25%` HP | **[P] Blood Fury**: `+1%` ATK & DEF per `2%` max HP lost (max `+40%`). **[A] Crying Blood**: Spend `30%` current HP for `+30%` dmg, `+50%` crit, and `40%` adjacent splash on next strike. |
+| **Berserker** | `+25%` HP | **[P] Blood Fury** grants `+1%` ATK and DEF for every full `2%` of max HP lost. **[A] Crying Blood** costs `30%` of current HP and grants `+35%` damage and `+50%` crit on the next strike. Splash hits enemies directly behind the target (`66%`), on either side (`44%` each) and on the rear flanks (`38%` each). |
 | **Centurion** | `+40%` ATK, `+1` SPD | **[P] Veteran**: `+100%` XP gain. **[P] Pursuit**: `30%` chance on attack (`100%` on kill, once/turn) to regain `+3` MP. |
 | **Air Force Colonel** | `+30%` HP, `+30%` ATK, `+1` SPD | **[P] Air Superiority**: In airfield city/carrier, `+20%` air dmg, `+2` air range, `15%` AA pierce (grounded in Fog). **[P] Ace**: `+5%` air dmg per strike (max `6`). Adds `$3` Dive Strafe, `$4` Carpet Bomb, `$4` Airlift. |
 | **Diplomat** | `+30%` HP, `+25%` ATK | **[P] Coalition**: Hand limit `+1`, card plays/turn `+1`. **[P] Counter-Plot**: In enemy/neutral land, `50%` chance to mirror enemy card plays. |

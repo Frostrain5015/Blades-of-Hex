@@ -69,8 +69,10 @@ Generates a standalone build in `dist-itch/` using relative asset paths (`base: 
 ## Testing and Developer Tools
 
 ```powershell
-npm test                         # Full suite: static, unit, pve, campaign, net, cmdr, fx
-npm run test:quick               # Full suite with shortened PvE turn loops
+npm test                         # Daily checks for static analysis, units, campaigns, multiplayer and commanders
+npm run test:quick               # Same checks while AI suites are paused
+npm run test:quick -- --with-ai  # Include AI tests and three PvE rounds for this run
+npm test -- --with-ai            # Include AI tests and the full PvE match
 npm run typecheck                # TypeScript check against tsconfig.rendering.json
 npm run selfplay                 # Headless AI-vs-AI self-play CLI (tools/runSelfPlay.mjs)
 

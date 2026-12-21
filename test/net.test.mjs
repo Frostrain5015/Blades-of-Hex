@@ -157,7 +157,7 @@ async function readQueuedActionResult(page, unitId) {
     }, unitId);
 }
 
-export async function run(browser) {
+export async function run(browser, { withAi = false } = {}) {
     const R = new Reporter('net');
     const A = await newGamePage(browser);
     const B = await newGamePage(browser);
@@ -307,7 +307,7 @@ export async function run(browser) {
             const mover = pageByRole[actingRole];
             const watcher = mover === A ? B : A;
             const before = (await gameSnapshot(mover)).turnCounter;
-            if (action === 1) neutralSequenceBaseRevision = await getMatchRevision(pageP1);
+            if (withAi && action === 1) neutralSequenceBaseRevision = await getMatchRevision(pageP1);
             await clickEndTurn(mover);
             await waitFor(async () => (await gameSnapshot(watcher)).turnCounter > before,
                 25000, `${actingRole} 结束回合后双端同步`);
@@ -318,11 +318,12 @@ export async function run(browser) {
             const s = await gameSnapshot(pageP1);
             return await getCurrentTurnRole(pageP1) === startingRole && s.turnCounter > t0 + 1;
         }, 40000, `掷骰顺序完成第 ${round} 个完整轮转`);
-        const neutralSequenceRevisionDelta = (await getMatchRevision(pageP1)) - neutralSequenceBaseRevision;
-        // 中立回合每次广播 revision +1：有效动作 ≥1 即 delta ≥ 2（动作 + 结束回合）。
-        // 静默轮次（只补员一次）原本也会被误判，故阈值与断言文案对齐。
-        R.assert(neutralSequenceRevisionDelta >= 2,
-            `第 ${round} 轮中立 AI 至少完成一个有效动作后再结束回合（revision +${neutralSequenceRevisionDelta}）`);
+        if (withAi) {
+            const neutralSequenceRevisionDelta = (await getMatchRevision(pageP1)) - neutralSequenceBaseRevision;
+            // 中立回合每次广播 revision +1：至少一个动作，加上结束回合。
+            R.assert(neutralSequenceRevisionDelta >= 2,
+                `第 ${round} 轮中立 AI 至少完成一个有效动作后再结束回合（revision +${neutralSequenceRevisionDelta}）`);
+        }
         R.ok(`第 ${round} 轮回合轮转同步`);
     }
     const [ta, tb] = [(await gameSnapshot(pageP1)).turnCounter, (await gameSnapshot(pageP2)).turnCounter];

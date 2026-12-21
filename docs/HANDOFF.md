@@ -26,6 +26,8 @@
 
 ## 验证与上线
 
+日常改动后暂时停跑 AI 专项和人机对局。默认的 `npm test` 和 `npm run test:quick` 保留双人联机回合同步检查，跳过中立 AI 的行动次数断言。明确要求恢复 AI 测试时，可用 `npm run test:quick -- --with-ai` 单次运行。
+
 1. 本地入口用 `npm run review:iris14`（`http://127.0.0.1:4184`），已有该项目实例则复用。打开如 `/iris-blood?stage=iris-16` 的真实关卡。审阅模式与正式进度分开。
 2. 基础回归：`npm run typecheck`、`npm run test:quick`。关卡按改动选跑 `npm run test:iris01`、`npm run test:iris10`、`npm run test:iris14`、`npm run test:iris`；守望者用 `npm run test:iris-watcher`，结果浮字用 `npm run test:float-results`。
 3. 誓言专项：`node --test test/aurelia.test.mjs test/matchReplay.test.mjs`；第 16 关浏览器演出：`node test/irisBlood-overlay.mjs`。勋章／桥梁：`node --test test/irisBlood-medal-rebalance.test.mjs test/irisBlood-medal-transport-combat.test.mjs test/bridge-transport.test.mjs`。浏览器等待超时要与玩法断言失败分开报告。

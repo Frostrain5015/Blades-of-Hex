@@ -39,14 +39,15 @@ export async function run(browser) {
         input.initInput();
         input.syncBoardActionBar();
         const actionBar = document.getElementById('canvasActionButtons');
-        const actionButtons = document.querySelectorAll('#canvasActionButtons button');
+        // 退场按钮会留在 DOM 中播放淡出，期间已从操作队列移除。
+        const actionButtons = () => [...actionBar.querySelectorAll('button:not([aria-hidden="true"])')];
         const airfield = document.getElementById('boardBuild-airfield');
         const construction = document.getElementById('boardConstructionMenu');
         const repair = document.getElementById('boardFieldRepair');
         const reinforce = document.getElementById('boardReinforce');
-        const bottomButtonIds = () => [...actionBar.querySelectorAll('button')].slice(-2).map(button => button.id).join('|');
+        const bottomButtonIds = () => actionButtons().slice(-2).map(button => button.id).join('|');
         const airViewAndConstruction = 'boardAirViewToggle|boardConstructionMenu';
-        assert(actionButtons.length === 5, '工程师驻城显示机场建设、抢修、补员、空军视图与建造工事');
+        assert(actionButtons().length === 5, '工程师驻城显示机场建设、抢修、补员、空军视图与建造工事');
         assert(bottomButtonIds() === airViewAndConstruction, '选中单位时空军视图和建造工事仍占据底部两个位置');
         assert(actionBar?.classList.contains('visible'), '选中单位时画布内动作条淡入');
         assert(!!airfield && !!construction && !!repair && !!reinforce, '队列使用新版统一建设动作标识');
@@ -77,14 +78,12 @@ export async function run(browser) {
         assert(!document.getElementById('boardConstructionMenu')?.classList.contains('is-disabled'), '金币不足仍允许打开建设菜单查看规则与禁用原因');
         assert(document.getElementById('boardReinforce')?.classList.contains('is-disabled'), '金币不足时补员按钮变灰');
 
-        gameState.selectedUnit = null;
-        gameState.selectedTile = null;
+        state.clearselection();
         input.syncBoardActionBar();
         const airViewBtn = document.getElementById('boardAirViewToggle');
         assert(actionBar?.classList.contains('visible')
-            && document.querySelectorAll('#canvasActionButtons button').length === 2
-            && !!airViewBtn
-            && !!document.getElementById('boardConstructionMenu'), '取消选中后并排展示空军视图与常驻建设入口');
+            && actionButtons().length === 2
+            && bottomButtonIds() === airViewAndConstruction, '取消选中后并排展示空军视图与常驻建设入口');
         airViewBtn?.click();
         assert(gameState.airViewActive === true
             && document.getElementById('boardAirViewToggle')?.classList.contains('is-active')
@@ -105,6 +104,8 @@ export async function run(browser) {
         input.showSelectionHudForTile(constructionTarget);
         assert(bottomButtonIds() === airViewAndConstruction && !document.getElementById('boardOpenAirCommands'),
         '离开机场城市后同一位置恢复空军视图');
+        assert([...actionBar.querySelectorAll('button[aria-hidden="true"]')].every(button =>
+            !button.id && getComputedStyle(button).pointerEvents === 'none'), '淡出中的旧按钮不占用标识也不拦截点击');
 
         const glyphCalls = [];
         const fakeContext = {
@@ -122,6 +123,16 @@ export async function run(browser) {
 
         return results;
     });
+    const cleaned = await page.waitForFunction(() =>
+        [...document.querySelectorAll('#canvasActionButtons button')].map(button => button.id).join('|')
+            === 'boardAirViewToggle|boardConstructionMenu', null, { timeout: 2000 })
+        .then(() => true, error => {
+            if (error.name !== 'TimeoutError') throw error;
+            return false;
+        });
+    if (cleaned) R.passed++;
+    else R.failed++;
+    R.logs.push((cleaned ? '✓' : '✗') + ' 快速切换机场后，淡出结束只保留两个常驻按钮');
     R.logs.forEach(line => console.log('  ' + line));
     console.log(`  —— cmd/actionQueue: ${R.passed} 通过 / ${R.failed} 失败`);
     await page.context().close();

@@ -1,58 +1,32 @@
-// 浏览器模式单元测试（自动生成）
-import { newTestPage, pageRegisterFx, pageFxStats, clearFx  } from './helpers.mjs';
+import { newTestPage } from './helpers.mjs';
+import { Reporter } from '../lib/helpers.mjs';
 
 export async function run(browser) {
     const page = await newTestPage(browser);
-    const R = await page.evaluate(async () => {
-        const cmdr = (await import('/commander/berserker.js')).default;
-        const R = { passed: 0, failed: 0, logs: [] };
-        const assert = (cond, msg) => { if (cond) R.passed++; else R.failed++; R.logs.push((cond ? "✓" : "✗") + " " + msg); };
-
-        // check 1
-        try {
-            {
-                const u = { hp: 200, maxHp: 200, config: { attack: 50 } };
-                assert(cmdr._getStacks(u) === 0, '满血 0 层');
+    try {
+        const results = await page.evaluate(async () => {
+            const cmdr = (await import('/commander/berserker.js')).default;
+            const checks = [];
+            const unit = { hp: 200, maxHp: 200, config: { attack: 50 } };
+            // 200 点最大生命每损失 4 点叠一层。覆盖旧上限和临界点两侧。
+            for (const [hp, expected] of [[200, 0], [100, 25], [40, 40], [37, 40], [36, 41], [10, 47], [1, 49]]) {
+                unit.hp = hp;
+                const actual = cmdr._getStacks(unit);
+                checks.push([actual === expected, `生命 ${hp}/200，血怒应为 ${expected} 层，实际 ${actual} 层`]);
             }
-            
-        } catch(e) { assert(false, '第 1 项异常: ' + e.message); }
-        // check 2
-        try {
-            {
-                const u = { hp: 100, maxHp: 200, config: { attack: 50 } };
-                assert(cmdr._getStacks(u) === 25, '损失 50% HP → 25 层');
-            }
-            
-        } catch(e) { assert(false, '第 2 项异常: ' + e.message); }
-        // check 3
-        try {
-            {
-                const u = { hp: 10, maxHp: 200, config: { attack: 50 } };
-                assert(cmdr._getStacks(u) === 40, '损失 95% HP → 40 层（上限）');
-            }
-            
-        } catch(e) { assert(false, '第 3 项异常: ' + e.message); }
-        // check 4
-        try {
-            {
-                const u = { hp: 100, maxHp: 200, config: { attack: 50 } };
-                assert(cmdr.getAttackBonus(u) === Math.round(50 * 25 * 0.01), '攻击加成 = floor(50*25*0.01)=12');
-            }
-            
-        } catch(e) { assert(false, '第 4 项异常: ' + e.message); }
-        // check 5
-        try {
-            {
-                const u = { hp: 100, maxHp: 200, config: { attack: 50 } };
-                assert(Math.abs(cmdr.getDefenseBonus(u) - 0.25) < 0.01, '防御加成 25%');
-            }
-            
-        } catch(e) { assert(false, '第 5 项异常: ' + e.message); }
-
-        return R;
-    });
-    R.logs.forEach(l => console.log('  ' + l));
-    console.log(`  —— cmd/berserker: ${R.passed} 通过 / ${R.failed} 失败`);
-    await page.context().close();
-    return { passed: R.passed, failed: R.failed };
+            unit.hp = 100;
+            checks.push([cmdr.getAttackBonus(unit) === 13, '半血时基础攻击 50 的加成四舍五入为 13']);
+            checks.push([cmdr.getDefenseBonus(unit) === .25, '半血时防御加成 25%']);
+            unit.hp = 10;
+            checks.push([cmdr.getAttackBonus(unit) === 24, '损失 95% 生命时攻击加成 24']);
+            checks.push([Math.abs(cmdr.getDefenseBonus(unit) - .47) < 1e-8, '损失 95% 生命时防御加成 47%']);
+            return checks;
+        });
+        const report = new Reporter('cmd/berserker');
+        for (const [ok, label] of results) report.assert(ok, label);
+        report.summary();
+        return { passed: report.passed, failed: report.failed };
+    } finally {
+        await page.context().close();
+    }
 }
