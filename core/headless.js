@@ -40,7 +40,9 @@ export function wireHeadlessEngine() {
 // 引擎单例 + 动作面。服务器按房间“hydrate 单例 → 应用意图 → 重新序列化”。
 export const engine = {
     gameState,
-    initMap, moveUnit, attackUnit, recruitUnit, reinforceUnit, endTurn, advanceAutomatedTurn, executeTacticalCard, drawCard,
+    // 固定种子的模拟和联机代理必须复现同一副牌。
+    initMap: () => initMap({ seededDeck: true }),
+    moveUnit, attackUnit, recruitUnit, reinforceUnit, endTurn, advanceAutomatedTurn, executeTacticalCard, drawCard,
     getMovableTiles, getAttackableTiles,
     configureSkirmishState, resetGameState, seedMatchRng,
     serializeState, deserializeState,

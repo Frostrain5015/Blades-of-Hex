@@ -69,6 +69,7 @@ test('录像回放精确复刻初始战局、每步动作与暂停/视角切换/
     gameState.standardMapId = 'uncharted-passage';
     gameState.skirmishFog = true;
     gl.initMap();
+    const openingDeck = [...gameState.cardDrawPile];
     const p1 = gameState.factions.player1;
     const p2 = gameState.factions.player2;
     gameState.currentCamp = p1;
@@ -98,6 +99,7 @@ test('录像回放精确复刻初始战局、每步动作与暂停/视角切换/
     const deps = replayDeps();
     buildReplayInitialState(log, gameState, deps);
 
+    assert.deepEqual(gameState.cardDrawPile, openingDeck, '回放直接恢复开局牌序');
     assert.equal(gameState._replayMode, true);
     assert.equal(gameState._replayViewCampKey, 'neutral', '遭遇战默认全图视角');
     assert.equal(getViewingCampKey(gameState), 'neutral');

@@ -3,6 +3,7 @@ import { AURELIA_REGENT_NAME } from '../aureliaRegency.js';
 import { scenarioFromConfig } from '../../runtime/scenarioFromConfig.js';
 import { gameState } from '../../../js/state.js';
 import { DECK_COMPOSITION } from '../../../rules/constants.js';
+import { shuffled } from '../../../rules/shuffle.js';
 import { syncCityHpMirrors } from '../../../rules/citySiege.js';
 import { IRIS_BLOOD_ID, IRIS_BLOOD_STORAGE_KEY } from './chronicle.js';
 import { IRIS_FINALE_LEADERS, applyCatoPenalty, finaleStars } from './finaleConditions.js';
@@ -65,13 +66,9 @@ export default {
         const state = gameState;
         state.factionRuleMode = 'synergy';
         state.airForce = false;
-        // Campaign boards skip the skirmish deck initializer. Reuse its
-        // seeded ground deck, with no free hand or airborne deployment.
-        state.cardDrawPile = DECK_COMPOSITION.filter(id=>!['airdrop','airlift','carpetBomb','diveStrafe'].includes(id));
-        for (let i=state.cardDrawPile.length-1;i>0;i--) {
-            const j=state.rng.int(i+1);
-            [state.cardDrawPile[i],state.cardDrawPile[j]]=[state.cardDrawPile[j],state.cardDrawPile[i]];
-        }
+        // 终章只洗地面牌，不发起手牌。
+        const groundCards = DECK_COMPOSITION.filter(id=>!['airdrop','airlift','carpetBomb','diveStrafe'].includes(id));
+        state.cardDrawPile = shuffled(groundCards);
         state._palacePartitions = buildPalacePartitions(state.tileMap);
         state._campaignBlockedEdges = state._palacePartitions.blocked;
         state._campaignCamera = createPalaceCamera(state);

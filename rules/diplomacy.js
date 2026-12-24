@@ -1,3 +1,4 @@
+import { randomIndex } from './shuffle.js';
 import {
     CAMP,
     CAMP_DATA,
@@ -87,17 +88,7 @@ export function isFlagPreset(value) {
     return typeof normalized === 'string' && Object.hasOwn(FLAG_PRESETS, normalized);
 }
 
-function randomFlagIndex(count) {
-    const sample = new Uint32Array(1);
-    // 丢弃不能均分的尾段，避免对候选数取模产生偏差。
-    const limit = 0x100000000 - (0x100000000 % count);
-    do {
-        globalThis.crypto.getRandomValues(sample);
-    } while (sample[0] >= limit);
-    return sample[0] % count;
-}
-
-export function drawAvailableFlagPreset(used, drawIndex = randomFlagIndex) {
+export function drawAvailableFlagPreset(used, drawIndex = randomIndex) {
     const candidates = Object.keys(FLAG_PRESETS).filter(preset => !used.has(preset));
     return candidates.length ? candidates[drawIndex(candidates.length)] : null;
 }

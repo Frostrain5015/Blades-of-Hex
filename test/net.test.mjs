@@ -21,6 +21,10 @@ async function getMatchRevision(page) {
     return page.evaluate(async () => (await import('/js/network.js')).getMatchRevision());
 }
 
+async function readDrawPile(page) {
+    return page.evaluate(async () => (await import('/js/state.js')).gameState.cardDrawPile);
+}
+
 async function ensureTurnFor(targetPage, otherPage) {
     const targetRole = await getMyRole(targetPage);
     const otherRole = await getMyRole(otherPage);
@@ -244,6 +248,8 @@ export async function run(browser, { withAi = false } = {}) {
     const [sa, sb] = [await gameSnapshot(A), await gameSnapshot(B)];
     R.assert(sa.tiles > 0 && sb.tiles > 0 && sa.commanderP1 === sb.commanderP1 && sa.commanderP2 === sb.commanderP2,
         `双端开局一致（P1=${sa.commanderP1}，P2=${sa.commanderP2}）`);
+    const [deckA, deckB] = await Promise.all([readDrawPile(A), readDrawPile(B)]);
+    R.assert(deckA.length > 0 && JSON.stringify(deckA) === JSON.stringify(deckB), '发完起手牌后双端抽牌堆顺序一致');
 
     // ── 确定双方稳定席位；阵营颜色和行动顺序与席位相互独立 ──
     const roleA = await getMyRole(A);
@@ -355,6 +361,7 @@ export async function run(browser, { withAi = false } = {}) {
         return snap.tiles > 0 && snap.turnCounter === ta;
     }, 50000, 'B 重连后完整恢复棋局（地图与回合同步）');
     const sb2 = await gameSnapshot(B);
+    R.assert(JSON.stringify(await readDrawPile(B)) === JSON.stringify(await readDrawPile(A)), '断线重连沿用当前牌序');
     R.assert(sb2.tiles > 0 && sb2.turnCounter === ta, `stateSync 恢复（回合 ${sb2.turnCounter}，地图 ${sb2.tiles} 格）`);
     // 重连后 fx 模块验证：网络条目可能因浏览器缓存而不完整，用注册表钩子做真实验证
     const stats2 = await fxRegistryStats(B);

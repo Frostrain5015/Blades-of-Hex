@@ -77,6 +77,7 @@ import {
     updateFogOfWar
 } from './fogOfWar.js';
 import { COLONEL_CARD_DATA, ORBITAL_STRIKE_TICK_DELAYS_MS, getCardMeta } from '../rules/cards.js';
+import { shuffled } from '../rules/shuffle.js';
 import { COMBAT_BALANCE } from '../rules/constants.js';
 import { MORALE_CONFIG } from '../rules/terrain.js';
 import { applyPositionalMoralePenalty, clearPositionalMoralePenalty, expireMoraleModifiers, getBaseMorale, raiseBaseMorale } from '../rules/morale.js';
@@ -637,7 +638,7 @@ export function recalcAllFlankingMorale() {
     }
 }
 
-export function initMap() {
+export function initMap({ seededDeck = false } = {}) {
     // 联机对局使用服务端逐局种子；旧服务端降级为房间号，保证兼容现有房间。
     if (isNetworkGame()) seedMatchRng(getMatchSeed() ?? `room:${getMyRoomId() || '0'}`);
     gameState.tiles = [];
@@ -677,7 +678,7 @@ export function initMap() {
     // 绑定按钮事件（仅首次，避免重开时重复绑定）
     _bindGameButtons();
 
-    initCardDeck();
+    initCardDeck(isNetworkGame() || seededDeck ? gameState.rng.int : undefined);
     startMatchRecording(gameState);
     invalidateBoard();
 }
@@ -737,17 +738,10 @@ const _onRecruitUnique = () => {
     if (uniqueType) recruitUnit(uniqueType);
 };
 
-function initCardDeck() {
-    const deck = [...DECK_COMPOSITION];
-    if (gameState.skirmishFog) deck.push(...SKIRMISH_EXTRAS);
-    const rng = gameState.rng;
-    for (let i = deck.length - 1; i > 0; i--) {
-        const j = rng.int(i + 1);
-        [deck[i], deck[j]] = [deck[j], deck[i]];
-    }
-    gameState.cardDrawPile = deck;
+function initCardDeck(drawIndex) {
+    const deck = gameState.skirmishFog ? [...DECK_COMPOSITION, ...SKIRMISH_EXTRAS] : DECK_COMPOSITION;
+    gameState.cardDrawPile = shuffled(deck, drawIndex);
     gameState.cardDiscardPile = [];
-    // E4 空军上校：替换牌库和手牌
     const commanderIds = {
         player1: [gameState.commanderP1, gameState.commanderP1Secondary].filter(Boolean),
         player2: [gameState.commanderP2, gameState.commanderP2Secondary].filter(Boolean),
@@ -792,12 +786,8 @@ export function drawCard(camp) {
     }
 
     if (gameState.cardDrawPile.length === 0 && gameState.cardDiscardPile.length > 0) {
-        gameState.cardDrawPile = [...gameState.cardDiscardPile];
+        gameState.cardDrawPile = shuffled(gameState.cardDiscardPile, gameState.rng.int);
         gameState.cardDiscardPile = [];
-        for (let i = gameState.cardDrawPile.length - 1; i > 0; i--) {
-            const j = gameState.rng.int(i + 1);
-            [gameState.cardDrawPile[i], gameState.cardDrawPile[j]] = [gameState.cardDrawPile[j], gameState.cardDrawPile[i]];
-        }
         logMessage('弃牌堆已洗入抽牌堆');
     }
     if (gameState.cardDrawPile.length === 0) {

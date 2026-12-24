@@ -1,6 +1,7 @@
 import { scenarioFromConfig } from '../../runtime/scenarioFromConfig.js';
 import { gameState } from '../../../js/state.js';
 import { DECK_COMPOSITION } from '../../../rules/constants.js';
+import { shuffled } from '../../../rules/shuffle.js';
 import { syncCityHpMirrors } from '../../../rules/citySiege.js';
 import { isWaterTile, tileCoordinateKey } from '../../../rules/surfaces.js';
 import { createRng } from '../../../core/rng.js';
@@ -46,11 +47,7 @@ export default {
         const state=gameState,find=({q,r})=>state.tileMap.get(q+','+r);
         state.factionRuleMode='synergy';
         state.airForce=true;
-        state.cardDrawPile=[...DECK_COMPOSITION];
-        for (let i=state.cardDrawPile.length-1;i>0;i--) {
-            const j=state.rng.int(i+1);
-            [state.cardDrawPile[i],state.cardDrawPile[j]]=[state.cardDrawPile[j],state.cardDrawPile[i]];
-        }
+        state.cardDrawPile=shuffled(DECK_COMPOSITION);
         const bridge=GRIFFIN_BRIDGE_CELLS.map(find);
         bridge.forEach((tile,i)=>{
             if(isWaterTile(tile))tile._campaignBridgeLinks=new Set(

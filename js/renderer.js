@@ -137,7 +137,8 @@ import { areCommanderMechanicsSuppressed, sharedHexEdgeSegmentKey } from '../rul
 import { hasAureliaOathEffect } from '../rules/aurelia.js';
 import { getOracleStatueAnchor, hasCelestineSynergyActive, getCelestineOracleState } from '../rules/celestine.js';
 import { measure, perfEnabled } from './perf.js';
-import { getCanvasPixelRatio, resizeCanvasBackingStore } from './canvasRuntime.js';
+import { canvas as boardSurface, getCanvasPixelRatio, resizeCanvasBackingStore } from './canvasRuntime.js';
+import { paintCardFrame, sheen, drawFlight, usePose, showCard } from './cardPresentation.js';
 
 let lastTime = performance.now();
 let _lastParticleSpawn = 0;
@@ -178,14 +179,6 @@ function syncCanvasFrameStyle(isBorderless) {
     ctx.canvas.parentElement?.classList.toggle('borderless-board', isBorderless);
 }
 
-function _lerpColor(aHex, bHex, t) {
-    const ar = parseInt(aHex.slice(1, 3), 16), ag = parseInt(aHex.slice(3, 5), 16), ab = parseInt(aHex.slice(5, 7), 16);
-    const br = parseInt(bHex.slice(1, 3), 16), bg = parseInt(bHex.slice(3, 5), 16), bb = parseInt(bHex.slice(5, 7), 16);
-    const r = Math.round(ar + (br - ar) * t);
-    const g = Math.round(ag + (bg - ag) * t);
-    const b = Math.round(ab + (bb - ab) * t);
-    return '#' + r.toString(16).padStart(2, '0') + g.toString(16).padStart(2, '0') + b.toString(16).padStart(2, '0');
-}
 
 // Logical viewport coordinates retain the real Canvas DPR, but never inherit
 // palace pan, zoom or shake. Return to world coordinates before drawing units.
@@ -1648,7 +1641,7 @@ function _renderAirstrikeEngineFire(planeX, planeY, angle, t, alpha, scale = 1, 
     ctx.restore();
 }
 
-const airWingQuiet=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
+const prefersReducedMotion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
 
 function _drawWedgePayload(fx,wing,elapsed,quiet) {
     if(elapsed<wing.releaseMs)return;
@@ -1804,7 +1797,7 @@ function drawAirstrikeEffects(now) {
         // 目标相对航线：投弹/爆炸时刻不再随目标屏幕横坐标漂移，
         // 与 AIR_COMMAND_IMPACT_DELAY_MS 的延迟扣血时刻保持对齐
         const formation = fx.airdropPass, wing = fx.bomberWing;
-        const quietWing = wing && (settings.reducedMotion || airWingQuiet?.matches || settings.performanceProfile==='low');
+        const quietWing = wing && (settings.reducedMotion || prefersReducedMotion?.matches || settings.performanceProfile==='low');
         const flyStartX = formation?.startX ?? cx + AIRSTRIKE_FLIGHT.startOffsetX;
         const flyEndX = formation?.endX ?? cx + AIRSTRIKE_FLIGHT.endOffsetX;
         const totalFlyDist = flyEndX - flyStartX;
@@ -3805,20 +3798,11 @@ function drawGoldTexts(now) {
 }
 
 // ===== 对策卡手牌（独立 Canvas，横向叠放，hover 抽出 + 抽牌堆动画） =====================
-let _slideTargets = [];   // per-card target: 0=collapsed, 1=slid out
-let _slideCurrent = [];   // per-card current visual
-const SLIDE_SPEED = 0.12; // lerp speed per frame (~60fps → completes in ~400ms)
+const handMotion = { slots: [], camp: null, hovered: -1, selected: -1, last: 0 };
+const pendingDraws = [];
+const quietCards = () => settings.reducedMotion || prefersReducedMotion?.matches;
+export const CARD_LIFT = 25;
 
-// draw pile state
-let _drawPileArmed = false;
-let _fuelBtnRect = null; // E4: 燃料购买按钮区域 { x, y, w, h, canBuy }
-let _displayFuel = 0;    // E4: 燃料数字平滑过渡显示值
-let _drawPileArmTime = 0;
-const DRAW_ARM_TIMEOUT = 3000;
-let _flyingCard = null;
-let _prevHandLen = 0;
-let _shiftOffset = 0;  // lerps to 0: negative when card added, positive when removed
-let _lastTurnCounter = -1;  // guard: detect turn change to reset draw pile UI
 
 function _getMyCampForUI() {
     if (gameState._replayMode) {
@@ -3835,21 +3819,54 @@ function _getMyCampForUI() {
 }
 
 export function setCardHoveredIndex(idx) {
-    // set all targets: 1 for the hovered card, 0 for others
-    for (let i = 0; i < _slideTargets.length; i++) {
-        _slideTargets[i] = (i === idx) ? 1 : 0;
+    handMotion.hovered = idx;
+}
+
+export function triggerFlyingCard(cardId, x, y) {
+    const camp = _getMyCampForUI();
+    if (!camp) return;
+    const hand = gameState.playerHands[campToKey(camp)];
+    pendingDraws.push({ hand, cardId, index:hand.length-1, x, y, start:performance.now(), duration:quietCards() ? 140 : 460 });
+}
+
+// 同名牌按槽位区分。移走中间的牌时，只有空位右侧的牌需要补位。
+function syncHand(hand, camp, now, quiet) {
+    const state = handMotion;
+    const slots = state.slots;
+    if (state.camp !== camp) {
+        state.camp = camp;
+        state.hovered = state.selected = -1;
+        slots.length = 0;
     }
+    if (slots.length > hand.length) {
+        const changed = hand.findIndex((entry,i) => slots[i].entry !== entry);
+        const removed = state.selected >= 0 ? state.selected : changed >= 0 ? changed : hand.length;
+        slots.splice(removed, slots.length-hand.length);
+        state.hovered = -1;
+    }
+    const dt = Math.max(0, now-state.last);
+    const follow = quiet ? 1 : 1-Math.exp(-dt/64);
+    state.last = now;
+    state.selected = gameState.cardTargeting?.handIndex ?? -1;
+    for (let i=0;i<hand.length;i++) {
+        const offset = (hand.length-1-i)*72;
+        if (slots[i]?.entry !== hand[i]) slots[i] = {entry:hand[i], offset, lift:0};
+        const slot = slots[i];
+        const flight = pendingDraws.find(f => f.hand===hand && f.index===i && f.cardId===hand[i]);
+        if (flight) slot.flight = flight;
+        const active = state.selected >= 0 ? state.selected === i : state.hovered === i;
+        if (active && !slot.active) slot.raisedAt = now;
+        slot.active = active;
+        if (slot.flight && (now-slot.flight.start>=slot.flight.duration || state.selected===i)) slot.flight = null;
+        slot.offset += (offset-slot.offset)*follow;
+        slot.lift += (Number(active)-slot.lift)*follow;
+        if (Math.abs(offset-slot.offset)<.1) slot.offset = offset;
+        if (Math.abs(Number(active)-slot.lift)<.002) slot.lift = Number(active);
+    }
+    slots.length = hand.length;
+    pendingDraws.length = 0;
 }
 
-function armDrawPile() { _drawPileArmed = true; _drawPileArmTime = performance.now(); }
-function disarmDrawPile() { _drawPileArmed = false; }
-export function triggerFlyingCard(cardId, sx, sy, ex, ey) {
-    _flyingCard = { cardId, startX: sx, startY: sy, endX: ex, endY: ey, t0: performance.now(), dur: 400 };
-}
-
-function getCardSlideCurrent(i) {
-    return _slideCurrent[i] || 0;
-}
 
 function _ease(t) { return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
 
@@ -3857,11 +3874,11 @@ const _pokerCardSprites = new Map();
 document.fonts?.addEventListener('loadingdone', () => _pokerCardSprites.clear());
 
 function _drawPokerCard(cctx, cx, cy, cardW, cardH, cfg, opts = {}) {
-    const ratio = Math.min(window.devicePixelRatio || 1, 2);
+    const ratio = Math.min(Math.max(window.devicePixelRatio || 1, opts.showcase ? 2 : 1.5), 2);
     const { disabled, isTargeting, isDeploy, alreadyDeployed, isHovered, alpha, isCopyCard, commanderId, goldCost } = opts;
     const portrait = isDeploy && commanderId ? getPortrait(commanderId) : null;
     const key = JSON.stringify([cardW, cardH, cfg.name, cfg.icon, disabled, isTargeting, isDeploy,
-        alreadyDeployed, isHovered, isCopyCard, commanderId, goldCost]);
+        alreadyDeployed, isHovered, isCopyCard, commanderId, goldCost, opts.back, opts.showcase]);
     let cached = _pokerCardSprites.get(key);
     const padding = 18;
     const width = cardW + padding * 2;
@@ -3883,31 +3900,17 @@ function _drawPokerCard(cctx, cx, cy, cardW, cardH, cfg, opts = {}) {
 }
 
 function _paintPokerCard(cctx, cardW, cardH, cfg, opts, deployPortrait) {
-    const { disabled, isTargeting, isDeploy, alreadyDeployed, isHovered, isCopyCard } = opts;
+    const { disabled, isDeploy, alreadyDeployed, isCopyCard } = opts;
+    paintCardFrame(cctx, opts);
+    if (opts.back) {
+        cctx.textAlign = 'center';
+        cctx.textBaseline = 'middle';
+        cctx.fillStyle = disabled ? '#a78a5a' : '#ffe19a';
+        cctx.font = 'bold 18px "Noto Serif SC", "Noto Serif CJK SC", serif';
+        cctx.fillText(cfg.name || '✦',0,0);
+        return;
+    }
 
-    cctx.shadowColor = 'rgba(0,0,0,0.5)';
-    cctx.shadowBlur = isHovered ? 10 : 6;
-    cctx.shadowOffsetX = 2; cctx.shadowOffsetY = 3;
-
-    cctx.fillStyle = disabled ? 'rgba(30,25,20,0.7)' : (isDeploy ? '#1a1208' : '#14100a');
-    cctx.strokeStyle = isTargeting ? '#ff5555' : (isDeploy ? '#e0b840' : (isHovered ? '#d0a030' : '#b09050'));
-    cctx.lineWidth = isTargeting ? 3 : 2;
-    cctx.beginPath();
-    cctx.roundRect(-cardW / 2, -cardH / 2, cardW, cardH, 10);
-    cctx.fill();
-
-    cctx.shadowColor = 'transparent'; cctx.shadowBlur = 0; cctx.shadowOffsetX = 0; cctx.shadowOffsetY = 0;
-    cctx.strokeStyle = isTargeting ? '#ff5555' : (isDeploy ? '#c09830' : '#8a6a38');
-    cctx.lineWidth = 1;
-    cctx.beginPath();
-    cctx.roundRect(-cardW / 2 + 5, -cardH / 2 + 5, cardW - 10, cardH - 10, 6);
-    cctx.stroke();
-
-    cctx.strokeStyle = isTargeting ? '#ff5555' : (isDeploy ? '#e0b840' : (isHovered ? '#d0a030' : '#b09050'));
-    cctx.lineWidth = isTargeting ? 3 : 2;
-    cctx.beginPath();
-    cctx.roundRect(-cardW / 2, -cardH / 2, cardW, cardH, 10);
-    cctx.stroke();
 
     if (deployPortrait) {
         // 圆形将领头像替代 emoji 图标
@@ -3940,7 +3943,7 @@ function _paintPokerCard(cctx, cardW, cardH, cfg, opts, deployPortrait) {
     cctx.fillStyle = disabled ? '#777' : '#eee';
     cctx.font = 'bold 13px "Noto Serif SC", "Noto Serif CJK SC", serif';
     cctx.textAlign = 'center'; cctx.textBaseline = 'middle';
-    cctx.fillText(cfg.name, 0, 28);
+    cctx.fillText(cfg.name, 0, 29, 76);
 
     if (isDeploy && alreadyDeployed) {
         cctx.fillStyle = '#ffd700';
@@ -4112,35 +4115,12 @@ export function drawCardCanvas(now) {
     const hand = gameState.playerHands[campKey] || [];
     const isNeutralTurn = campToKey(gameState.currentCamp) === 'neutral' && !isNetworkGame();
 
-    // ---- per-card slide animation (lerp toward target each frame) ----
     const n = hand.length;
-    while (_slideTargets.length < n) { _slideTargets.push(0); _slideCurrent.push(0); }
-    while (_slideTargets.length > n) { _slideTargets.pop(); _slideCurrent.pop(); }
-    for (let i = 0; i < n; i++) {
-        // 选中的目标手牌锁定在抽出状态
-        if (gameState.cardTargeting && gameState.cardTargeting.cardId === hand[i]) {
-            _slideTargets[i] = 1;
-            _slideCurrent[i] = 1;
-            continue;
-        }
-        _slideCurrent[i] += (_slideTargets[i] - _slideCurrent[i]) * SLIDE_SPEED;
-        if (Math.abs(_slideCurrent[i] - _slideTargets[i]) < 0.001) _slideCurrent[i] = _slideTargets[i];
-    }
-
-    // ---- draw pile auto-disarm ----
-    if (_drawPileArmed && now - _drawPileArmTime > DRAW_ARM_TIMEOUT) {
-        _drawPileArmed = false;
-    }
+    const quiet = quietCards();
+    syncHand(hand, myCamp, now, quiet);
     cardCanvas.style.display = 'block';
 
-    // guard: reset draw pile state on turn change to prevent stale UI
-    if (gameState.turnCounter !== _lastTurnCounter) {
-        _lastTurnCounter = gameState.turnCounter;
-        _drawPileArmed = false;
-    }
-
-    const cardW = 90, cardH = 130, peekW = 72;
-    const liftAmount = 25; // how far hovered card rises upward
+    const cardW = 90, cardH = 130;
 
     const isMyTurn = gameState.campaignMode
         ? (campToKey(gameState.currentCamp) === campKey && gameState.factions?.[campKey]?.controller === 'human')
@@ -4161,57 +4141,31 @@ export function drawCardCanvas(now) {
     const pileActive = (isMyTurn || isNeutralTurn) && canDraw && !gameState.cardTargeting;
     // 上校与其他将领一样使用标准对策牌（initCardDeck）；专属空军卡为金币门控、单独结算。
     const pileDepth = Math.min(pileCount, 5);
-    const isArmed = _drawPileArmed && pileActive;
-    // Blink factor: pulses 0→1 when active (gold充足+己方回合) and not yet armed
-    const blinkT = (pileActive && !isArmed) ? 0.5 + 0.5 * Math.sin(now * 0.006) : 0;
-
-    for (let d = pileDepth - 1; d >= 0; d--) {
-        const ox = pileX - d * 2, oy = pileY + d * 2;
-
-        let fillCol, borderCol, innerCol, crossCol;
-        if (isArmed) {
-            fillCol = '#14100a';
-            borderCol = '#ffd700';
-            innerCol = '#ffd700';
-            crossCol = '#ffd70066';
-        } else if (pileActive) {
-            fillCol = '#14100a';
-            borderCol = _lerpColor('#b09050', '#ffd700', blinkT);
-            innerCol = _lerpColor('#8a6a38', '#ffd700', blinkT);
-            crossCol = _lerpColor('#8a6a3833', '#ffd70066', blinkT);
-        } else {
-            // 不可用状态使用旧可用样式
-            fillCol = '#14100a';
-            borderCol = '#b09050';
-            innerCol = '#8a6a38';
-            crossCol = '#8a6a3833';
-        }
-
-        cctx.fillStyle = fillCol;
-        cctx.strokeStyle = borderCol;
-        cctx.lineWidth = isArmed ? 2.5 : 2;
+    for (let d = pileDepth - 1; d > 0; d--) {
+        cctx.fillStyle = '#1d140c';
+        cctx.strokeStyle = pileActive ? '#ac8343' : '#6d5536';
+        cctx.lineWidth = 1.5;
         cctx.beginPath();
-        cctx.roundRect(ox, oy, pileW, pileH, 10);
+        cctx.roundRect(pileX - d*2, pileY + d*2, pileW, pileH, 10);
         cctx.fill();
         cctx.stroke();
-        if (d === 0) {
-            cctx.strokeStyle = innerCol;
-            cctx.lineWidth = 1;
+    }
+    if (pileDepth) {
+        const x = pileX + pileW/2, y = pileY + pileH/2;
+        _drawPokerCard(cctx,x,y,cardW,cardH,{name:'$'+currentDrawCost},{ back:true, disabled:!pileActive });
+        if (pileActive && !quiet) {
+            cctx.save();
+            cctx.translate(x,y);
+            cctx.globalAlpha = .36 + .27*Math.sin(now*.0035);
+            cctx.strokeStyle = '#ffe28a';
+            cctx.lineWidth = 1.5;
             cctx.beginPath();
-            cctx.roundRect(ox + 5, oy + 5, pileW - 10, pileH - 10, 6);
+            cctx.roundRect(-45,-65,90,130,10);
             cctx.stroke();
-            // price on card back
-            const cxP = ox + pileW / 2, cyP = oy + pileH / 2;
-            cctx.fillStyle = pileActive ? '#ffd700' : '#8a6a38';
-            cctx.font = 'bold 18px "Noto Serif SC", "Noto Serif CJK SC", serif';
-            cctx.textAlign = 'center';
-            cctx.textBaseline = 'middle';
-            cctx.shadowColor = pileActive ? 'rgba(255,215,0,0.6)' : 'rgba(0,0,0,0)';
-            cctx.shadowBlur = pileActive ? 8 : 0;
-            cctx.fillText(`$${currentDrawCost}`, cxP, cyP);
-            cctx.shadowBlur = 0;
+            cctx.restore();
         }
     }
+
 
     // guard: when draw pile is empty, render a faint placeholder outline so the area is never invisible
     if (pileCount === 0) {
@@ -4226,8 +4180,6 @@ export function drawCardCanvas(now) {
         cctx.restore();
     }
 
-    // E4 空军上校：空军卡改金币消耗，右上角不再有燃料购买按钮（抽牌堆亦已在上方对上校跳过）
-    _fuelBtnRect = null;
 
     if (n === 0) return;
 
@@ -4237,17 +4189,6 @@ export function drawCardCanvas(now) {
     const cxBase = 8; // left-aligned stack
     const cyBase = H - 120;
 
-    // smooth shift when hand size changes
-    if (n > _prevHandLen) {
-        _shiftOffset = -peekW; // existing cards start at old positions, lerp right
-    } else if (n < _prevHandLen) {
-        _shiftOffset = peekW;  // existing cards start too far right, lerp left
-    }
-    _prevHandLen = n;
-    if (Math.abs(_shiftOffset) > 0.5) {
-        _shiftOffset += (0 - _shiftOffset) * 0.12;
-        if (Math.abs(_shiftOffset) < 0.5) _shiftOffset = 0;
-    }
 
     let targetCardData = null; // 选中目标的手牌，最后渲染（顶层）
 
@@ -4257,7 +4198,7 @@ export function drawCardCanvas(now) {
         if(grantPose?.hidden)continue;
         const cardId = typeof cardEntry === 'object' ? cardEntry.id : cardEntry;
         const isCopyCard = typeof cardEntry === 'object' && cardEntry._copy;
-        if (_flyingCard && i === n - 1 && cardId === _flyingCard.cardId) continue;
+        const slot = handMotion.slots[i];
         let cfg = TACTICAL_CARD_CONFIG[cardId] || COLONEL_CARDS[cardId];
         if (!cfg) continue;
         // 部署将领显示所选将领名 + 头像
@@ -4269,8 +4210,8 @@ export function drawCardCanvas(now) {
             const cmdCfg = COMMANDER_CONFIG[deployCmdId];
             if (cmdCfg) cfg = { ...cfg, name: cmdCfg.name };
         }
-        const baseX = cxBase + (n - 1 - i) * peekW + _shiftOffset;
-        const lift = (_slideCurrent[i] || 0) * liftAmount;
+        const baseX = cxBase + slot.offset;
+        const lift = slot.lift * CARD_LIFT;
         const x = baseX + cardW / 2;
         const y = cyBase - lift + cardH / 2;
 
@@ -4282,7 +4223,7 @@ export function drawCardCanvas(now) {
             ? `${primaryKey}SecondaryDeployed`
             : `${primaryKey}Deployed`;
         const alreadyDeployed = isDeploy && gameState[deployedKey];
-        const isHovered = _slideCurrent[i] > 0.3;
+        const isHovered = slot.lift > 0.3;
         const isColCard = !!COLONEL_CARDS[cardId];
         const drawOpts = { disabled: false, isTargeting: false, isDeploy, alreadyDeployed, isHovered, commanderId: deployCmdId, isCopyCard, goldCost: isColCard ? (COLONEL_CARD_GOLD[cardId] || 0) : 0 };
 
@@ -4298,7 +4239,19 @@ export function drawCardCanvas(now) {
             ? (isDeploy && alreadyDeployed)
             : (!canUse || (isDeploy && alreadyDeployed) || (isColCard && !hasGold));
         drawOpts.disabled = disabled;
+        if (slot.flight) {
+            drawFlight(cctx,slot.flight,x,y,now,quiet,back => {
+                _drawPokerCard(cctx,0,0,cardW,cardH,back ? {} : cfg,back ? {back:true} : drawOpts);
+            });
+            continue;
+        }
         _drawPokerCard(cctx, x, y, cardW, cardH, cfg, drawOpts);
+        if (slot.active && !quiet && now-slot.raisedAt<340) {
+            cctx.save();
+            cctx.translate(x,y);
+            sheen(cctx,(now-slot.raisedAt)/340,.6);
+            cctx.restore();
+        }
         if (grantPose?.glow>0) {
             cctx.save();cctx.globalAlpha=grantPose.glow;
             cctx.lineWidth=2;cctx.strokeStyle='#9aeaff';cctx.shadowBlur=11;cctx.shadowColor='#528aff';
@@ -4312,234 +4265,55 @@ export function drawCardCanvas(now) {
         _drawPokerCard(cctx, x, y, cardW, cardH, cfg, drawOpts);
     }
 
-    // ---- flying card animation ----
-    if (_flyingCard) {
-        const fc = _flyingCard;
-        const elapsed = now - fc.t0;
-        const t = Math.min(1, elapsed / fc.dur);
-        if (t >= 1) { _flyingCard = null; }
-        else {
-            const eased = _ease(t);
-            const fx = fc.startX + (fc.endX - fc.startX) * eased;
-            const fy = fc.startY + (fc.endY - fc.startY) * eased;
-            const cfg = TACTICAL_CARD_CONFIG[fc.cardId];
-            if (cfg) {
-                cctx.save();
-                cctx.globalAlpha = 1 - t * 0.2;
-                _drawPokerCard(cctx, fx, fy, cardW, cardH, cfg, {});
-                cctx.restore();
-            }
-        }
-    }
 }
 
-// ===== 烧牌动画 =====================
+// 手牌与棋盘之间有间隙。仅在跨越边界时借用一张小画布，入场后交回棋盘 HUD。
+const crossingLayers = [];
+function crossingContext(index, box, x, y) {
+    let crossingLayer = crossingLayers[index];
+    if (!crossingLayer) {
+        crossingLayer = document.createElement('canvas');
+        crossingLayer.setAttribute('aria-hidden','true');
+        crossingLayer.style.cssText = 'position:fixed;left:0;top:0;width:280px;height:320px;pointer-events:none;z-index:45';
+        crossingLayer.width = 560;
+        crossingLayer.height = 640;
+        crossingLayers.push(crossingLayer);
+    }
+    if (!crossingLayer.isConnected) document.getElementById('gameWrapper').append(crossingLayer);
+    const sx = box.width/LOGICAL_W, sy = box.height/LOGICAL_H;
+    crossingLayer.style.transform = 'translate('+(box.left+x*sx-140)+'px,'+(box.top+y*sy-160)+'px)';
+    const c = crossingLayer.getContext('2d');
+    c.resetTransform();
+    c.clearRect(0,0,560,640);
+    c.setTransform(2*sx,0,0,2*sy,280,320);
+    return c;
+}
+
 function drawCardUseAnimation(now) {
-    const cardW = 90, cardH = 130;
-    for (let i = cardUseEffects.length - 1; i >= 0; i--) {
+    let crossing = 0;
+    for (let i=cardUseEffects.length-1; i>=0; i--) {
         const fx = cardUseEffects[i];
-        const elapsed = now - fx.startTime;
-        if (elapsed > fx.duration) { cardUseEffects.splice(i, 1); continue; }
-
-        const entEnd = fx.phaseDuration;
-        const pauseEnd = entEnd + (fx.pauseDuration || 500);
-        const burnStart = pauseEnd;
-        const burnDur = fx.duration - burnStart;
-        const phase = elapsed < entEnd ? 0 : (elapsed < burnStart ? 1 : 2);
-        const phaseT = phase === 0 ? Math.min(1, elapsed / entEnd) : (phase === 2 ? Math.min(1, (elapsed - burnStart) / burnDur) : 0);
-        const easedEntrance = _ease(phaseT);
-
-        let cx, cy, scale;
-        if (phase === 0) {
-            if (fx.isLocal) {
-                cx = fx.fromX + (fx.x - fx.fromX) * easedEntrance;
-                cy = fx.fromY + (fx.y - fx.fromY) * easedEntrance;
-                scale = 0.4 + easedEntrance * 0.9;
-            } else {
-                cx = fx.x; cy = fx.y;
-                scale = easedEntrance * 1.3;
-            }
-        } else {
-            cx = fx.x; cy = fx.y; scale = 1.3;
-        }
-
-        ctx.save();
-        ctx.translate(cx, cy);
-        ctx.scale(scale, scale);
-
-        const isDeploy = fx.cardId === 'commanderDeploy';
-        ctx.shadowColor = 'rgba(0,0,0,0.5)';
-        ctx.shadowBlur = phase === 2 ? 6 : 8;
-        ctx.shadowOffsetX = 2; ctx.shadowOffsetY = 3;
-
-        if (phase !== 2) {
-            // Phase 0 (entrance) + Phase 1 (pause): intact card
-            // Entrance phase: card intact
-            ctx.fillStyle = isDeploy ? '#1a1208' : '#14100a';
-            ctx.beginPath();
-            ctx.roundRect(-cardW / 2, -cardH / 2, cardW, cardH, 10);
-            ctx.fill();
-
-            ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetX = 0; ctx.shadowOffsetY = 0;
-            ctx.strokeStyle = isDeploy ? '#c09830' : '#8a6a38';
-            ctx.lineWidth = 1;
-            ctx.beginPath();
-            ctx.roundRect(-cardW / 2 + 5, -cardH / 2 + 5, cardW - 10, cardH - 10, 6);
-            ctx.stroke();
-
-            ctx.strokeStyle = '#ffd700';
-            ctx.lineWidth = 3;
-            ctx.beginPath();
-            ctx.roundRect(-cardW / 2, -cardH / 2, cardW, cardH, 10);
-            ctx.stroke();
-
-            ctx.fillStyle = '#ffd700';
-            ctx.font = '36px "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif';
-            ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-            ctx.fillText(fx.icon, 0, -12);
-
-            ctx.fillStyle = '#eee';
-            ctx.font = 'bold 13px "Noto Serif SC", "Noto Serif CJK SC", serif';
-            ctx.fillText(fx.name, 0, 28);
-        } else {
-            // Phase 2: fire at bottom, burns upward (faster)
-            const burnT = (elapsed - burnStart) / burnDur;
-            const baseBurnLine = cardH / 2 - burnT * cardH * 1.05; // moves topward from bottom
-
-            // --- irregular burn line: add per-x noise ---
-            const burnNoise = new Array(Math.ceil(cardW) + 2);
-            for (let bx = 0; bx < burnNoise.length; bx++) {
-                const n1 = Math.sin(bx * 0.35 + burnT * 9) * 5;
-                const n2 = Math.sin(bx * 0.7 + burnT * 13) * 3;
-                const n3 = Math.sin(bx * 0.15 + burnT * 5) * 8;
-                burnNoise[bx] = baseBurnLine + n1 + n2 + n3;
-            }
-
-            // --- clamp burn line so it never rises above card top ---
-            const effectiveTop = -cardH / 2;
-            for (let bx = 0; bx < burnNoise.length; bx++) {
-                burnNoise[bx] = Math.max(effectiveTop - 2, burnNoise[bx]);
-            }
-
-            // --- ambient glow behind burn area ---
-            const glowAlpha = 0.15 + burnT * 0.1;
-            const glowGrad = ctx.createRadialGradient(0, baseBurnLine + 10, 2, 0, baseBurnLine + 10, cardH * 0.6);
-            glowGrad.addColorStop(0, `rgba(255,160,20,${glowAlpha})`);
-            glowGrad.addColorStop(0.4, `rgba(255,60,10,${glowAlpha * 0.6})`);
-            glowGrad.addColorStop(1, 'rgba(255,30,0,0)');
-            ctx.fillStyle = glowGrad;
-            ctx.fillRect(-cardW / 2 - 10, -cardH / 2 - 10, cardW + 20, cardH + 20);
-
-            // --- card below burn line is visible; above = gone ---
-            ctx.save();
-            ctx.beginPath();
-            // Clip to the min burn line across all x
-            const minBurn = Math.min(...burnNoise);
-            ctx.rect(-cardW / 2 - 1, -cardH / 2 - 1, cardW + 2, minBurn - (-cardH / 2) + 1);
-            ctx.clip();
-
-            // card body (only visible portion remains above burn line)
-            ctx.fillStyle = isDeploy ? '#1a1208' : '#14100a';
-            ctx.beginPath();
-            ctx.roundRect(-cardW / 2, -cardH / 2, cardW, cardH, 10);
-            ctx.fill();
-
-            // inner border
-            ctx.strokeStyle = isDeploy ? '#c09830' : '#8a6a38';
-            ctx.lineWidth = 1;
-            ctx.beginPath();
-            ctx.roundRect(-cardW / 2 + 5, -cardH / 2 + 5, cardW - 10, cardH - 10, 6);
-            ctx.stroke();
-
-            // outer border
-            ctx.strokeStyle = isDeploy ? '#e0b840' : '#b09050';
-            ctx.lineWidth = 2;
-            ctx.beginPath();
-            ctx.roundRect(-cardW / 2, -cardH / 2, cardW, cardH, 10);
-            ctx.stroke();
-
-            // icon + name
-            ctx.fillStyle = '#ffd700';
-            ctx.font = '36px "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif';
-            ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-            ctx.fillText(fx.icon, 0, -12);
-
-            ctx.fillStyle = '#eee';
-            ctx.font = 'bold 13px "Noto Serif SC", "Noto Serif CJK SC", serif';
-            ctx.fillText(fx.name, 0, 28);
-
-            ctx.restore();
-
-            // --- paper charring: darken/brown just below burn line ---
-            const charH = 10 + burnT * 8;
-            for (let bx = 1; bx < burnNoise.length - 1; bx++) {
-                const bl = burnNoise[bx];
-                if (bl <= effectiveTop) continue;
-                const prevBl = burnNoise[bx - 1];
-                const nextBl = burnNoise[bx + 1];
-                const localBl = (prevBl + bl + nextBl) / 3;
-                const charGrad = ctx.createLinearGradient(0, localBl - charH, 0, localBl + 2);
-                charGrad.addColorStop(0, 'rgba(60,20,5,0)');
-                charGrad.addColorStop(0.5, `rgba(35,12,2,${0.5 + burnT * 0.3})`);
-                charGrad.addColorStop(1, 'rgba(255,100,20,0.15)');
-                ctx.fillStyle = charGrad;
-                ctx.fillRect(-cardW / 2 + bx - 1, localBl - charH, 2, charH + 2);
-            }
-
-            // --- edge glow on card below burn line ---
-            for (let bx = 1; bx < burnNoise.length - 1; bx++) {
-                const bl = burnNoise[bx];
-                if (bl <= effectiveTop) continue;
-                const edgeGlow = ctx.createRadialGradient(0, bl, 1, 0, bl, 8);
-                edgeGlow.addColorStop(0, `rgba(255,200,50,${(0.4 + burnT * 0.2) * (0.8 + 0.2 * Math.sin(bx * 2.3 + burnT * 15))})`);
-                edgeGlow.addColorStop(0.5, `rgba(255,80,10,${(0.25 + burnT * 0.15) * (0.7 + 0.3 * Math.sin(bx * 1.7 + burnT * 11))})`);
-                edgeGlow.addColorStop(1, 'rgba(255,40,0,0)');
-                ctx.fillStyle = edgeGlow;
-                ctx.fillRect(-cardW / 2 + bx - 3, bl - 8, 6, 16);
-            }
-
-            // --- flame tongues (multi-layer for depth) ---
-            const flameLayers = [
-                { count: 9, heightMul: 1.0, widthMul: 1.0, alphaMul: 1.0, yOff: 0, seedOff: 0 },
-                { count: 5, heightMul: 0.7, widthMul: 0.6, alphaMul: 1.6, yOff: -4, seedOff: 100 }
-            ];
-            for (const layer of flameLayers) {
-                for (let f = 0; f < layer.count; f++) {
-                    const seed = f + layer.seedOff;
-                    const fxP = -cardW / 2 - 4 + ((seed + 0.5) / layer.count) * (cardW + 8) + Math.sin(seed * 2.7 + burnT * 6) * 5;
-                    const fhBase = 18 + burnT * 28;
-                    const fh = fhBase * layer.heightMul
-                        + Math.sin(seed * 3.7 + burnT * 14) * 8 * layer.heightMul
-                        + Math.sin(seed * 8.1 + burnT * 22) * 4 * layer.heightMul;
-                    const fw = (8 + Math.sin(seed * 5.1 + burnT * 10) * 4) * layer.widthMul;
-
-                    // Per-flame burn line from noise
-                    const normX = Math.max(0, Math.min(1, (fxP + cardW / 2) / cardW));
-                    const noiseIdx = Math.floor(normX * (burnNoise.length - 1));
-                    const localBurn = burnNoise[Math.min(noiseIdx, burnNoise.length - 1)];
-
-                    const flGrad = ctx.createLinearGradient(fxP, localBurn + fh, fxP, localBurn);
-                    const a = (0.95 - burnT * 0.35) * layer.alphaMul;
-                    flGrad.addColorStop(0, `rgba(255,240,60,${a})`);
-                    flGrad.addColorStop(0.15, `rgba(255,200,30,${a * 0.95})`);
-                    flGrad.addColorStop(0.35, `rgba(255,120,10,${a * 0.8})`);
-                    flGrad.addColorStop(0.6, `rgba(255,50,5,${a * 0.65})`);
-                    flGrad.addColorStop(0.85, `rgba(120,15,0,${a * 0.5})`);
-                    flGrad.addColorStop(1, `rgba(40,4,0,${a * 0.2})`);
-                    ctx.fillStyle = flGrad;
-                    ctx.beginPath();
-                    ctx.moveTo(fxP - fw, localBurn);
-                    ctx.quadraticCurveTo(fxP - fw * 0.25, localBurn + fh * 0.6, fxP * 0.9 + (fxP * 0.1), localBurn + fh);
-                    ctx.quadraticCurveTo(fxP + fw * 0.25, localBurn + fh * 0.6, fxP + fw, localBurn);
-                    ctx.fill();
-                }
-            }
-
-	        }
-
-        ctx.restore();
+        const elapsed = Math.max(0,now-fx.startTime);
+        if (elapsed>=fx.duration) { cardUseEffects.splice(i,1); continue; }
+        const quiet = quietCards();
+        const box = fx.isLocal && elapsed<fx.phaseDuration && !quiet ? boardSurface.getBoundingClientRect() : null;
+        const pose = usePose(fx,elapsed,quiet,box?.width ? LOGICAL_W/box.width : 1);
+        const outside = box && (pose.x+105*pose.scale>LOGICAL_W || pose.y+105*pose.scale>LOGICAL_H);
+        const c = outside ? crossingContext(crossing++,box,pose.x,pose.y) : ctx;
+        c.save();
+        if (!outside) c.translate(pose.x,pose.y);
+        const density = settings.performanceProfile==='low' ? .4 : settings.particleDensity;
+        showCard(c,fx,pose,elapsed,quiet,density,back => {
+            const opts = {showcase:true, back, isDeploy:fx.cardId==='commanderDeploy'};
+            _drawPokerCard(c,0,0,90,130,back ? {} : fx,opts);
+        });
+        c.restore();
+    }
+    for (let i=crossing; i<crossingLayers.length; i++) {
+        if (crossingLayers[i].isConnected) crossingLayers[i].remove();
     }
 }
+
 
 // ===== 空袭 / 空降飞机特效 =====================
 // ===== 将领透明底立绘（先锋旗） =====================

@@ -31,7 +31,7 @@ import {
 import { getBoardCamera } from './boardCamera.js';
 import { getAureliaOathPresentedHealth } from './aureliaOathHealth.js';
 import { screenShake, spawnCommanderSkillEffect, spawnPaladinOrbitBeams, spawnAstrologerEffect, getKatyushaPresentedHealth } from './effects.js';
-import { setCardHoveredIndex, triggerFlyingCard } from './renderer.js';
+import { CARD_LIFT, setCardHoveredIndex, triggerFlyingCard } from './renderer.js';
 import { updateAudioVolumes, setMuted } from './audio.js';
 import { canDeployDrone, DRONE_DEPLOY_COST } from '../commander/tianyan.js';
 import { COMMANDER_CONFIG as COMMANDER_BALANCE_CONFIG } from '../rules/commanders.js';
@@ -1178,11 +1178,7 @@ function _handleCardCanvasClick(e) {
         }
 
         const drawn = drawCard(myCamp);
-        if (drawn) {
-            const endX = 8 + cardW / 2;
-            const endY = H - 120 + cardH / 2;
-            triggerFlyingCard(drawn, pileX + pileW / 2, pileY + pileH / 2, endX, endY);
-        }
+        if (drawn) triggerFlyingCard(drawn, pileX + pileW / 2, pileY + pileH / 2);
         return;
     }
 
@@ -1248,7 +1244,7 @@ function _handleCardCanvasClick(e) {
                 const scaleX = LOGICAL_W / gameRect.width;
                 const scaleY = LOGICAL_H / gameRect.height;
                 const screenX = cardRect.left + bx + cardW / 2;
-                const screenY = cardRect.top + by + cardH / 2;
+                const screenY = cardRect.top + by + cardH / 2 - (getCardMeta(cardId).instant ? 0 : CARD_LIFT);
                 _cardFromX = (screenX - gameRect.left) * scaleX;
                 _cardFromY = (screenY - gameRect.top) * scaleY;
             }
